@@ -1,0 +1,104 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-02T22:13:23+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "72fdcaf26b799b3b",
+    "reason": "Onze tarefas em seis ondas; T-12 fica fora por não ter arquivos. O tester escreve a suíte de aceitação primeiro, em classe `deep`, porque ela fixa os nomes e contratos que todas as outras tarefas seguem. O backend cuida de portas, serviços, JMS e da unidade de trabalho; o data cuida do esquema V1, das entidades e repositórios com bloqueio (T-03) e da gravação do resumo e do detalhe (T-08). T-04 foi para o backend, apesar da migração V2, porque o risco está no `ErrorLogService` (transação própria, catálogo de códigos, cartão mascarado). As ondas seguem as dependências: T-01; T-02; depois T-03, T-04, T-05 e T-09 em paralelo, com arquivos disjuntos e migrações V1 e V2 separadas; depois T-06, T-07 e T-08; T-10 sozinha em `deep`, pela ordem transacional sutil entre flush, envio, rollback e log de erro; e T-11 por último, rodando a suíte completa. As instruções citam o único comando de testes permitido, `python -m adlc tests api`, em vez do `mvn -q test` do plano.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Escreva os testes de AC-1 a AC-38 seguindo a tabela \"Test strategy\" do plano: um método `test_ac<n>_...` por critério, sem pular nenhum, e o slug `001-autorizar-ou-recusar-cartao-em-tempo-real` no Javadoc de cada classe de teste. Esta suíte define o contrato das próximas tarefas: use exatamente os nomes e pacotes que o plano dá às classes de produção (`com.example.demo.service.MasterDataClient`, `AuthorizationRequestQueue`, `AuthorizationReplySender`, `AuthorizationProcessingService`, `AuthorizationRequestReceiver`, `ErrorLogService`; DTOs em `com.example.demo.dto`; entidades, repositórios e enums nos pacotes do plano) e não invente outros. Os três substitutos em memória implementam as portas e devem permitir simular não encontrado, falha técnica, fila vazia, falha de abertura, leitura, fechamento e envio. Em `application-test.properties`: H2, receptor desligado, nenhum broker JMS real. Use só números de cartão fictícios. Os testes devem falhar agora (inclusive por não compilar); não crie nenhum arquivo de produção. Comando de testes: `python -m adlc tests api`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-02",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Leia antes os testes e os substitutos de T-01: as assinaturas das portas (`MasterDataClient`, `AuthorizationRequestQueue`, `AuthorizationReplySender`), suas exceções (ex.: `MasterDataAccessException`) e os DTOs devem ser exatamente as que os fakes implementam e os testes usam; não altere os testes. No `api/pom.xml` adicione só `spring-jms` e `jakarta.jms-api` (D-2), sem broker nem starter que exija `ConnectionFactory`: o contexto precisa subir sem broker. Em `AuthorizationProperties` e `application.properties` (prefixo `authorization.*`) os padrões são: espera do bloqueio 10000 ms, validade da resposta 50000 ms, tamanho aceito 500, fila de requisição, número de consumidores e receptor desligado por padrão (AC-5, AC-6, AC-30, AC-35). As tarefas seguintes dependem desses nomes de propriedade e tipos, então mantenha-os estáveis. Fique nos arquivos da tarefa; a suíte ainda pode não compilar por classes das próximas tarefas. Comando de testes: `python -m adlc tests api`."
+      },
+      {
+        "task": "T-03",
+        "agent": "data",
+        "wave": 3,
+        "instruction": "Crie só a migração V1 (a V2 é de T-04, em paralelo), com sintaxe compatível com H2 e restrição de unicidade em conta + data + hora da autorização no detalhe (AC-17, AC-33). Valores monetários em `DECIMAL` com escala 2 e `BigDecimal` nas entidades, nunca `double`. No `PendingAuthorizationSummaryRepository`, a leitura do resumo por conta usa bloqueio pessimista de escrita com tempo de espera (D-7, 10 s vindos de `AuthorizationProperties`), de modo que o estouro vire exceção tratável por T-10 (I002, AC-30). Nomes de entidades, campos, métodos de repositório e constantes de `ResponseCode`, `ReasonCode` e `MatchStatus` (P/D) devem ser os que os testes de T-01 usam: leia-os antes e não os altere. Comando de testes: `python -m adlc tests api`."
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Crie a migração V2 (a V1 é de T-03, em paralelo; não a toque), com sintaxe compatível com H2. O `ErrorLogService` grava em transação própria (`REQUIRES_NEW`), para o registro sobreviver ao rollback da unidade de trabalho de T-10. Use sempre a origem `COPAUA0C`/`CP00`. O catálogo tem exatamente A001–A004, C001–C003, I002–I004, M001, M003–M005, cada código com o nível (crítico, aviso etc.) e o subsistema que a spec define (AC-19, AC-23..AC-28, AC-36..AC-38); não invente códigos como I001 ou M002. O log estruturado e a tabela nunca levam o número do cartão em claro. Assinaturas e nomes dos enums são os que os testes de T-01 usam; não altere os testes. Comando de testes: `python -m adlc tests api`."
+      },
+      {
+        "task": "T-05",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Implemente `StandInMasterDataClient` sobre a porta `MasterDataClient` de T-02, sem mudar a porta: `lookup-card-xref`, `get-account` e `get-customer` conforme API-1. Não encontrado volta como vazio (não é exceção); falha técnica vira `MasterDataAccessException` (AC-8, AC-9, AC-25, AC-26). Veja como os testes de T-01 trocam a porta pelo `FakeMasterDataClient` e registre o bean de forma que não haja dois candidatos em conflito no contexto de teste. Só dados fictícios e nenhum cartão em claro em log. Comando de testes: `python -m adlc tests api`."
+      },
+      {
+        "task": "T-09",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Implemente os adaptadores sobre as portas de T-02, sem mudá-las. `JmsAuthorizationRequestQueue` abre, lê e fecha a fila de requisição; fila vazia devolve vazio e não é erro; falhas de abertura, leitura e fechamento saem como as exceções da porta, com os códigos da fila, porque T-11 as transforma em M001, M003 e M005. `JmsAuthorizationReplySender` envia ao reply-to da mensagem recebida, com a mesma correlação, modo não persistente e validade de 50000 ms lida de `AuthorizationProperties` (AC-5, AC-6). Os beans não podem derrubar o contexto quando não há broker nem `ConnectionFactory` (receptor desligado por padrão; os testes usam os fakes): condicione-os. Comando de testes: `python -m adlc tests api`."
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "Parser: separa a solicitação de EVT-1 nas 18 posições e valida conforme BR-14 e D-6, respeitando o tamanho aceito de 500 de `AuthorizationProperties` (AC-35); solicitação inválida deve sair de forma que T-10 registre A004 e ainda responda. Formatter: resposta de EVT-2 com exatamente seis campos, na ordem e com o separador da spec, valor aprovado no formato exigido (AC-4, AC-34), e campos de identificação copiados como chegaram, ou vazios quando não puderam ser lidos (AC-19..AC-22). Sem lógica de decisão e sem acesso a banco aqui. Nomes e assinaturas são os que os testes de T-01 usam. Comando de testes: `python -m adlc tests api`."
+      },
+      {
+        "task": "T-07",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "Decisão pura, sem gravar nem enviar. O crédito disponível vem do resumo pendente quando existe, senão da conta (AC-1, AC-2, AC-3). Aprova pelo valor total quando cabe; senão recusa com motivo 4100 e valor aprovado zero, sem aprovação parcial. Toda solicitação é tratada como débito, e o status da conta não entra na decisão (AC-10..AC-13). Use só `BigDecimal` com escala 2, comparando com `compareTo`, nunca `equals` nem `double`. Atenção ao limite exato: valor igual ao disponível segue o que o critério da spec diz (AC-7). Use os enums de T-03 e as assinaturas que os testes de T-01 esperam. Comando de testes: `python -m adlc tests api`."
+      },
+      {
+        "task": "T-08",
+        "agent": "data",
+        "wave": 4,
+        "instruction": "Grave dentro da transação de quem chama (T-10 é o dono da unidade de trabalho): não abra `REQUIRES_NEW` nem confirme aqui. Leia o resumo pelo método com bloqueio de T-03. Se existe, atualize; se não, crie com os limites da conta e saldo de saque zero. Some contagem e valor nos totais de aprovadas ou de recusadas conforme a decisão (AC-14, AC-15, AC-16). O detalhe guarda os valores usados na decisão, status P ou D, e data e hora do sistema com hora em `HHMMSSmmm`; a unicidade conta + data + hora é da V1 (AC-17, AC-33). Não há limite de quantidade de autorizações por conta (AC-31). Deixe propagar as falhas de leitura e gravação de modo que T-10 distinga I002, I003 e I004. `BigDecimal` com escala 2. Comando de testes: `python -m adlc tests api`."
+      },
+      {
+        "task": "T-10",
+        "agent": "backend",
+        "wave": 5,
+        "instruction": "Unidade de trabalho D-4, nesta ordem: validar (A004) → referência cruzada, conta e cliente (não encontrado: A001, A002, A003; falha técnica: C001–C003) → ler o resumo com bloqueio (I002, espera de 10 s) → decidir → gravar (I003, I004) → `flush` → enviar → confirmar. Armadilhas: (1) o `flush` vem antes do envio, para o erro de banco aparecer antes de responder; (2) em falha técnica, desfaça tudo e responda 05/9000; (3) em falha de envio, registre M004, desfaça e não tente outra resposta; (4) cartão ou conta não reconhecidos: responda a recusa e não grave nada em resumo nem detalhe (AC-8, AC-9); (5) o registro do `ErrorLogService` tem transação própria e deve sobreviver ao rollback: não capture a exceção de um jeito que marque a transação errada nem que confirme dados parciais; (6) uma solicitação com falha não impede a seguinte (AC-29, AC-32). Use os serviços de T-04 a T-08 como estão, só neste arquivo. Rode `python -m adlc tests api` e confira AC-18 a AC-30 e AC-32.",
+        "class": "deep"
+      },
+      {
+        "task": "T-11",
+        "agent": "backend",
+        "wave": 6,
+        "instruction": "Receptor sobre a porta `AuthorizationRequestQueue` (os testes usam o fake; em produção é o adaptador de T-09). Falha de abertura: M001 crítico com os dois códigos da fila, e a recepção encerra (AC-36). Falha de leitura: M003 crítico; sem solicitação disponível não é erro e não gera registro (AC-37). Falha de fechamento: M005 em nível de aviso (AC-38). Cada solicitação chama `AuthorizationProcessingService` como uma unidade independente; a falha de uma não derruba o laço nem as demais (AC-29). O número de consumidores simultâneos vem de `AuthorizationProperties`, e o receptor fica desligado por padrão: não deve iniciar sozinho no contexto de teste. Ao final rode a suíte inteira com `python -m adlc tests api` (não `mvn` direto) e confirme AC-1 a AC-38."
+      }
+    ],
+    "cost_usd": 0.3675
+  },
+  {
+    "round": 1,
+    "at": "2026-12-02T22:44:00+00:00",
+    "step": "implement",
+    "kind": "base",
+    "tasks": [],
+    "signature": "e30cec5cb5491187",
+    "run": "2026-12-02T22:12:11+00:00",
+    "actions": [
+      {
+        "task": "DIAG-1-1",
+        "action": "diagnose",
+        "agent": "frontend",
+        "instruction": "Descobrir por que o comando de testes do componente `web` termina com código 0 sem executar nenhum teste. A saída mostra só a instalação (`added 397 packages in 30m`) e depois `> archetype-nextjs@0.1.0 lint` / `> eslint`, e nada mais. Não altere nada; responda com causa, evidência e a correção que faria. Verifique: (1) o que o comando de testes configurado para `web` encadeia (instalação, lint, testes) e se existe um script `test` em `web/package.json`, ou se o comando só chega ao `lint`; (2) se existem arquivos de teste em `web` e se o runner (Jest, Vitest ou outro) está instalado e configurado para encontrá-los; (3) se o `eslint` termina de fato, com ou sem erros, ou se a execução é cortada depois dele; (4) se a instalação de 30 minutos indica problema de ambiente (rede, memória, lockfile ausente ou divergente) e não de código; (5) se o `web` compila. Na resposta, diga com clareza se a causa é do repositório (script ou configuração ausente em `web`, citando os arquivos mínimos a corrigir) ou do ambiente da execução (o que uma pessoa precisaria resolver).",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "Antes da onda 1, os testes do `web` não rodaram: o comando terminou com 0 logo após a instalação (30 minutos) e o `eslint`, sem executar nenhum teste. A evidência não mostra a causa: pode ser script de teste ausente ou mal encadeado, ausência de arquivos de teste, ou ambiente (instalação lenta, execução cortada). Como os testes não rodaram, não é possível seguir sobre essa base, e um `fix` sem causa conhecida seria um chute. Nenhuma tarefa do plano toca o `web` (todas são do `api`), então peço ao especialista de front-end um diagnóstico e decido depois entre um `fix` mínimo no `web` ou parar para uma pessoa.",
+    "stopped": null,
+    "cost_usd": 0.1485
+  }
+]
