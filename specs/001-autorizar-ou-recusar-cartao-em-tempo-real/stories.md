@@ -41,7 +41,7 @@ Como sistema solicitante, quero receber em tempo real a aprovação de uma solic
 
 ### Depends on
 
-- None [assumption, to be approved: Nenhuma outra funcionalidade do projeto é necessária para esta história (if false: A história não poderia ser construída isoladamente; basis: Nenhuma funcionalidade foi listada no projeto)]
+- None [assumption, approved: Nenhuma outra funcionalidade do projeto é necessária para esta história (if false: A história não poderia ser construída isoladamente; basis: Nenhuma funcionalidade foi listada no projeto)]
 
 ## US-2
 
