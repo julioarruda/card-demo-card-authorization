@@ -1,0 +1,22 @@
+# Wynxx ADLC: this project's settings, proposed to the platform when the project is configured
+locale = "pt-BR"
+
+[[components]]
+name = "api"
+path = "api"
+role = ""
+stack = "java"
+code_paths = ["api/src/main"]
+test_paths = ["api/src/test"]
+test_command = "mvn -q test"
+archetype = {id = "6acf36d3cefaa1d8b1b750f3", name = "Java Spring Boot", version = 1, digest = "b05efc56ff64d3885d8e1c4be4bb7226f1052b4990f8998e9a810c8830ecb0f3"}
+
+[[components]]
+name = "web"
+path = "web"
+role = ""
+stack = "node"
+code_paths = ["web/src"]
+test_paths = ["web/src"]
+test_command = "sh -c \"npm install --no-audit --no-fund && npm run lint\""
+archetype = {id = "6acf36d7cefaa1d8b1b750f4", name = "Next.js Web App", version = 1, digest = "c64e28d1694d515b31a9f5e7b86063b82d5f538d675c98ee4e146492870c0396"}
