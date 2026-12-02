@@ -644,19 +644,19 @@ Files:
 
 ## Files the tasks touch
 
-### test/AuthorizationAcceptanceTest.java
+### api/src/test/java/com/example/demo/authorization/AuthorizationAcceptanceTest.java
 (does not exist yet: it will be created)
 
-### test/AuthorizationMessagingAcceptanceTest.java
+### api/src/test/java/com/example/demo/authorization/AuthorizationMessagingAcceptanceTest.java
 (does not exist yet: it will be created)
 
-### test/support/FakeMasterDataClient.java
+### api/src/test/java/com/example/demo/authorization/support/FakeMasterDataClient.java
 (does not exist yet: it will be created)
 
-### test/support/FakeAuthorizationRequestQueue.java
+### api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationRequestQueue.java
 (does not exist yet: it will be created)
 
-### test/support/FakeAuthorizationReplySender.java
+### api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationReplySender.java
 (does not exist yet: it will be created)
 
 ### api/src/test/resources/application-test.properties
@@ -790,107 +790,197 @@ Files:
 </project>
 ```
 
-### res/application.properties
+### api/src/main/resources/application.properties
+```python
+spring.application.name=demo
+
+# =================================================================
+# DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your PostgreSQL database
+# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
+# spring.datasource.username=postgres
+# spring.datasource.password=adminadmin
+# spring.datasource.driver-class-name=org.postgresql.Driver
+
+# =================================================================
+# H2 DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your H2 database
+spring.datasource.url=jdbc:h2:mem:testdb
+spring.datasource.driver-class-name=org.h2.Driver
+spring.h2.console.enabled=true
+
+# =================================================================
+# JPA/HIBERNATE CONFIGURATION
+# =================================================================
+# Hibernate ddl auto (validate in production, create-drop for dev/test)
+spring.jpa.hibernate.ddl-auto=validate
+# Show SQL statements in logs (set to false in production)
+spring.jpa.show-sql=true
+# Format SQL statements for better readability
+spring.jpa.properties.hibernate.format_sql=true
+# PostgreSQL dialect
+# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
+# Database platform
+# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
+
+# =================================================================
+# FLYWAY CONFIGURATION
+# =================================================================
+# Flyway migration locations
+spring.flyway.locations=classpath:db/migration
+# Create flyway_schema_history table if it doesn't exist
+spring.flyway.baseline-on-migrate=true
+# Enable flyway
+spring.flyway.enabled=true
+
+# =================================================================
+# LOGGING CONFIGURATION
+# =================================================================
+# Root logging level
+logging.level.root=INFO
+# Application specific logging
+logging.level.com.example.demo=DEBUG
+# Hibernate SQL logging
+logging.level.org.hibernate.SQL=DEBUG
+logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
+
+# =================================================================
+# SERVER CONFIGURATION
+# =================================================================
+# Server port (default is 8080)
+server.port=8080
+# Context path (optional, adds prefix to all endpoints)
+# server.servlet.context-path=/api
+
+# =================================================================
+# ACTUATOR CONFIGURATION
+# =================================================================
+# Enable all actuator endpoints
+management.endpoints.web.exposure.include=*
+# Actuator base path
+management.endpoints.web.base-path=/actuator
+# Show detailed health information
+management.endpoint.health.show-details=always
+
+# =================================================================
+# DEVELOPMENT CONFIGURATION (remove in production)
+# =================================================================
+# Enable DevTools
+spring.devtools.restart.enabled=true
+# Live reload
+spring.devtools.livereload.enabled=true
+
+# =================================================================
+# SWAGGER CONFIGURATION
+# =================================================================
+springdoc.api-docs.path=/api-docs
+springdoc.swagger-ui.path=/swagger-ui.html
+springdoc.swagger-ui.enabled=true
+springdoc.show-actuator=false
+```
+
+### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
 (does not exist yet: it will be created)
 
-### main/config/AuthorizationProperties.java
+### api/src/main/java/com/example/demo/service/MasterDataClient.java
 (does not exist yet: it will be created)
 
-### main/service/MasterDataClient.java
+### api/src/main/java/com/example/demo/service/AuthorizationRequestQueue.java
 (does not exist yet: it will be created)
 
-### main/service/AuthorizationRequestQueue.java
+### api/src/main/java/com/example/demo/service/AuthorizationReplySender.java
 (does not exist yet: it will be created)
 
-### main/service/AuthorizationReplySender.java
+### api/src/main/java/com/example/demo/dto/InboundAuthorizationMessageDto.java
 (does not exist yet: it will be created)
 
-### main/dto/InboundAuthorizationMessageDto.java
+### api/src/main/java/com/example/demo/dto/CardXrefDto.java
 (does not exist yet: it will be created)
 
-### main/dto/CardXrefDto.java
+### api/src/main/java/com/example/demo/dto/AccountDto.java
 (does not exist yet: it will be created)
 
-### main/dto/AccountDto.java
+### api/src/main/java/com/example/demo/dto/CustomerDto.java
 (does not exist yet: it will be created)
 
-### main/dto/CustomerDto.java
+### api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql
 (does not exist yet: it will be created)
 
-### res/db/migration/V1__Create_pending_authorization_tables.sql
+### api/src/main/java/com/example/demo/entity/PendingAuthorizationSummary.java
 (does not exist yet: it will be created)
 
-### main/entity/PendingAuthorizationSummary.java
+### api/src/main/java/com/example/demo/entity/PendingAuthorizationDetail.java
 (does not exist yet: it will be created)
 
-### main/entity/PendingAuthorizationDetail.java
+### api/src/main/java/com/example/demo/repository/PendingAuthorizationSummaryRepository.java
 (does not exist yet: it will be created)
 
-### main/repository/PendingAuthorizationSummaryRepository.java
+### api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java
 (does not exist yet: it will be created)
 
-### main/repository/PendingAuthorizationDetailRepository.java
+### api/src/main/java/com/example/demo/enums/ResponseCode.java
 (does not exist yet: it will be created)
 
-### main/enums/ResponseCode.java
+### api/src/main/java/com/example/demo/enums/ReasonCode.java
 (does not exist yet: it will be created)
 
-### main/enums/ReasonCode.java
+### api/src/main/java/com/example/demo/enums/MatchStatus.java
 (does not exist yet: it will be created)
 
-### main/enums/MatchStatus.java
+### api/src/main/resources/db/migration/V2__Create_error_log_table.sql
 (does not exist yet: it will be created)
 
-### res/db/migration/V2__Create_error_log_table.sql
+### api/src/main/java/com/example/demo/entity/ErrorLog.java
 (does not exist yet: it will be created)
 
-### main/entity/ErrorLog.java
+### api/src/main/java/com/example/demo/repository/ErrorLogRepository.java
 (does not exist yet: it will be created)
 
-### main/repository/ErrorLogRepository.java
+### api/src/main/java/com/example/demo/enums/ErrorLevel.java
 (does not exist yet: it will be created)
 
-### main/enums/ErrorLevel.java
+### api/src/main/java/com/example/demo/enums/ErrorSubsystem.java
 (does not exist yet: it will be created)
 
-### main/enums/ErrorSubsystem.java
+### api/src/main/java/com/example/demo/enums/ErrorLocation.java
 (does not exist yet: it will be created)
 
-### main/enums/ErrorLocation.java
+### api/src/main/java/com/example/demo/service/ErrorLogService.java
 (does not exist yet: it will be created)
 
-### main/service/ErrorLogService.java
+### api/src/main/java/com/example/demo/client/StandInMasterDataClient.java
 (does not exist yet: it will be created)
 
-### main/client/StandInMasterDataClient.java
+### api/src/main/java/com/example/demo/dto/AuthorizationRequestDto.java
 (does not exist yet: it will be created)
 
-### main/dto/AuthorizationRequestDto.java
+### api/src/main/java/com/example/demo/dto/AuthorizationResponseDto.java
 (does not exist yet: it will be created)
 
-### main/dto/AuthorizationResponseDto.java
+### api/src/main/java/com/example/demo/service/AuthorizationRequestParser.java
 (does not exist yet: it will be created)
 
-### main/service/AuthorizationRequestParser.java
+### api/src/main/java/com/example/demo/service/AuthorizationResponseFormatter.java
 (does not exist yet: it will be created)
 
-### main/service/AuthorizationResponseFormatter.java
+### api/src/main/java/com/example/demo/service/AuthorizationDecisionService.java
 (does not exist yet: it will be created)
 
-### main/service/AuthorizationDecisionService.java
+### api/src/main/java/com/example/demo/service/PendingAuthorizationService.java
 (does not exist yet: it will be created)
 
-### main/service/PendingAuthorizationService.java
+### api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java
 (does not exist yet: it will be created)
 
-### main/messaging/JmsAuthorizationRequestQueue.java
+### api/src/main/java/com/example/demo/messaging/JmsAuthorizationReplySender.java
 (does not exist yet: it will be created)
 
-### main/messaging/JmsAuthorizationReplySender.java
+### api/src/main/java/com/example/demo/service/AuthorizationProcessingService.java
 (does not exist yet: it will be created)
 
-### main/service/AuthorizationProcessingService.java
-(does not exist yet: it will be created)
-
-### main/service/AuthorizationRequestReceiver.java
+### api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java
 (does not exist yet: it will be created)
