@@ -28,3 +28,8 @@ The human's decisions, recorded by the Cockpit. The clarify phase applies to the
 - **Q-18** [DEC-0101]: I accept the recommendation: (b), porque o resumo e o detalhe são gravados juntos [CLM-0383] e a equipe de operação precisa de um rastro para diagnosticar rejeições. Affects AC-19, AC-20, AC-22, AC-34, AC-35, BR-14, BR-15, UC-1.
 - **Q-19** [DEC-0103]: I accept the recommendation: (a), porque segue a DEC-0057 e não deixa crédito ocupado por uma aprovação que o solicitante não recebeu. Affects AC-28, AC-29, BR-16, UC-1 (ordem dos passos 9 e 10).
 
+## Round of 2026-12-02T21:27:25+00:00 — answered by administrator (via cockpit)
+
+- **Q-1** [DEC-0105]: 1 minuto e 95%
+- **Q-20** [DEC-0106]: I accept the recommendation: (a), porque um único aviso basta para a equipe de operação localizar as rejeições e segue o padrão dos avisos que já existem; até a resposta, os critérios só exigem que o aviso seja gravado, sem fixar código, mensagem, subsistema nem chave do evento. Affects AC-19, AC-20, AC-22, AC-34, AC-35, BR-14, BR-15, NFR-5, UC-1.
+
