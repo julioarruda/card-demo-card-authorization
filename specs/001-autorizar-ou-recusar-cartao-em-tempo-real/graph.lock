@@ -1,10 +1,11 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "001-autorizar-ou-recusar-cartao-em-tempo-real",
-  "graph_commit": "c47cea2dcc67899418e008e7441d09c5ba29232ea653bf0ef66e33fd042f5ad2",
+  "graph_commit": "b1f8e08909f34bd6b280509aaf81bb97ea10dfa96060c2bf7d3501b85f7b13c3",
   "documents": {
+    "answers.md": "d357f51f4c1d79c94dc9ecbdcdef0dbf70ceec299e019b78a47e68ff9a478720",
     "request.md": "280d26a1c5e92101c84443d17a09bf345af71b841e37b990611c4ab4ecee3166",
-    "spec.md": "6df73daf0e40487fca8564a161805e2e0a95ff0c056c3d2009b14c5be3fe8c8f"
+    "spec.md": "c74a7703c73b4054267848eea6570bb80f0b914b0688c366ca898cf0455975bf"
   },
   "approvals": []
 }
