@@ -590,6 +590,36 @@ This project modernizes the legacy domain Card Authorization (IMS/DB2/MQ). Each 
 | Account & Card Master Data (`account_and_card`) | CVACT01Y.cpy, CVACT02Y.cpy, CVACT03Y.cpy, CVCUS01Y.cpy | — |
 | Security & Navigation (`security_and_navigation`) | COSGN00C.cbl | — |
 
+## The plan's contracts
+
+`contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
+
+### API-1 Consulta de dados mestres de conta e cartão (contrato do consumidor, a reconciliar com o Account & Card Master Data) (offered by EXT-4)
+- `POST /card-xrefs/lookup` (lookup-card-xref): Procura a referência cruzada pelo número do cartão (no corpo, nunca na URL). Sends CardXrefLookup. Answers 200 CardXref, 404 Error. Errors: card_xref_not_found 404. Serves AC-1, AC-8, AC-23, AC-26.
+- `GET /accounts/{account_id}` (get-account): Obtém a conta pelo ID da conta. Answers 200 Account, 404 Error. Errors: account_not_found 404. Serves AC-2, AC-9, AC-24, AC-26.
+- `GET /customers/{customer_id}` (get-customer): Obtém o cliente pelo ID do cliente. Answers 200 Customer, 404 Error. Errors: customer_not_found 404. Serves AC-25, AC-26.
+
+### Shapes
+
+- AuthorizationRequest: auth_date date (ENT-1.data), auth_time string (ENT-1.hora), card_number string (ENT-1.número do cartão), auth_type string? (ENT-1.tipo de autorização), card_expiry_date string? (ENT-1.validade do cartão), message_type string? (ENT-1.tipo e origem da mensagem), message_source string? (ENT-1.tipo e origem da mensagem), processing_code string? (ENT-1.código de processamento), transaction_amount string (ENT-1.valor da transação), merchant_category_code string? (ENT-1.MCC), acquirer_country_code string? (ENT-1.país adquirente), pos_entry_mode string? (ENT-1.modo de entrada POS), merchant_id string? (ENT-1.dados do comerciante), merchant_name string? (ENT-1.dados do comerciante), merchant_city string? (ENT-1.dados do comerciante), merchant_state string? (ENT-1.dados do comerciante), merchant_zip string? (ENT-1.dados do comerciante), transaction_id string (ENT-1.ID da transação)
+- AuthorizationResponse: card_number string? (ENT-2.número do cartão), transaction_id string? (ENT-2.ID da transação), authorization_code string? (ENT-2.código de autorização), response_code string (ENT-2.código de resposta), reason_code string (ENT-2.código do motivo), approved_amount string (ENT-2.valor aprovado)
+- CardXrefLookup: card_number string (ENT-6.número do cartão)
+- CardXref: card_number string (ENT-6.número do cartão), customer_id integer (ENT-6.ID do cliente), account_id integer (ENT-6.ID da conta)
+- Account: account_id integer (ENT-5.ACCTID), account_status string? (ENT-5.status da conta), current_balance number (ENT-5.saldo atual), credit_limit number (ENT-5.limite de crédito), cash_credit_limit number (ENT-5.limite de crédito de saque)
+- Customer: customer_id integer (ENT-8.CUSTID)
+- Error: code string, message string?
+
+### Tables (postgresql)
+
+- pending_authorization_summary (ENT-3): account_id bigint PK, customer_id bigint NOT NULL, credit_limit numeric(12,2) NOT NULL, cash_limit numeric(12,2) NOT NULL, credit_balance numeric(15,2) NOT NULL, cash_balance numeric(15,2) NOT NULL, approved_auth_count integer NOT NULL, approved_auth_amount numeric(15,2) NOT NULL, declined_auth_count integer NOT NULL, declined_auth_amount numeric(15,2) NOT NULL
+- pending_authorization_detail (ENT-4): id bigint PK, account_id bigint NOT NULL -> pending_authorization_summary.account_id, authorization_date date NOT NULL, authorization_time char(9) NOT NULL, original_auth_date varchar(500) NOT NULL, original_auth_time varchar(500) NOT NULL, card_number char(16) NOT NULL, transaction_id varchar(500) NOT NULL, transaction_amount numeric(12,2) NOT NULL, auth_response_code char(2) NOT NULL, auth_response_reason char(4) NOT NULL, approved_amount numeric(12,2) NOT NULL, match_status char(1) NOT NULL, credit_limit numeric(12,2) NOT NULL, credit_balance numeric(15,2) NOT NULL, auth_type varchar(500), card_expiry_date varchar(500), message_type varchar(500), message_source varchar(500), processing_code varchar(500), merchant_category_code varchar(500), acquirer_country_code varchar(500), pos_entry_mode varchar(500), merchant_id varchar(500), merchant_name varchar(500), merchant_city varchar(500), merchant_state varchar(500), merchant_zip varchar(500), auth_fraud char(1), fraud_report_date date
+- error_log (ENT-7): id bigint PK, log_date date NOT NULL, log_time char(9) NOT NULL, program_id varchar(8) NOT NULL, transaction_id varchar(4) NOT NULL, location_code char(4) NOT NULL, level varchar(8) NOT NULL, subsystem varchar(4) NOT NULL, error_code_1 varchar(100), error_code_2 varchar(100), message varchar(50) NOT NULL, event_key varchar(500)
+
+### Events
+
+- EVT-1 Solicitação de autorização recebida: consumed on Fila MQ de requisição de autorização, payload AuthorizationRequest
+- EVT-2 Resposta de autorização enviada: published on Fila indicada no reply-to da solicitação (Fila MQ de resposta de autorização), payload AuthorizationResponse
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
@@ -611,3 +641,256 @@ Criterion IDs (AC-n; CA-n in older specs) are per feature: each acceptance test 
 Fixtures:
 
 Files:
+
+## Files the tasks touch
+
+### test/AuthorizationAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### test/AuthorizationMessagingAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### test/support/FakeMasterDataClient.java
+(does not exist yet: it will be created)
+
+### test/support/FakeAuthorizationRequestQueue.java
+(does not exist yet: it will be created)
+
+### test/support/FakeAuthorizationReplySender.java
+(does not exist yet: it will be created)
+
+### api/src/test/resources/application-test.properties
+(does not exist yet: it will be created)
+
+### api/pom.xml
+```python
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>3.5.5</version>
+		<relativePath/> <!-- lookup parent from repository -->
+	</parent>
+	<groupId>com.example</groupId>
+	<artifactId>demo</artifactId>
+	<version>0.0.1-SNAPSHOT</version>
+	<name>demo</name>
+	<description>Demo project for Spring Boot</description>
+	<url/>
+	<licenses>
+		<license/>
+	</licenses>
+	<developers>
+		<developer/>
+	</developers>
+	<scm>
+		<connection/>
+		<developerConnection/>
+		<tag/>
+		<url/>
+	</scm>
+	<properties>
+		<java.version>21</java.version>
+	</properties>
+	<dependencies>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-jpa</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-web</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-core</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-database-postgresql</artifactId>
+		</dependency>
+
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-devtools</artifactId>
+			<scope>runtime</scope>
+			<optional>true</optional>
+		</dependency>
+		<dependency>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.projectlombok</groupId>
+			<artifactId>lombok</artifactId>
+			<optional>true</optional>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springdoc</groupId>
+			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+			<version>2.8.6</version>		
+		</dependency>
+		<dependency>
+			<groupId>com.h2database</groupId>
+			<artifactId>h2</artifactId>
+			<scope>runtime</scope>
+    	</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+				<configuration>
+					<annotationProcessorPaths>
+						<path>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+						</path>
+					</annotationProcessorPaths>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.springframework.boot</groupId>
+				<artifactId>spring-boot-maven-plugin</artifactId>
+				<configuration>
+					<excludes>
+						<exclude>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+						</exclude>
+					</excludes>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+
+</project>
+```
+
+### res/application.properties
+(does not exist yet: it will be created)
+
+### main/config/AuthorizationProperties.java
+(does not exist yet: it will be created)
+
+### main/service/MasterDataClient.java
+(does not exist yet: it will be created)
+
+### main/service/AuthorizationRequestQueue.java
+(does not exist yet: it will be created)
+
+### main/service/AuthorizationReplySender.java
+(does not exist yet: it will be created)
+
+### main/dto/InboundAuthorizationMessageDto.java
+(does not exist yet: it will be created)
+
+### main/dto/CardXrefDto.java
+(does not exist yet: it will be created)
+
+### main/dto/AccountDto.java
+(does not exist yet: it will be created)
+
+### main/dto/CustomerDto.java
+(does not exist yet: it will be created)
+
+### res/db/migration/V1__Create_pending_authorization_tables.sql
+(does not exist yet: it will be created)
+
+### main/entity/PendingAuthorizationSummary.java
+(does not exist yet: it will be created)
+
+### main/entity/PendingAuthorizationDetail.java
+(does not exist yet: it will be created)
+
+### main/repository/PendingAuthorizationSummaryRepository.java
+(does not exist yet: it will be created)
+
+### main/repository/PendingAuthorizationDetailRepository.java
+(does not exist yet: it will be created)
+
+### main/enums/ResponseCode.java
+(does not exist yet: it will be created)
+
+### main/enums/ReasonCode.java
+(does not exist yet: it will be created)
+
+### main/enums/MatchStatus.java
+(does not exist yet: it will be created)
+
+### res/db/migration/V2__Create_error_log_table.sql
+(does not exist yet: it will be created)
+
+### main/entity/ErrorLog.java
+(does not exist yet: it will be created)
+
+### main/repository/ErrorLogRepository.java
+(does not exist yet: it will be created)
+
+### main/enums/ErrorLevel.java
+(does not exist yet: it will be created)
+
+### main/enums/ErrorSubsystem.java
+(does not exist yet: it will be created)
+
+### main/enums/ErrorLocation.java
+(does not exist yet: it will be created)
+
+### main/service/ErrorLogService.java
+(does not exist yet: it will be created)
+
+### main/client/StandInMasterDataClient.java
+(does not exist yet: it will be created)
+
+### main/dto/AuthorizationRequestDto.java
+(does not exist yet: it will be created)
+
+### main/dto/AuthorizationResponseDto.java
+(does not exist yet: it will be created)
+
+### main/service/AuthorizationRequestParser.java
+(does not exist yet: it will be created)
+
+### main/service/AuthorizationResponseFormatter.java
+(does not exist yet: it will be created)
+
+### main/service/AuthorizationDecisionService.java
+(does not exist yet: it will be created)
+
+### main/service/PendingAuthorizationService.java
+(does not exist yet: it will be created)
+
+### main/messaging/JmsAuthorizationRequestQueue.java
+(does not exist yet: it will be created)
+
+### main/messaging/JmsAuthorizationReplySender.java
+(does not exist yet: it will be created)
+
+### main/service/AuthorizationProcessingService.java
+(does not exist yet: it will be created)
+
+### main/service/AuthorizationRequestReceiver.java
+(does not exist yet: it will be created)
