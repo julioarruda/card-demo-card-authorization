@@ -20,3 +20,11 @@ The human's decisions, recorded by the Cockpit. The clarify phase applies to the
 - **Q-14** [DEC-0091]: I accept the recommendation: (a), porque as três falhas de fila continuam possíveis no sistema novo e I001 perde o sentido sem o IMS. Affects BR-15, NFR-5, UC-1.
 - **Q-15** [DEC-0092]: I accept the recommendation: (a), porque é o que as fontes descrevem; mudar exige saber quem consome o registro. Affects AC-26, AC-27, NFR-5, ENT-7.
 
+## Round of 2026-12-02T21:19:21+00:00 — answered by administrator (via cockpit)
+
+- **Q-1** [DEC-0104]: 1 minuto
+- **Q-16** [DEC-0102]: I accept the recommendation: (a), porque nenhuma solicitação aceita hoje pelo legado passa de 500 posições e o contrato de entrada fica igual. Affects AC-35, BR-14, NFR-4.
+- **Q-17** [DEC-0100]: I accept the recommendation: (a), porque mantém a ordem dos campos do contrato [CLM-0391] e o solicitante ainda identifica a resposta pelo identificador de correlação [CLM-0471]. Affects AC-19, AC-20, AC-34, AC-35, BR-13, UC-1.
+- **Q-18** [DEC-0101]: I accept the recommendation: (b), porque o resumo e o detalhe são gravados juntos [CLM-0383] e a equipe de operação precisa de um rastro para diagnosticar rejeições. Affects AC-19, AC-20, AC-22, AC-34, AC-35, BR-14, BR-15, UC-1.
+- **Q-19** [DEC-0103]: I accept the recommendation: (a), porque segue a DEC-0057 e não deixa crédito ocupado por uma aprovação que o solicitante não recebeu. Affects AC-28, AC-29, BR-16, UC-1 (ordem dos passos 9 e 10).
+
