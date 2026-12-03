@@ -607,6 +607,26 @@ This project modernizes the legacy domain Card Authorization (IMS/DB2/MQ). Each 
 | Account & Card Master Data (`account_and_card`) | CVACT01Y.cpy, CVACT02Y.cpy, CVACT03Y.cpy, CVCUS01Y.cpy | — |
 | Security & Navigation (`security_and_navigation`) | COSGN00C.cbl | — |
 
+## The plan's contracts
+
+`contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
+
+### Shapes
+
+- CycleTrigger: queue_name string (ENT-1.fila de requisição), trigger_data string? (ENT-1.dados de gatilho)
+- AuthorizationRequest: auth_date date (ENT-3.data), auth_time string (ENT-3.hora), card_number string (ENT-3.número do cartão), auth_type string? (ENT-3.tipo de autorização), card_expiry_date string? (ENT-3.validade do cartão), message_type string? (ENT-3.tipo e origem da mensagem), message_source string? (ENT-3.tipo e origem da mensagem), processing_code string? (ENT-3.código de processamento), transaction_amount string (ENT-3.valor da transação), merchant_category_code string? (ENT-3.MCC), acquirer_country_code string? (ENT-3.país adquirente), pos_entry_mode string? (ENT-3.modo de entrada POS), merchant_id string? (ENT-3.dados do comerciante), merchant_name string? (ENT-3.dados do comerciante), merchant_city string? (ENT-3.dados do comerciante), merchant_state string? (ENT-3.dados do comerciante), merchant_zip string? (ENT-3.dados do comerciante), transaction_id string (ENT-3.ID da transação)
+- AuthorizationResponse: card_number string? (ENT-4.número do cartão), transaction_id string? (ENT-4.ID da transação), authorization_code string? (ENT-4.código de autorização), response_code string (ENT-4.código de resposta), reason_code string (ENT-4.código do motivo), approved_amount string (ENT-4.valor aprovado)
+
+### Tables (postgresql)
+
+- error_log (ENT-2, follows `api/src/main/resources/db/migration/V2__Create_error_log_table.sql`): id bigint PK, log_date date NOT NULL, log_time char(9) NOT NULL, program_id varchar(8) NOT NULL, transaction_id varchar(4) NOT NULL, location_code char(4) NOT NULL, level varchar(8) NOT NULL, subsystem varchar(4) NOT NULL, error_code_1 varchar(100), error_code_2 varchar(100), message varchar(50) NOT NULL, event_key varchar(500)
+
+### Events
+
+- EVT-1 Gatilho do ciclo de processamento: consumed on Gatilho da Fila MQ de requisição de autorização, payload CycleTrigger
+- EVT-2 Solicitação de autorização lida no ciclo: consumed on Fila de requisição identificada pelo gatilho, payload AuthorizationRequest
+- EVT-3 Resposta de autorização enviada: published on Fila indicada no reply-to de cada solicitação (Fila MQ de resposta de autorização), payload AuthorizationResponse
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
@@ -662,3 +682,778 @@ Criterion IDs (AC-n; CA-n in older specs) are per feature: each acceptance test 
 Fixtures:
 
 Files:
+
+## Files the tasks touch
+
+### api/src/test/java/com/example/demo/authorization/AuthorizationCycleAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/FakeRequestQueueConnector.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationStoreAccess.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/CycleCallJournal.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/RequestQueueConnector.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/RequestQueueConnection.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/RequestQueueException.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthorizationStoreAccess.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/StoreAccessException.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/CycleTriggerDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/AuthorizationCycleResultDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/CycleEndReason.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/StoreAccessObtainResult.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthorizationCycleService.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthorizationCycleLauncher.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/repository/JpaAuthorizationStoreAccess.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/messaging/JmsRequestQueueConnector.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/ErrorLocation.java
+```python
+package com.example.demo.enums;
+
+import static com.example.demo.enums.ErrorLevel.CRITICAL;
+import static com.example.demo.enums.ErrorLevel.WARNING;
+import static com.example.demo.enums.ErrorSubsystem.APP;
+import static com.example.demo.enums.ErrorSubsystem.CICS;
+import static com.example.demo.enums.ErrorSubsystem.IMS;
+import static com.example.demo.enums.ErrorSubsystem.MQ;
+
+/**
+ * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
+ * subsistema. Nao ha I001 nem M002 (fora do escopo, DEC-0091).
+ */
+public enum ErrorLocation {
+
+    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
+    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
+    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
+    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
+
+    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
+    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
+    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
+
+    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
+    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
+    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
+
+    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
+    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
+    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
+    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ);
+
+    private final String code;
+    private final String message;
+    private final ErrorLevel level;
+    private final ErrorSubsystem subsystem;
+
+    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
+        this.code = code;
+        this.message = message;
+        this.level = level;
+        this.subsystem = subsystem;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public ErrorLevel getLevel() {
+        return level;
+    }
+
+    public ErrorSubsystem getSubsystem() {
+        return subsystem;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.config;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/**
+ * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
+ *
+ * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
+ * faltar por completo.
+ */
+@Data
+@Component
+@ConfigurationProperties(prefix = "authorization")
+public class AuthorizationProperties {
+
+    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
+    private long lockWaitMs = 10_000L;
+
+    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
+    private long replyValidityMs = 50_000L;
+
+    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
+    private int acceptedSize = 500;
+
+    /** Nome da fila de requisição lida pelo receptor (EXT-1). */
+    private String requestQueue = "AUTH.REQUEST";
+
+    /** Número de consumidores simultâneos do receptor. */
+    private int consumers = 1;
+
+    /** Se o receptor da fila de requisição inicia sozinho; desligado por padrão. */
+    private boolean receiverEnabled = false;
+}
+```
+
+### api/src/main/resources/application.properties
+```python
+spring.application.name=demo
+
+# =================================================================
+# DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your PostgreSQL database
+# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
+# spring.datasource.username=postgres
+# spring.datasource.password=adminadmin
+# spring.datasource.driver-class-name=org.postgresql.Driver
+
+# =================================================================
+# H2 DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your H2 database
+spring.datasource.url=jdbc:h2:mem:testdb
+spring.datasource.driver-class-name=org.h2.Driver
+spring.h2.console.enabled=true
+
+# =================================================================
+# JPA/HIBERNATE CONFIGURATION
+# =================================================================
+# Hibernate ddl auto (validate in production, create-drop for dev/test)
+spring.jpa.hibernate.ddl-auto=validate
+# Show SQL statements in logs (set to false in production)
+spring.jpa.show-sql=true
+# Format SQL statements for better readability
+spring.jpa.properties.hibernate.format_sql=true
+# PostgreSQL dialect
+# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
+# Database platform
+# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
+
+# =================================================================
+# FLYWAY CONFIGURATION
+# =================================================================
+# Flyway migration locations
+spring.flyway.locations=classpath:db/migration
+# Create flyway_schema_history table if it doesn't exist
+spring.flyway.baseline-on-migrate=true
+# Enable flyway
+spring.flyway.enabled=true
+
+# =================================================================
+# LOGGING CONFIGURATION
+# =================================================================
+# Root logging level
+logging.level.root=INFO
+# Application specific logging
+logging.level.com.example.demo=DEBUG
+# Hibernate SQL logging
+logging.level.org.hibernate.SQL=DEBUG
+logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
+
+# =================================================================
+# SERVER CONFIGURATION
+# =================================================================
+# Server port (default is 8080)
+server.port=8080
+# Context path (optional, adds prefix to all endpoints)
+# server.servlet.context-path=/api
+
+# =================================================================
+# ACTUATOR CONFIGURATION
+# =================================================================
+# Enable all actuator endpoints
+management.endpoints.web.exposure.include=*
+# Actuator base path
+management.endpoints.web.base-path=/actuator
+# Show detailed health information
+management.endpoint.health.show-details=always
+
+# =================================================================
+# DEVELOPMENT CONFIGURATION (remove in production)
+# =================================================================
+# Enable DevTools
+spring.devtools.restart.enabled=true
+# Live reload
+spring.devtools.livereload.enabled=true
+
+# =================================================================
+# SWAGGER CONFIGURATION
+# =================================================================
+springdoc.api-docs.path=/api-docs
+springdoc.swagger-ui.path=/swagger-ui.html
+springdoc.swagger-ui.enabled=true
+springdoc.show-actuator=false
+
+# =================================================================
+# AUTHORIZATION CONFIGURATION (feature 001)
+# =================================================================
+# Time to wait for the pending authorization summary when another processing holds the lock (ms)
+authorization.lock-wait-ms=10000
+# Validity of the reply message on the reply queue; replies are non-persistent (ms)
+authorization.reply-validity-ms=50000
+# Accepted size of an inbound request, in characters
+authorization.accepted-size=500
+# Name of the request queue read by the receiver
+authorization.request-queue=AUTH.REQUEST
+# Number of concurrent consumers of the request queue
+authorization.consumers=1
+# The receiver does not start on its own unless enabled
+authorization.receiver-enabled=false
+```
+
+### api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.service;
+
+import com.example.demo.config.AuthorizationProperties;
+import com.example.demo.dto.InboundAuthorizationMessageDto;
+import com.example.demo.enums.ErrorLocation;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.stereotype.Component;
+
+/**
+ * Receptor da fila de requisição de autorização (EXT-1, EVT-1; D-9): abre a fila, mantém N consumidores
+ * simultâneos lendo solicitações e a fecha ao parar. Não usa o contêiner de listener do Spring para que as falhas
+ * de abertura, leitura e fechamento da fila sejam registradas.
+ *
+ * <ul>
+ *   <li>Abertura: se falha, grava o erro crítico M001 com os dois códigos de erro da fila e a recepção é encerrada
+ *       (nenhum consumidor é iniciado, nenhuma solicitação é lida) (AC-36).
+ *   <li>Leitura: "não há solicitação disponível" não é erro e não gera registro; qualquer outra falha grava o erro
+ *       crítico M003 e o consumidor segue para a próxima leitura (AC-37).
+ *   <li>Fechamento: se falha, grava o aviso M005; o que já foi confirmado não é tocado (AC-38).
+ *   <li>Cada solicitação é entregue a {@link AuthorizationProcessingService#process} como uma unidade própria: a
+ *       falha de uma não derruba o laço do consumidor nem as demais (AC-29).
+ * </ul>
+ *
+ * <p>O número de consumidores vem de {@code authorization.consumers}. O receptor só inicia sozinho com
+ * {@code authorization.receiver-enabled=true} (desligado por padrão); fora disso só {@link #start()} o inicia.
+ * A fila é resolvida na partida, pois sem o receptor ligado o adaptador de produção não existe.
+ */
+@Slf4j
+@Component
+public class AuthorizationRequestReceiver implements SmartLifecycle {
+
+    /** Pausa, em ms, de um consumidor depois de uma falha de leitura, para não inundar o registro de erro. */
+    static final long READ_FAILURE_BACKOFF_MS = 200L;
+
+    /** Espera máxima, em ms, pelo fim dos consumidores ao parar; depois disso eles são interrompidos. */
+    static final long STOP_WAIT_MS = 30_000L;
+
+    private final ObjectProvider<AuthorizationRequestQueue> queueProvider;
+    private final AuthorizationProcessingService processingService;
+    private final ErrorLogService errorLogService;
+    private final AuthorizationProperties properties;
+
+    private final Object lifecycleLock = new Object();
+    private final AtomicInteger threadCounter = new AtomicInteger();
+    private final List<Thread> consumerThreads = new ArrayList<>();
+    private volatile boolean running;
+    private AuthorizationRequestQueue queue;
+
+    public AuthorizationRequestReceiver(ObjectProvider<AuthorizationRequestQueue> queueProvider,
+            AuthorizationProcessingService processingService, ErrorLogService errorLogService,
+            AuthorizationProperties properties) {
+        this.queueProvider = queueProvider;
+        this.processingService = processingService;
+        this.errorLogService = errorLogService;
+        this.properties = properties;
+    }
+
+    // ------------------------------------------------------------------ ciclo de vida
+
+    @Override
+    public void start() {
+        synchronized (lifecycleLock) {
+            if (running) {
+                return;
+            }
+            AuthorizationRequestQueue requestQueue = queueProvider.getObject();
+            try {
+                requestQueue.open();
+            } catch (AuthorizationRequestQueue.RequestQueueException failure) {
+                log.error("Falha ao abrir a fila de requisição; a recepção de solicitações foi encerrada", failure);
+                errorLogService.record(ErrorLocation.M001, null, failure.getErrorCode1(), failure.getErrorCode2());
+                return;
+            } catch (RuntimeException failure) {
+                log.error("Falha ao abrir a fila de requisição; a recepção de solicitações foi encerrada", failure);
+                errorLogService.record(ErrorLocation.M001, null, null, failure.getClass().getSimpleName());
+                return;
+            }
+
+            queue = requestQueue;
+            running = true;
+            int consumers = Math.max(1, properties.getConsumers());
+            for (int i = 0; i < consumers; i++) {
+                Thread consumer = new Thread(() -> consume(requestQueue),
+                        "authorization-receiver-" + threadCounter.incrementAndGet());
+                consumer.setDaemon(true);
+                consumerThreads.add(consumer);
+                consumer.start();
+            }
+            log.info("Recepção de solicitações iniciada com {} consumidor(es)", consumers);
+        }
+    }
+
+    @Override
+    public void stop() {
+        AuthorizationRequestQueue requestQueue;
+        List<Thread> threads;
+        synchronized (lifecycleLock) {
+            if (!running) {
+                return;
+            }
+            running = false;
+            requestQueue = queue;
+            queue = null;
+            threads = new ArrayList<>(consumerThreads);
+            consumerThreads.clear();
+        }
+
+        // Os consumidores terminam a solicitação em curso (cada uma é uma unidade) e saem do laço.
+        for (Thread consumer : threads) {
+            awaitEnd(consumer);
+        }
+
+        try {
+            requestQueue.close();
+        } catch (RuntimeException failure) {
+            log.warn("Falha ao fechar a fila de requisição", failure);
+            String code1 = null;
+            String code2 = failure.getClass().getSimpleName();
+            if (failure instanceof AuthorizationRequestQueue.RequestQueueException queueFailure) {
+                code1 = queueFailure.getErrorCode1();
+                code2 = queueFailure.getErrorCode2();
+            }
+            errorLogService.record(ErrorLocation.M005, null, code1, code2);
+        }
+        log.info("Recepção de solicitações encerrada");
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    @Override
+    public boolean isAutoStartup() {
+        return properties.isReceiverEnabled();
+    }
+
+    /** Inicia por último e para primeiro, depois de o resto do contexto estar pronto. */
+    @Override
+    public int getPhase() {
+        return Integer.MAX_VALUE;
+    }
+
+    // ------------------------------------------------------------------ consumidor
+
+    /** Laço de um consumidor: lê, entrega cada solicitação como uma unidade e segue até a parada. */
+    private void consume(AuthorizationRequestQueue requestQueue) {
+        while (running) {
+            Optional<InboundAuthorizationMessageDto> received;
+            try {
+                received = requestQueue.receive();
+            } catch (RuntimeException failure) {
+                if (!running) {
+                    return;
+                }
+                recordReadFailure(failure);
+                if (!pause(READ_FAILURE_BACKOFF_MS)) {
+                    return;
+                }
+                continue;
+            }
+
+            if (received == null || received.isEmpty()) {
+                continue; // "não há solicitação disponível" não é erro (AC-37)
+            }
+            handle(received.get());
+        }
+    }
+
+    /** Uma solicitação, uma unidade: nenhuma falha dela sai daqui (AC-29). */
+    private void handle(InboundAuthorizationMessageDto message) {
+        try {
+            processingService.process(message);
+        } catch (RuntimeException | Error failure) {
+            // Sem o corpo da solicitação no log: pode conter o número do cartão.
+            log.error("Falha inesperada ao processar uma solicitação (correlação {})", message.getCorrelationId(),
+                    failure);
+        }
+    }
+
+    private void recordReadFailure(RuntimeException failure) {
+        log.error("Falha ao ler a fila de requisição", failure);
+        String code1 = null;
+        String code2 = failure.getClass().getSimpleName();
+        if (failure instanceof AuthorizationRequestQueue.RequestQueueException queueFailure) {
+            code1 = queueFailure.getErrorCode1();
+            code2 = queueFailure.getErrorCode2();
+        }
+        try {
+            errorLogService.record(ErrorLocation.M003, null, code1, code2);
+        } catch (RuntimeException recordFailure) {
+            log.error("Falha ao gravar o registro de erro M003", recordFailure);
+        }
+    }
+
+    // ------------------------------------------------------------------ apoio
+
+    private void awaitEnd(Thread consumer) {
+        try {
+            consumer.join(STOP_WAIT_MS);
+            if (consumer.isAlive()) {
+                log.warn("Consumidor {} não terminou em {} ms; interrompendo", consumer.getName(), STOP_WAIT_MS);
+                consumer.interrupt();
+                consumer.join(STOP_WAIT_MS);
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Dorme sem ignorar a parada; devolve {@code false} se o consumidor deve sair. */
+    private boolean pause(long millis) {
+        try {
+            Thread.sleep(millis);
+            return running;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/AuthorizationRequestQueue.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.service;
+
+import com.example.demo.dto.InboundAuthorizationMessageDto;
+import java.util.Optional;
+
+/**
+ * Porta de EXT-1 (fila de requisição de autorização, EVT-1): abrir, ler e fechar.
+ *
+ * <p>Fila sem solicitação disponível não é erro: {@link #receive()} devolve {@link Optional#empty()}. As falhas
+ * de abertura (M001), de leitura (M003) e de fechamento (M005) são {@link RequestQueueException}, com os dois
+ * códigos de erro da fila.
+ */
+public interface AuthorizationRequestQueue {
+
+    /** Abre a fila de requisição. */
+    void open();
+
+    /** Lê a próxima solicitação; vazio se não há solicitação disponível. */
+    Optional<InboundAuthorizationMessageDto> receive();
+
+    /** Fecha a fila de requisição. */
+    void close();
+
+    /** Falha técnica da fila de requisição, com os dois códigos de erro da fila. */
+    class RequestQueueException extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final String errorCode1;
+        private final String errorCode2;
+
+        public RequestQueueException(String message, String errorCode1, String errorCode2) {
+            super(message);
+            this.errorCode1 = errorCode1;
+            this.errorCode2 = errorCode2;
+        }
+
+        public RequestQueueException(String message, String errorCode1, String errorCode2, Throwable cause) {
+            super(message, cause);
+            this.errorCode1 = errorCode1;
+            this.errorCode2 = errorCode2;
+        }
+
+        /** Primeiro código de erro da fila. */
+        public String getErrorCode1() {
+            return errorCode1;
+        }
+
+        /** Segundo código de erro da fila. */
+        public String getErrorCode2() {
+            return errorCode2;
+        }
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.messaging;
+
+import com.example.demo.config.AuthorizationProperties;
+import com.example.demo.dto.InboundAuthorizationMessageDto;
+import com.example.demo.service.AuthorizationRequestQueue;
+import jakarta.jms.BytesMessage;
+import jakarta.jms.Connection;
+import jakarta.jms.ConnectionFactory;
+import jakarta.jms.Destination;
+import jakarta.jms.JMSException;
+import jakarta.jms.Message;
+import jakarta.jms.MessageConsumer;
+import jakarta.jms.Queue;
+import jakarta.jms.Session;
+import jakarta.jms.TextMessage;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+
+/**
+ * Adaptador JMS da porta {@link AuthorizationRequestQueue} (EXT-1, EVT-1): abre, lê e fecha a fila de requisição.
+ *
+ * <p>Só existe com {@code authorization.receiver-enabled=true}; com o receptor desligado (padrão) não há broker
+ * nem {@link ConnectionFactory} exigidos. A conexão é única e compartilhada; cada thread consumidora cria na
+ * primeira leitura a sua própria sessão e o seu consumidor (sessão JMS não é thread-safe), e o fechamento
+ * encerra todos. A confirmação é automática, sem reentrega. Fila sem solicitação não é erro. Falhas de
+ * abertura, leitura e fechamento saem como {@link AuthorizationRequestQueue.RequestQueueException}.
+ */
+@Slf4j
+@Component
+@ConditionalOnProperty(name = "authorization.receiver-enabled", havingValue = "true")
+public class JmsAuthorizationRequestQueue implements AuthorizationRequestQueue {
+
+    /** Espera máxima, em ms, de uma leitura; passado esse tempo sem mensagem a fila é tratada como vazia. */
+    static final long READ_WAIT_MS = 1_000L;
+
+    private final ConnectionFactory connectionFactory;
+    private final AuthorizationProperties properties;
+
+    private final Object lifecycleLock = new Object();
+    private volatile Connection connection;
+    private final ThreadLocal<ThreadConsumer> consumers = new ThreadLocal<>();
+    private final Set<ThreadConsumer> openConsumers = ConcurrentHashMap.newKeySet();
+
+    public JmsAuthorizationRequestQueue(ConnectionFactory connectionFactory, AuthorizationProperties properties) {
+        this.connectionFactory = connectionFactory;
+        this.properties = properties;
+    }
+
+    @Override
+    public void open() {
+        synchronized (lifecycleLock) {
+            if (connection != null) {
+                return;
+            }
+            Connection created = null;
+            try {
+                created = connectionFactory.createConnection();
+                // Valida a fila já na abertura (M001): sessão e consumidor de prova, fechados em seguida.
+                try (Session probe = created.createSession(false, Session.AUTO_ACKNOWLEDGE)) {
+                    Queue queue = probe.createQueue(properties.getRequestQueue());
+                    probe.createConsumer(queue).close();
+                }
+                created.start();
+                connection = created;
+            } catch (JMSException | RuntimeException e) {
+                closeQuietly(created);
+                throw failure("Falha ao abrir a fila de requisição " + properties.getRequestQueue(), e);
+            }
+        }
+    }
+
+    @Override
+    public Optional<InboundAuthorizationMessageDto> receive() {
+        try {
+            MessageConsumer consumer = consumerOfThisThread();
+            Message message = consumer.receive(READ_WAIT_MS);
+            if (message == null) {
+                return Optional.empty();
+            }
+            return Optional.of(toDto(message));
+        } catch (JMSException | RuntimeException e) {
+            throw failure("Falha ao ler a fila de requisição " + properties.getRequestQueue(), e);
+        }
+    }
+
+    @Override
+    public void close() {
+        synchronized (lifecycleLock) {
+            Connection current = connection;
+            connection = null;
+            JMSException first = null;
+            for (ThreadConsumer tc : openConsumers) {
+                try {
+                    tc.session().close();
+                } catch (JMSException e) {
+                    first = first == null ? e : first;
+                }
+            }
+            openConsumers.clear();
+            if (current != null) {
+                try {
+                    current.close();
+                } catch (JMSException e) {
+                    first = first == null ? e : first;
+                }
+            }
+            if (first != null) {
+                throw failure("Falha ao fechar a fila de requisição " + properties.getRequestQueue(), first);
+            }
+        }
+    }
+
+    /** Consumidor da thread atual; cria sessão e consumidor na primeira leitura da thread, após a abertura. */
+    private MessageConsumer consumerOfThisThread() throws JMSException {
+        ThreadConsumer existing = consumers.get();
+        if (existing != null && openConsumers.contains(existing)) {
+            return existing.consumer();
+        }
+        Connection current = connection;
+        if (current == null) {
+            throw new IllegalStateException("A fila de requisição não está aberta");
+        }
+        Session session = current.createSession(false, Session.AUTO_ACKNOWLEDGE);
+        try {
+            Queue queue = session.createQueue(properties.getRequestQueue());
+            ThreadConsumer created = new ThreadConsumer(session, session.createConsumer(queue));
+            consumers.set(created);
+            openConsumers.add(created);
+            return created.consumer();
+        } catch (JMSException | RuntimeException e) {
+            try {
+                session.close();
+            } catch (JMSException ignored) {
+                // a falha original é a que importa
+            }
+            throw e;
+        }
+    }
+
+    private static InboundAuthorizationMessageDto toDto(Message message) throws JMSException {
+        String body;
+        if (message instanceof TextMessage text) {
+            body = text.getText();
+        } else if (message instanceof BytesMessage bytes) {
+            byte[] content = new byte[(int) bytes.getBodyLength()];
+            bytes.readBytes(content);
+            body = new String(content, StandardCharsets.UTF_8);
+        } else {
+            throw new IllegalStateException("Tipo de mensagem não suportado: " + message.getClass().getName());
+        }
+        return new InboundAuthorizationMessageDto(body, replyToName(message.getJMSReplyTo()),
+                message.getJMSCorrelationID());
+    }
+
+    private static String replyToName(Destination destination) throws JMSException {
+        if (destination == null) {
+            return null;
+        }
+        if (destination instanceof Queue queue) {
+            return queue.getQueueName();
+        }
+        return destination.toString();
+    }
+
+    /** Os dois códigos de erro da fila: código do provedor JMS e classe da causa (ou da exceção ligada). */
+    private static RequestQueueException failure(String message, Exception cause) {
+        String code1 = "JMS";
+        String code2 = cause.getClass().getSimpleName();
+        if (cause instanceof JMSException jms) {
+            if (jms.getErrorCode() != null && !jms.getErrorCode().isBlank()) {
+                code1 = jms.getErrorCode();
+            }
+            Exception linked = jms.getLinkedException();
+            if (linked != null) {
+                code2 = linked.getClass().getSimpleName();
+            }
+        }
+        log.debug("{}: {} / {}", message, code1, code2);
+        return new RequestQueueException(message + ": " + cause.getMessage(), code1, code2, cause);
+    }
+
+    private static void closeQuietly(Connection connection) {
+        if (connection != null) {
+            try {
+                connection.close();
+            } catch (JMSException ignored) {
+                // a falha de abertura é a que importa
+            }
+        }
+    }
+
+    /** Sessão e consumidor de uma thread leitora. */
+    private record ThreadConsumer(Session session, MessageConsumer consumer) {
+    }
+}
+```
+
+### api/src/test/java/com/example/demo/authorization/AuthorizationMessagingAcceptanceTest.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/test/java/com/example/demo/authorization/AuthorizationAcceptanceTest.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationRequestQueue.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/test/resources/application-test.properties
+(omitted: exceeds the context cap; read the file if you need it)
