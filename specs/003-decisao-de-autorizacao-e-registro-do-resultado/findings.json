@@ -1,0 +1,40 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "low",
+          "title": "CardDto.active primitivo não representa indicador ausente, ao contrário do que a porta promete",
+          "problem": "O Javadoc de `MasterDataClient.lookupCard` diz que uma resposta sem o indicador de ativo é `MasterDataAccessException` (C004). Mas `CardDto.active` é `boolean` primitivo. Quando o adaptador real da Account & Card Master Data substituir o stand-in, um JSON sem `active` será desserializado como `false`. O cartão seria então recusado com 4200, em vez de virar falha técnica com C004 e 9000, contra o contrato (`Card.active` é obrigatório) e a BR-5. Hoje isso não acontece, porque só existe o stand-in em memória.",
+          "evidence": "api/src/main/java/com/example/demo/dto/CardDto.java:17 (`private boolean active;`); api/src/main/java/com/example/demo/service/MasterDataClient.java:21-25 (Javadoc: \"inclusive resposta sem o indicador, é MasterDataAccessException (C004)\"); api/src/main/java/com/example/demo/service/AuthorizationProcessingService.java:257 (`masterData.card().isActive()`).",
+          "fix": "Tornar `active` um `Boolean` em `CardDto`. Em `AuthorizationProcessingService.lookUpMasterData`, quando `card.get().getActive()` for nulo, lançar `TechnicalFailure(ErrorLocation.C004, cardNumber, ...)`. A outra opção é validar isso no próprio cliente e lançar `MasterDataAccessException`, como a porta documenta. Depois, passar `Boolean.TRUE.equals(...)` para a decisão.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-03T23:40:03+00:00",
+          "commit": "70ac5228c708e72e67ba65dc5ff9fd2f526f2785",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}
