@@ -1,11 +1,14 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "002-ciclo-de-processamento-de-requisicoes-de-autorizacao",
-  "graph_commit": "d09eb5debcb06451ead21afd99cc00f13ee4c16c701c9d69b48faf716e3794fc",
+  "graph_commit": "c8ab4aab6a7a24342b0f16ad7ca634c2a9dcb4a1ae209d68d397bbcdc23f7ac9",
   "documents": {
     "answers.md": "fa2a8c74315e1679a08e6d5d82941a312d635925e4c591d72a79dd24467f388d",
+    "contracts.yaml": "7f6e2e9f1ad0df3afebc999554cf4371562dda2211dffc4aba69b301327096df",
+    "plan.md": "0df7bd2194ceb479fc3063b66e3a0d0121511246eaa7303f634fcaa1a8c943bc",
     "request.md": "2ad8aa091f437cf0a348b165b177936e05cd5d20aba6f98cad7bb5c2608ce329",
-    "spec.md": "27290044a86d914608a11280aa3d5619892174e9852842ade40333bc6dd83f44"
+    "spec.md": "27290044a86d914608a11280aa3d5619892174e9852842ade40333bc6dd83f44",
+    "tasks.md": "d535bb793e83937d10fc1e55ccca8d13a6594932df052e022e8216bef9198b2a"
   },
   "approvals": [
     [
