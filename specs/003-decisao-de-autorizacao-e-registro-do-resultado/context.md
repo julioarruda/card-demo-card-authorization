@@ -692,7 +692,7 @@ Files:
 ## Files the tasks touch
 
 ### api/src/test/java/com/example/demo/authorization/AuthorizationReasonPriorityAcceptanceTest.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/test/java/com/example/demo/authorization/support/FakeMasterDataClient.java
 ```python
@@ -700,6 +700,7 @@ Files:
 package com.example.demo.authorization.support;
 
 import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardDto;
 import com.example.demo.dto.CardXrefDto;
 import com.example.demo.dto.CustomerDto;
 import com.example.demo.service.MasterDataClient;
@@ -715,7 +716,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p>Honra o contrato API-1: "não encontrado" é {@link Optional#empty()} e a falha técnica é
  * {@link MasterDataClient.MasterDataAccessException}, simulável por operação
- * ({@code lookup-card-xref}, {@code get-account}, {@code get-customer}). Só guarda dados fictícios.
+ * ({@code lookup-card-xref}, {@code lookup-card}, {@code get-account}, {@code get-customer}). Só guarda dados
+ * fictícios.
+ *
+ * <p>Feature 003-decisao-de-autorizacao-e-registro-do-resultado (D-8): a operação {@code lookup-card} (registro
+ * do cartão, ENT-9) devolve o indicador de cartão ativo. {@link #addCardXref} cadastra também um registro do cartão
+ * ativo, para os testes da 001 e da 002 seguirem válidos; {@link #markCardInactive}, {@link #removeCard} e
+ * {@link #failLookupCard} montam os cenários novos.
  */
 public class FakeMasterDataClient implements MasterDataClient {
 
@@ -727,14 +734,17 @@ public class FakeMasterDataClient implements MasterDataClient {
     }
 
     private final Map<String, XrefData> cardXrefs = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> cards = new ConcurrentHashMap<>();
     private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
     private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
 
     private volatile boolean failLookupCardXref;
+    private volatile boolean failLookupCard;
     private volatile boolean failGetAccount;
     private volatile boolean failGetCustomer;
 
     private final AtomicInteger lookupCardXrefCalls = new AtomicInteger();
+    private final AtomicInteger lookupCardCalls = new AtomicInteger();
     private final AtomicInteger getAccountCalls = new AtomicInteger();
     private final AtomicInteger getCustomerCalls = new AtomicInteger();
 
@@ -755,6 +765,19 @@ public class FakeMasterDataClient implements MasterDataClient {
         dto.setCustomerId(data.customerId());
         dto.setAccountId(data.accountId());
         return Optional.of(dto);
+    }
+
+    @Override
+    public Optional<CardDto> lookupCard(String cardNumber) {
+        lookupCardCalls.incrementAndGet();
+        if (failLookupCard) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em lookup-card");
+        }
+        Boolean active = cardNumber == null ? null : cards.get(cardNumber);
+        if (active == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new CardDto(cardNumber, active));
     }
 
     @Override
@@ -792,9 +815,25 @@ public class FakeMasterDataClient implements MasterDataClient {
 
     // ------------------------------------------------------- dados de teste
 
-    /** Cadastra a referência cruzada de um cartão fictício (ID do cliente e ID da conta). */
+    /**
+     * Cadastra a referência cruzada de um cartão fictício (ID do cliente e ID da conta) e, junto, o registro do
+     * cartão, ativo (D-8).
+     */
     public FakeMasterDataClient addCardXref(String cardNumber, long customerId, long accountId) {
         cardXrefs.put(cardNumber, new XrefData(customerId, accountId));
+        cards.put(cardNumber, Boolean.TRUE);
+        return this;
+    }
+
+    /** Marca como não ativo o registro do cartão (cartão inativo, 4200). */
+    public FakeMasterDataClient markCardInactive(String cardNumber) {
+        cards.put(cardNumber, Boolean.FALSE);
+        return this;
+    }
+
+    /** Remove o registro do cartão: {@code lookup-card} passa a não o encontrar (A005, 3100). */
+    public FakeMasterDataClient removeCard(String cardNumber) {
+        cards.remove(cardNumber);
         return this;
     }
 
@@ -819,6 +858,11 @@ public class FakeMasterDataClient implements MasterDataClient {
         failLookupCardXref = true;
     }
 
+    /** A partir de agora, {@code lookup-card} falha por motivo técnico (C004). */
+    public void failLookupCard() {
+        failLookupCard = true;
+    }
+
     /** A partir de agora, {@code get-account} falha por motivo técnico (C002). */
     public void failGetAccount() {
         failGetAccount = true;
@@ -832,6 +876,7 @@ public class FakeMasterDataClient implements MasterDataClient {
     /** Desliga as falhas técnicas simuladas, mantendo os dados cadastrados. */
     public void clearFailures() {
         failLookupCardXref = false;
+        failLookupCard = false;
         failGetAccount = false;
         failGetCustomer = false;
     }
@@ -840,6 +885,10 @@ public class FakeMasterDataClient implements MasterDataClient {
 
     public int lookupCardXrefCalls() {
         return lookupCardXrefCalls.get();
+    }
+
+    public int lookupCardCalls() {
+        return lookupCardCalls.get();
     }
 
     public int getAccountCalls() {
@@ -853,6 +902,7 @@ public class FakeMasterDataClient implements MasterDataClient {
     /** Zera só os contadores de chamadas. */
     public void clearCalls() {
         lookupCardXrefCalls.set(0);
+        lookupCardCalls.set(0);
         getAccountCalls.set(0);
         getCustomerCalls.set(0);
     }
@@ -860,6 +910,7 @@ public class FakeMasterDataClient implements MasterDataClient {
     /** Zera todo o estado (dados, falhas e contadores) entre testes. */
     public void reset() {
         cardXrefs.clear();
+        cards.clear();
         accounts.clear();
         customers.clear();
         clearFailures();
@@ -874,6 +925,7 @@ public class FakeMasterDataClient implements MasterDataClient {
 package com.example.demo.service;
 
 import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardDto;
 import com.example.demo.dto.CardXrefDto;
 import com.example.demo.dto.CustomerDto;
 import java.util.Optional;
@@ -888,6 +940,12 @@ public interface MasterDataClient {
 
     /** {@code lookup-card-xref}: referência cruzada do cartão (ID do cliente e ID da conta). */
     Optional<CardXrefDto> lookupCardXref(String cardNumber);
+
+    /**
+     * {@code lookup-card} (003): registro do cartão (número e indicador de ativo). Não encontrado é vazio;
+     * qualquer outra falha, inclusive resposta sem o indicador, é {@link MasterDataAccessException} (C004).
+     */
+    Optional<CardDto> lookupCard(String cardNumber);
 
     /** {@code get-account}: conta pelo ID. */
     Optional<AccountDto> getAccount(Long accountId);
@@ -912,7 +970,26 @@ public interface MasterDataClient {
 ```
 
 ### api/src/main/java/com/example/demo/dto/CardDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 003-decisao-de-autorizacao-e-registro-do-resultado
+package com.example.demo.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/** Registro do cartão na Account &amp; Card Master Data (API-1 {@code Card}, ENT-9); só em memória. */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class CardDto {
+
+    private String cardNumber;
+
+    /** Indicador de cartão ativo. */
+    private boolean active;
+}
+```
 
 ### api/src/main/java/com/example/demo/client/StandInMasterDataClient.java
 ```python
@@ -920,6 +997,7 @@ public interface MasterDataClient {
 package com.example.demo.client;
 
 import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardDto;
 import com.example.demo.dto.CardXrefDto;
 import com.example.demo.dto.CustomerDto;
 import com.example.demo.service.MasterDataClient;
@@ -936,7 +1014,7 @@ import org.springframework.stereotype.Component;
  * Substituto em memória de EXT-4 (Account &amp; Card Master Data) atrás da porta {@link MasterDataClient}.
  *
  * <p>Honra o contrato API-1 do lado consumidor, sem rede: "não encontrado" (404 {@code card_xref_not_found},
- * {@code account_not_found}, {@code customer_not_found}) é {@link Optional#empty()}; qualquer falha técnica
+ * {@code card_not_found}, {@code account_not_found}, {@code customer_not_found}) é {@link Optional#empty()}; qualquer falha técnica
  * é {@link MasterDataClient.MasterDataAccessException}. Existe enquanto o adaptador real de EXT-4 não existe
  * (plano, D-11) e não cria tabelas locais de conta, cartão ou cliente (NFR-2).
  *
@@ -960,6 +1038,8 @@ public class StandInMasterDataClient implements MasterDataClient {
     }
 
     private final Map<String, XrefData> cardXrefs = new ConcurrentHashMap<>();
+    /** Registro do cartão (ENT-9): número do cartão para o indicador de ativo. */
+    private final Map<String, Boolean> cards = new ConcurrentHashMap<>();
     private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
     private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
 
@@ -982,6 +1062,23 @@ public class StandInMasterDataClient implements MasterDataClient {
             // Sem o número do cartão na mensagem nem no log.
             LOG.warn("Falha técnica em lookup-card-xref: {}", e.getClass().getSimpleName());
             throw new MasterDataAccessException("falha técnica em lookup-card-xref", e);
+        }
+    }
+
+    @Override
+    public Optional<CardDto> lookupCard(String cardNumber) {
+        try {
+            if (cardNumber == null || !CARD_NUMBER.matcher(cardNumber).matches()) {
+                return Optional.empty();
+            }
+            Boolean active = cards.get(cardNumber);
+            if (active == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new CardDto(cardNumber, active));
+        } catch (RuntimeException e) {
+            LOG.warn("Falha técnica em lookup-card: {}", e.getClass().getSimpleName());
+            throw new MasterDataAccessException("falha técnica em lookup-card", e);
         }
     }
 
@@ -1019,6 +1116,7 @@ public class StandInMasterDataClient implements MasterDataClient {
     /** Dados fictícios de partida do substituto; nenhum corresponde a pessoa ou cartão reais. */
     private void seedFictitiousData() {
         cardXrefs.put("9990000000000001", new XrefData(900000001L, 80000000001L));
+        cards.put("9990000000000001", Boolean.TRUE);
         accounts.put(80000000001L, new AccountData("Y", new BigDecimal("500.00"), new BigDecimal("2000.00"),
                 new BigDecimal("500.00")));
         customers.put(900000001L, Boolean.TRUE);
@@ -1047,10 +1145,12 @@ public enum ErrorLocation {
     A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
     A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
     A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
+    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
 
     C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
     C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
     C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
+    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
 
     I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
     I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
@@ -1101,8 +1201,8 @@ package com.example.demo.enums;
 /**
  * Código do motivo da autorização (EVT-2, ENT-2), com os valores do contrato do legado (CLM-0364).
  *
- * <p>Esta funcionalidade só produz 0000, 3100, 4100 e 9000 (AC-13); os demais existem por serem parte do
- * contrato de saída.
+ * <p>A decisão emite 0000, 3100, 4100, 4200, 4300 e 9000 (003: 4200 cartão inativo, 4300 conta fechada);
+ * 5100 e 5200 não são emitidos, existem por serem parte do contrato de saída.
  */
 public enum ReasonCode {
 

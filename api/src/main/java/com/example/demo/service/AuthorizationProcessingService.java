@@ -18,6 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.example.demo.dto.AccountDto;
 import com.example.demo.dto.AuthorizationRequestDto;
 import com.example.demo.dto.AuthorizationResponseDto;
+import com.example.demo.dto.CardDto;
 import com.example.demo.dto.CardXrefDto;
 import com.example.demo.dto.CustomerDto;
 import com.example.demo.dto.InboundAuthorizationMessageDto;
@@ -34,8 +35,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * Unidade de trabalho de uma solicitação de autorização (UC-1, passos 2 a 10; D-4).
  *
- * <p>Ordem: separar e validar (aviso A004 se inválida) → referência cruzada, conta e cliente (avisos A001, A002,
- * A003; falhas técnicas C001, C002, C003) → ler o resumo com bloqueio (I002, inclusive a espera além de
+ * <p>Ordem: separar e validar (aviso A004 se inválida) → referência cruzada, registro do cartão, conta e cliente
+ * (avisos A001, A005, A002, A003; falhas técnicas C001, C004, C002, C003) → ler o resumo com bloqueio (I002, inclusive a espera além de
  * {@code authorization.lock-wait-ms}) → decidir → gravar resumo e detalhe (I003, I004) → {@code flush} → enviar a
  * resposta → confirmar. Leitura do resumo, gravação, {@code flush} e envio correm numa só transação
  * ({@link TransactionTemplate}): o {@code flush} vem antes do envio para que um erro de gravação apareça antes de
@@ -49,8 +50,9 @@ import lombok.extern.slf4j.Slf4j;
  *       (D-10). A falta do adaptador de envio (fila de resposta desligada) também é falha de envio.
  *   <li>Falha na confirmação depois do envio: a transação é desfeita pelo gerenciador de transação, o erro crítico
  *       I003 é registrado com a chave da conta e nenhuma outra resposta é tentada, porque uma já foi enviada.
- *   <li>Cartão ou conta não reconhecidos: recusa 05/3100 sem abrir a transação de gravação; nada é gravado no
- *       resumo nem no detalhe, mesmo que exista resumo para a conta (AC-8, AC-9, AC-18, AC-32).
+ *   <li>Cartão (referência cruzada ou registro do cartão) ou conta não reconhecidos: recusa 05/3100 sem abrir a
+ *       transação de gravação; nada é gravado no resumo nem no detalhe, mesmo que exista resumo para a conta
+ *       (AC-8, AC-9, AC-18, AC-32; 003: AC-3, AC-18).
  * </ul>
  *
  * <p>O Registro de erro é gravado pelo {@link ErrorLogService}, em transação própria, sempre depois de a
@@ -161,8 +163,8 @@ public class AuthorizationProcessingService {
     // ------------------------------------------------------------------ consultas
 
     /**
-     * Consulta a referência cruzada, a conta e o cliente. Devolve {@code null} quando o cartão ou a conta não são
-     * reconhecidos (avisos A001, A002 já registrados); cliente não encontrado só gera o aviso A003 (AC-25).
+     * Consulta a referência cruzada, o registro do cartão, a conta e o cliente. Devolve {@code null} quando o cartão
+     * ou a conta não são reconhecidos (avisos A001, A005, A002 já registrados); cliente não encontrado só gera o aviso A003 (AC-25).
      */
     private MasterData lookUpMasterData(AuthorizationRequestDto request) {
         String cardNumber = request.getCardNumber();
@@ -173,6 +175,15 @@ public class AuthorizationProcessingService {
             errorLogService.record(ErrorLocation.A001, cardNumber);
             return null;
         }
+
+        // Registro do cartão logo depois da referência cruzada e antes da conta (003, D-4): não encontrado é o aviso
+        // A005 e a recusa 3100; falha técnica é C004 com o número do cartão como chave do evento.
+        Optional<CardDto> card = call(ErrorLocation.C004, cardNumber, () -> masterDataClient.lookupCard(cardNumber));
+        if (card.isEmpty()) {
+            errorLogService.record(ErrorLocation.A005, cardNumber);
+            return null;
+        }
+
         Long accountId = xref.get().getAccountId();
         Long customerId = xref.get().getCustomerId();
         String accountKey = String.valueOf(accountId);
@@ -190,7 +201,7 @@ public class AuthorizationProcessingService {
             // O cliente não entra na decisão nem no motivo (BR-8): só o aviso.
             errorLogService.record(ErrorLocation.A003, accountKey);
         }
-        return new MasterData(xref.get(), account.get());
+        return new MasterData(xref.get(), card.get(), account.get());
     }
 
     /** Executa uma consulta de EXT-4; qualquer falha que não seja "não encontrado" vira a falha técnica dada. */
@@ -382,8 +393,8 @@ public class AuthorizationProcessingService {
 
     // ------------------------------------------------------------------- tipos
 
-    /** Referência cruzada e conta reconhecidas. */
-    private record MasterData(CardXrefDto xref, AccountDto account) {
+    /** Referência cruzada, registro do cartão e conta reconhecidos (o registro do cartão segue para a decisão). */
+    private record MasterData(CardXrefDto xref, CardDto card, AccountDto account) {
     }
 
     /** Falha técnica com o código de localização e a chave do evento do registro de erro. */
