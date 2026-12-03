@@ -101,6 +101,77 @@
           "incremental": true
         }
       ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "low",
+          "title": "Resumo lido duas vezes: a decisão e a gravação podem usar resumos diferentes",
+          "problem": "A unidade de trabalho lê o resumo com bloqueio e decide com ele (ou com a conta, se ele não existe). Depois, PendingAuthorizationService.register lê o resumo de novo. Se outro processamento cria e confirma o primeiro resumo da conta entre as duas leituras, a decisão usa a fórmula da conta, embora já exista resumo (BR-2). A gravação, por sua vez, soma sobre o resumo novo e grava no detalhe o limite e o saldo do resumo, e não os usados na decisão (AC-17). A nova tentativa do D-7 só cobre a violação de chave única, que não acontece nesse caso. O risco existe porque solicitações podem rodar em paralelo (NFR-4).",
+          "evidence": "AuthorizationProcessingService.java:237 (primeira leitura e decisão em 243) e PendingAuthorizationService.java:89-101 (segunda leitura, que define creditLimitUsed/creditBalanceUsed e o resumo atualizado).",
+          "fix": "Passar a register o resumo já lido e bloqueado em runUnit (ou null), sem nova leitura, e usar os valores da Decision (creditLimit/creditBalance) para o detalhe. Na ausência de resumo, manter a nova tentativa por chave duplicada.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "J-2",
+          "source": "judge",
+          "severity": "low",
+          "title": "A unicidade (conta, data, hora em ms) do detalhe pode recusar com 9000 uma solicitação válida",
+          "problem": "O detalhe tem a restrição UNIQUE (account_id, authorization_date, authorization_time), e a hora tem precisão de milissegundos. Duas solicitações seguidas da mesma conta que caiam no mesmo milissegundo violam a restrição. A segunda vira I004 e recebe 05/9000, quando deveria ser decidida e registrada (BR-12, AC-17). Os próprios testes precisam de pauseForDistinctTimestamp() entre solicitações da mesma conta para não cair nesse caso.",
+          "evidence": "V1__Create_pending_authorization_tables.sql:57; PendingAuthorizationService.java:106-109 e 147; chamadas a pauseForDistinctTimestamp() em AuthorizationAcceptanceTest.java:206, 235, 710, 712, 1149, 1158 e 1167.",
+          "fix": "Garantir uma hora de autorização distinta por conta, sem descartar a solicitação. Por exemplo, ao gravar sob o bloqueio do resumo, se já existe detalhe da conta com a mesma data e hora, avançar 1 ms. Outra saída é levar a dúvida a quem aprovou o plano e remover a restrição, deixando o id como identidade.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "J-3",
+          "source": "judge",
+          "severity": "low",
+          "title": "Architecture: novas dependências externas spring-jms e jakarta.jms-api",
+          "problem": "A mudança adiciona duas dependências Maven externas que o mapa de arquitetura ainda não registra. Elas estão previstas no plano (D-2, T-02): é só uma nota para quem mantém o mapa.",
+          "evidence": "api/pom.xml:45-53; bloco <architecture>: maven:jakarta.jms:jakarta.jms-api e maven:org.springframework:spring-jms.",
+          "fix": "Registrar spring-jms e jakarta.jms-api no mapa de arquitetura do componente api.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-03T02:45:41+00:00",
+          "commit": "cee1e5b6c6cc4d211e66008b1dbd5147be80a47e",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1",
+            "J-2",
+            "J-3"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
     }
   },
   "version": 1
