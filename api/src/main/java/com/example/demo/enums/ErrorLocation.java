@@ -9,7 +9,7 @@ import static com.example.demo.enums.ErrorSubsystem.MQ;
 
 /**
  * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
- * subsistema. Nao ha I001 nem M002 (fora do escopo, DEC-0091).
+ * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
  */
 public enum ErrorLocation {
 
@@ -22,9 +22,11 @@ public enum ErrorLocation {
     C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
     C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
 
+    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
     I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
     I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
     I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
+    I005("I005", "IMS TERM FAILED", WARNING, IMS),
 
     M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
     M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
