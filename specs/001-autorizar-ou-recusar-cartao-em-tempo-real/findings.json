@@ -1,0 +1,178 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "high",
+          "title": "Com o padrão receiver-enabled=false, falta o bean AuthorizationReplySender e o contexto não sobe",
+          "problem": "AuthorizationProcessingService recebe no construtor um AuthorizationReplySender obrigatório. A única implementação em src/main, JmsAuthorizationReplySender, só existe com authorization.receiver-enabled=true, e o padrão aprovado (T-02) é false. Assim, a aplicação real falha na partida com UnsatisfiedDependencyException. É o mesmo erro que o T-11 registrou na evidência. Os testes passam porque FakePortsConfiguration registra substitutos @Primary, então a suíte não cobre a configuração de produção.",
+          "evidence": "api/src/main/java/com/example/demo/service/AuthorizationProcessingService.java:75,82-86 (dependência obrigatória); api/src/main/java/com/example/demo/messaging/JmsAuthorizationReplySender.java:22 (@ConditionalOnProperty receiver-enabled=true); api/src/main/resources/application.properties:105 (authorization.receiver-enabled=false); grep de 'implements AuthorizationReplySender' em api/src/main só encontra JmsAuthorizationReplySender.java:23; api/src/test/java/com/example/demo/authorization/AuthorizationAcceptanceTest.java:69-85 (substitutos @Primary).",
+          "fix": "Não exigir o bean na partida. Uma saída é injetar ObjectProvider<AuthorizationReplySender> em AuthorizationProcessingService, como o AuthorizationRequestReceiver já faz com a fila, e resolvê-lo só no envio. Outra é tirar o @ConditionalOnProperty do JmsAuthorizationReplySender e fazer ele próprio depender de ObjectProvider<ConnectionFactory>. Acrescentar um teste @SpringBootTest sem os substitutos @Primary, que só carrega o contexto com as propriedades padrão.",
+          "origin": "change",
+          "pattern": false,
+          "status": "resolved",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": 2,
+          "resolution": "AuthorizationProcessingService.java:83 e :94 agora recebem ObjectProvider<AuthorizationReplySender>. O sender é resolvido só no envio (:299-303), e a ausência dele vira ReplySendException, tratada como M004. ApplicationDefaultContextTest.java:24-38 carrega o contexto com as propriedades padrão (receiver-enabled=false), sem os substitutos @Primary, e o teste passou no <tests>.",
+          "needs_person": false
+        },
+        {
+          "id": "R-2",
+          "source": "review",
+          "severity": "medium",
+          "title": "Falha no commit depois do envio escapa sem registro de erro crítico",
+          "problem": "Em runUnitWithRetry, o TransactionTemplate confirma a transação depois de send(). Se o commit falhar (queda de conexão, erro adiado do banco), a exceção do Spring (TransactionSystemException ou DataAccessException) não é TechnicalFailure nem ReplyFailure. Ela sai de process() e chega ao receptor, que só grava um log de aplicação. A resposta já foi enviada, possivelmente com 00, e nada foi gravado. Nenhum registro de erro crítico (I003 ou I004) fica no error_log, o que contraria AC-27 e o objetivo de diagnóstico de US-5.",
+          "evidence": "api/src/main/java/com/example/demo/service/AuthorizationProcessingService.java:130-138 (só captura TechnicalFailure e ReplyFailure), :191 e :198 (commit feito pelo TransactionTemplate depois de runUnit), :239 (envio antes do commit); api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java:181-185 (só log.error).",
+          "fix": "Em process(), capturar também RuntimeException vinda de runUnitWithRetry (falha de commit) e gravar o erro crítico I003 com a chave da conta pelo errorLogService. Não tentar uma segunda resposta, porque uma já foi enviada, como em AC-28.",
+          "origin": "change",
+          "pattern": false,
+          "status": "resolved",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": 2,
+          "resolution": "AuthorizationProcessingService.java:148-158 captura RuntimeException de runUnitWithRetry. Quando replySent está marcado (:262, depois de send()), grava o erro crítico I003 com a chave da conta e não tenta outra resposta. runUnit zera replySent no início (:228), então a reexecução de D-7 não herda a marca.",
+          "needs_person": false
+        },
+        {
+          "id": "R-3",
+          "source": "review",
+          "severity": "low",
+          "title": "Arquivos .nfs* órfãos versionados, um deles empacotado no artefato",
+          "problem": "A mudança traz cópias temporárias de NFS de vários arquivos: application.properties, repositório, serviço e testes. O arquivo em src/main/resources entra no jar. Os demais são cópias defasadas de código que confundem a revisão e a busca. A própria evidência do T-07 mostra uma busca que achou 'decide(' só num desses arquivos.",
+          "evidence": "api/src/main/resources/.nfsf3c04100008203cf0000060a (80 linhas); api/src/main/java/com/example/demo/repository/.nfsb3929900009949cd00000658; api/src/main/java/com/example/demo/service/.nfs97cf19000098f3e900000646; api/src/main/java/com/example/demo/service/.nfsb0af19000098f50d00000648; api/src/test/java/com/example/demo/authorization/.nfsa3dc190000983bc500000652, .nfsbffc990000993ffd00000655, .nfsf1dc190000983b8f00000605; api/src/test/java/com/example/demo/authorization/support/.nfs9d5c190000983ab9000005ff.",
+          "fix": "Remover todos os arquivos .nfs* da branch e acrescentar '.nfs*' ao .gitignore.",
+          "origin": "change",
+          "pattern": true,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 2,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "R-4",
+          "source": "review",
+          "severity": "low",
+          "title": "Architecture: novas dependências externas spring-jms e jakarta.jms-api",
+          "problem": "A mudança adiciona duas dependências Maven externas que o mapa de arquitetura ainda não registra. O plano as prevê (D-2). Fica só como nota para quem mantém o mapa.",
+          "evidence": "api/pom.xml:45-53.",
+          "fix": "Registrar spring-jms e jakarta.jms-api no mapa de arquitetura do componente api.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 2,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-03T02:27:55+00:00",
+          "commit": "62410f62e880046b96116c12c07b7c513f0d1f86",
+          "verdict": "fail",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1",
+            "R-2",
+            "R-3",
+            "R-4"
+          ],
+          "resolved": [],
+          "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-03T02:37:29+00:00",
+          "commit": "50930b8a9487b84f1a4827a2a004e39defbdf8c0",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [
+            "R-1",
+            "R-2"
+          ],
+          "incremental": true
+        }
+      ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "low",
+          "title": "Resumo lido duas vezes: a decisão e a gravação podem usar resumos diferentes",
+          "problem": "A unidade de trabalho lê o resumo com bloqueio e decide com ele (ou com a conta, se ele não existe). Depois, PendingAuthorizationService.register lê o resumo de novo. Se outro processamento cria e confirma o primeiro resumo da conta entre as duas leituras, a decisão usa a fórmula da conta, embora já exista resumo (BR-2). A gravação, por sua vez, soma sobre o resumo novo e grava no detalhe o limite e o saldo do resumo, e não os usados na decisão (AC-17). A nova tentativa do D-7 só cobre a violação de chave única, que não acontece nesse caso. O risco existe porque solicitações podem rodar em paralelo (NFR-4).",
+          "evidence": "AuthorizationProcessingService.java:237 (primeira leitura e decisão em 243) e PendingAuthorizationService.java:89-101 (segunda leitura, que define creditLimitUsed/creditBalanceUsed e o resumo atualizado).",
+          "fix": "Passar a register o resumo já lido e bloqueado em runUnit (ou null), sem nova leitura, e usar os valores da Decision (creditLimit/creditBalance) para o detalhe. Na ausência de resumo, manter a nova tentativa por chave duplicada.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "J-2",
+          "source": "judge",
+          "severity": "low",
+          "title": "A unicidade (conta, data, hora em ms) do detalhe pode recusar com 9000 uma solicitação válida",
+          "problem": "O detalhe tem a restrição UNIQUE (account_id, authorization_date, authorization_time), e a hora tem precisão de milissegundos. Duas solicitações seguidas da mesma conta que caiam no mesmo milissegundo violam a restrição. A segunda vira I004 e recebe 05/9000, quando deveria ser decidida e registrada (BR-12, AC-17). Os próprios testes precisam de pauseForDistinctTimestamp() entre solicitações da mesma conta para não cair nesse caso.",
+          "evidence": "V1__Create_pending_authorization_tables.sql:57; PendingAuthorizationService.java:106-109 e 147; chamadas a pauseForDistinctTimestamp() em AuthorizationAcceptanceTest.java:206, 235, 710, 712, 1149, 1158 e 1167.",
+          "fix": "Garantir uma hora de autorização distinta por conta, sem descartar a solicitação. Por exemplo, ao gravar sob o bloqueio do resumo, se já existe detalhe da conta com a mesma data e hora, avançar 1 ms. Outra saída é levar a dúvida a quem aprovou o plano e remover a restrição, deixando o id como identidade.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "J-3",
+          "source": "judge",
+          "severity": "low",
+          "title": "Architecture: novas dependências externas spring-jms e jakarta.jms-api",
+          "problem": "A mudança adiciona duas dependências Maven externas que o mapa de arquitetura ainda não registra. Elas estão previstas no plano (D-2, T-02): é só uma nota para quem mantém o mapa.",
+          "evidence": "api/pom.xml:45-53; bloco <architecture>: maven:jakarta.jms:jakarta.jms-api e maven:org.springframework:spring-jms.",
+          "fix": "Registrar spring-jms e jakarta.jms-api no mapa de arquitetura do componente api.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-03T02:45:41+00:00",
+          "commit": "cee1e5b6c6cc4d211e66008b1dbd5147be80a47e",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1",
+            "J-2",
+            "J-3"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}
