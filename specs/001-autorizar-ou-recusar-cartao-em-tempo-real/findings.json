@@ -12,11 +12,11 @@
           "fix": "Não exigir o bean na partida. Uma saída é injetar ObjectProvider<AuthorizationReplySender> em AuthorizationProcessingService, como o AuthorizationRequestReceiver já faz com a fila, e resolvê-lo só no envio. Outra é tirar o @ConditionalOnProperty do JmsAuthorizationReplySender e fazer ele próprio depender de ObjectProvider<ConnectionFactory>. Acrescentar um teste @SpringBootTest sem os substitutos @Primary, que só carrega o contexto com as propriedades padrão.",
           "origin": "change",
           "pattern": false,
-          "status": "open",
+          "status": "resolved",
           "first_round": 1,
           "last_round": 1,
-          "resolved_round": null,
-          "resolution": "",
+          "resolved_round": 2,
+          "resolution": "AuthorizationProcessingService.java:83 e :94 agora recebem ObjectProvider<AuthorizationReplySender>. O sender é resolvido só no envio (:299-303), e a ausência dele vira ReplySendException, tratada como M004. ApplicationDefaultContextTest.java:24-38 carrega o contexto com as propriedades padrão (receiver-enabled=false), sem os substitutos @Primary, e o teste passou no <tests>.",
           "needs_person": false
         },
         {
@@ -29,11 +29,11 @@
           "fix": "Em process(), capturar também RuntimeException vinda de runUnitWithRetry (falha de commit) e gravar o erro crítico I003 com a chave da conta pelo errorLogService. Não tentar uma segunda resposta, porque uma já foi enviada, como em AC-28.",
           "origin": "change",
           "pattern": false,
-          "status": "open",
+          "status": "resolved",
           "first_round": 1,
           "last_round": 1,
-          "resolved_round": null,
-          "resolution": "",
+          "resolved_round": 2,
+          "resolution": "AuthorizationProcessingService.java:148-158 captura RuntimeException de runUnitWithRetry. Quando replySent está marcado (:262, depois de send()), grava o erro crítico I003 com a chave da conta e não tenta outra resposta. runUnit zera replySent no início (:228), então a reexecução de D-7 não herda a marca.",
           "needs_person": false
         },
         {
@@ -48,7 +48,7 @@
           "pattern": true,
           "status": "open",
           "first_round": 1,
-          "last_round": 1,
+          "last_round": 2,
           "resolved_round": null,
           "resolution": "",
           "needs_person": false
@@ -65,7 +65,7 @@
           "pattern": false,
           "status": "open",
           "first_round": 1,
-          "last_round": 1,
+          "last_round": 2,
           "resolved_round": null,
           "resolution": "",
           "needs_person": false
@@ -86,6 +86,19 @@
           ],
           "resolved": [],
           "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-03T02:37:29+00:00",
+          "commit": "50930b8a9487b84f1a4827a2a004e39defbdf8c0",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [
+            "R-1",
+            "R-2"
+          ],
+          "incremental": true
         }
       ]
     }

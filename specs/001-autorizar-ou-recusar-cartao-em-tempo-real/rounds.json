@@ -236,6 +236,7 @@
     ],
     "reason": "A revisão aponta dois problemas no mesmo arquivo de T-10. O alto: com o receptor desligado, que é o padrão aprovado, a aplicação não sobe, porque o processamento exige na partida um bean de envio que só existe quando o receptor está ligado. O médio: uma falha na confirmação depois do envio escapa sem gravar o erro crítico pedido em AC-27. Os dois se corrigem em T-10, sem mudar o adaptador nem o padrão aprovado. A suíte atual não cobre a configuração de produção, porque injeta substitutos. Por isso peço ao tester um teste de carga do contexto com as propriedades padrão, num arquivo que nenhuma tarefa do plano possui. Não tratei o achado baixo dos arquivos `.nfs*` órfãos: a revisão não diz quais são, e não dá para nomeá-los numa correção. Se continuarem na mudança, uma pessoa deve removê-los antes do merge.",
     "stopped": null,
-    "cost_usd": 0.1281
+    "cost_usd": 0.1281,
+    "outcome": "fixed"
   }
 ]
