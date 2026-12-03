@@ -96,6 +96,59 @@
           "incremental": true
         }
       ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "low",
+          "title": "Arquivos da 001 esvaziados em vez de removidos",
+          "problem": "A T-08 pedia remover AuthorizationRequestReceiver, AuthorizationRequestQueue e JmsAuthorizationRequestQueue. Os três arquivos continuam no repositório, mas com 0 bytes, o que confunde quem lê o código.",
+          "evidence": "Evidência da T-08: `wc -c` devolve 0 para api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java, api/src/main/java/com/example/demo/service/AuthorizationRequestQueue.java e api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java.",
+          "fix": "Apagar os três arquivos do repositório (git rm).",
+          "origin": "change",
+          "pattern": true,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "J-2",
+          "source": "judge",
+          "severity": "low",
+          "title": "Architecture: persistência passa a importar portas do serviço",
+          "problem": "JpaAuthorizationStoreAccess (api.persistence) implementa AuthorizationStoreAccess e lança StoreAccessException, ambas de api.service. É uma relação persistence → service que o mapa de arquitetura não tinha.",
+          "evidence": "api/src/main/java/com/example/demo/repository/JpaAuthorizationStoreAccess.java: imports com.example.demo.service.AuthorizationStoreAccess e com.example.demo.service.StoreAccessException; o bloco de arquitetura aponta \"new imports api.persistence → api.service (2): a relation the map does not have\".",
+          "fix": "Decisão de uma pessoa: registrar no mapa a relação persistence → service (porta e adaptador) ou mover o adaptador para um pacote de adaptadores já mapeado.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-03T19:14:38+00:00",
+          "commit": "38ac7be8f8a31e69ea5a9a31f78937d44a7fec46",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1",
+            "J-2"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
     }
   },
   "version": 1
