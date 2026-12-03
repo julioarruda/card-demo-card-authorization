@@ -1,0 +1,94 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "high",
+          "title": "Com o padrão receiver-enabled=false, falta o bean AuthorizationReplySender e o contexto não sobe",
+          "problem": "AuthorizationProcessingService recebe no construtor um AuthorizationReplySender obrigatório. A única implementação em src/main, JmsAuthorizationReplySender, só existe com authorization.receiver-enabled=true, e o padrão aprovado (T-02) é false. Assim, a aplicação real falha na partida com UnsatisfiedDependencyException. É o mesmo erro que o T-11 registrou na evidência. Os testes passam porque FakePortsConfiguration registra substitutos @Primary, então a suíte não cobre a configuração de produção.",
+          "evidence": "api/src/main/java/com/example/demo/service/AuthorizationProcessingService.java:75,82-86 (dependência obrigatória); api/src/main/java/com/example/demo/messaging/JmsAuthorizationReplySender.java:22 (@ConditionalOnProperty receiver-enabled=true); api/src/main/resources/application.properties:105 (authorization.receiver-enabled=false); grep de 'implements AuthorizationReplySender' em api/src/main só encontra JmsAuthorizationReplySender.java:23; api/src/test/java/com/example/demo/authorization/AuthorizationAcceptanceTest.java:69-85 (substitutos @Primary).",
+          "fix": "Não exigir o bean na partida. Uma saída é injetar ObjectProvider<AuthorizationReplySender> em AuthorizationProcessingService, como o AuthorizationRequestReceiver já faz com a fila, e resolvê-lo só no envio. Outra é tirar o @ConditionalOnProperty do JmsAuthorizationReplySender e fazer ele próprio depender de ObjectProvider<ConnectionFactory>. Acrescentar um teste @SpringBootTest sem os substitutos @Primary, que só carrega o contexto com as propriedades padrão.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "R-2",
+          "source": "review",
+          "severity": "medium",
+          "title": "Falha no commit depois do envio escapa sem registro de erro crítico",
+          "problem": "Em runUnitWithRetry, o TransactionTemplate confirma a transação depois de send(). Se o commit falhar (queda de conexão, erro adiado do banco), a exceção do Spring (TransactionSystemException ou DataAccessException) não é TechnicalFailure nem ReplyFailure. Ela sai de process() e chega ao receptor, que só grava um log de aplicação. A resposta já foi enviada, possivelmente com 00, e nada foi gravado. Nenhum registro de erro crítico (I003 ou I004) fica no error_log, o que contraria AC-27 e o objetivo de diagnóstico de US-5.",
+          "evidence": "api/src/main/java/com/example/demo/service/AuthorizationProcessingService.java:130-138 (só captura TechnicalFailure e ReplyFailure), :191 e :198 (commit feito pelo TransactionTemplate depois de runUnit), :239 (envio antes do commit); api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java:181-185 (só log.error).",
+          "fix": "Em process(), capturar também RuntimeException vinda de runUnitWithRetry (falha de commit) e gravar o erro crítico I003 com a chave da conta pelo errorLogService. Não tentar uma segunda resposta, porque uma já foi enviada, como em AC-28.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "R-3",
+          "source": "review",
+          "severity": "low",
+          "title": "Arquivos .nfs* órfãos versionados, um deles empacotado no artefato",
+          "problem": "A mudança traz cópias temporárias de NFS de vários arquivos: application.properties, repositório, serviço e testes. O arquivo em src/main/resources entra no jar. Os demais são cópias defasadas de código que confundem a revisão e a busca. A própria evidência do T-07 mostra uma busca que achou 'decide(' só num desses arquivos.",
+          "evidence": "api/src/main/resources/.nfsf3c04100008203cf0000060a (80 linhas); api/src/main/java/com/example/demo/repository/.nfsb3929900009949cd00000658; api/src/main/java/com/example/demo/service/.nfs97cf19000098f3e900000646; api/src/main/java/com/example/demo/service/.nfsb0af19000098f50d00000648; api/src/test/java/com/example/demo/authorization/.nfsa3dc190000983bc500000652, .nfsbffc990000993ffd00000655, .nfsf1dc190000983b8f00000605; api/src/test/java/com/example/demo/authorization/support/.nfs9d5c190000983ab9000005ff.",
+          "fix": "Remover todos os arquivos .nfs* da branch e acrescentar '.nfs*' ao .gitignore.",
+          "origin": "change",
+          "pattern": true,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "R-4",
+          "source": "review",
+          "severity": "low",
+          "title": "Architecture: novas dependências externas spring-jms e jakarta.jms-api",
+          "problem": "A mudança adiciona duas dependências Maven externas que o mapa de arquitetura ainda não registra. O plano as prevê (D-2). Fica só como nota para quem mantém o mapa.",
+          "evidence": "api/pom.xml:45-53.",
+          "fix": "Registrar spring-jms e jakarta.jms-api no mapa de arquitetura do componente api.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-03T02:27:55+00:00",
+          "commit": "62410f62e880046b96116c12c07b7c513f0d1f86",
+          "verdict": "fail",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1",
+            "R-2",
+            "R-3",
+            "R-4"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}

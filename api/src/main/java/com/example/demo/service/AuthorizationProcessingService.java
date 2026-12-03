@@ -5,10 +5,12 @@ import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 import org.hibernate.JDBCException;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -44,7 +46,9 @@ import lombok.extern.slf4j.Slf4j;
  *       e o solicitante recebe 05/9000 com valor aprovado 0 (AC-26, AC-27, AC-30).
  *   <li>Falha no envio da resposta: erro crítico M004 com o número do cartão como chave do evento, a transação é
  *       desfeita e nenhuma outra resposta é tentada (AC-28). Solicitação sem reply-to é tratada da mesma forma
- *       (D-10).
+ *       (D-10). A falta do adaptador de envio (fila de resposta desligada) também é falha de envio.
+ *   <li>Falha na confirmação depois do envio: a transação é desfeita pelo gerenciador de transação, o erro crítico
+ *       I003 é registrado com a chave da conta e nenhuma outra resposta é tentada, porque uma já foi enviada.
  *   <li>Cartão ou conta não reconhecidos: recusa 05/3100 sem abrir a transação de gravação; nada é gravado no
  *       resumo nem no detalhe, mesmo que exista resumo para a conta (AC-8, AC-9, AC-18, AC-32).
  * </ul>
@@ -72,7 +76,11 @@ public class AuthorizationProcessingService {
     private final AuthorizationDecisionService decisionService;
     private final PendingAuthorizationService pendingAuthorizationService;
     private final PendingAuthorizationSummaryRepository summaryRepository;
-    private final AuthorizationReplySender replySender;
+    /**
+     * Porta de EXT-2 resolvida só no envio: o adaptador JMS só existe com {@code authorization.receiver-enabled=true}
+     * e o contexto precisa subir sem ele (padrão {@code false}). Sem adaptador no envio, a falha é M004.
+     */
+    private final ObjectProvider<AuthorizationReplySender> replySenderProvider;
     private final ErrorLogService errorLogService;
     private final TransactionTemplate transactionTemplate;
 
@@ -82,15 +90,16 @@ public class AuthorizationProcessingService {
     public AuthorizationProcessingService(AuthorizationRequestParser requestParser,
             AuthorizationResponseFormatter responseFormatter, MasterDataClient masterDataClient,
             AuthorizationDecisionService decisionService, PendingAuthorizationService pendingAuthorizationService,
-            PendingAuthorizationSummaryRepository summaryRepository, AuthorizationReplySender replySender,
-            ErrorLogService errorLogService, PlatformTransactionManager transactionManager) {
+            PendingAuthorizationSummaryRepository summaryRepository,
+            ObjectProvider<AuthorizationReplySender> replySenderProvider, ErrorLogService errorLogService,
+            PlatformTransactionManager transactionManager) {
         this.requestParser = requestParser;
         this.responseFormatter = responseFormatter;
         this.masterDataClient = masterDataClient;
         this.decisionService = decisionService;
         this.pendingAuthorizationService = pendingAuthorizationService;
         this.summaryRepository = summaryRepository;
-        this.replySender = replySender;
+        this.replySenderProvider = replySenderProvider;
         this.errorLogService = errorLogService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -127,14 +136,25 @@ public class AuthorizationProcessingService {
         }
 
         // Passos 5 a 10: resumo com bloqueio, decisão, gravação, flush, envio e confirmação.
+        AtomicBoolean replySent = new AtomicBoolean();
         try {
-            runUnitWithRetry(message, request, masterData);
+            runUnitWithRetry(message, request, masterData, replySent);
         } catch (TechnicalFailure failure) {
             handleTechnicalFailure(message, request, failure);
         } catch (ReplyFailure failure) {
             log.error("Falha ao enviar a resposta; a unidade da solicitação foi desfeita (correlação {})",
                     message.getCorrelationId(), failure.getCause());
             errorLogService.record(ErrorLocation.M004, request.getCardNumber());
+        } catch (RuntimeException failure) {
+            if (!replySent.get()) {
+                throw failure;
+            }
+            // Falha na confirmação depois do envio: o gerenciador de transação já desfez a unidade. A resposta já
+            // foi entregue, então nenhuma outra é tentada (como em AC-28); só o erro crítico I003 (AC-27).
+            String accountKey = String.valueOf(masterData.xref().getAccountId());
+            log.error("Falha ao confirmar a unidade da solicitação depois do envio da resposta; nada foi gravado "
+                    + "(correlação {})", message.getCorrelationId(), failure);
+            errorLogService.record(ErrorLocation.I003, accountKey);
         }
     }
 
@@ -186,24 +206,26 @@ public class AuthorizationProcessingService {
 
     /** Executa a unidade; reexecuta uma vez quando dois processamentos criam ao mesmo tempo o resumo (D-7). */
     private void runUnitWithRetry(InboundAuthorizationMessageDto message, AuthorizationRequestDto request,
-            MasterData masterData) {
+            MasterData masterData, AtomicBoolean replySent) {
         try {
-            transactionTemplate.executeWithoutResult(status -> runUnit(message, request, masterData));
+            transactionTemplate.executeWithoutResult(status -> runUnit(message, request, masterData, replySent));
         } catch (TechnicalFailure failure) {
             if (!failure.concurrentSummaryCreation()) {
                 throw failure;
             }
             log.warn("Resumo criado por outro processamento ao mesmo tempo; a unidade é reexecutada uma vez "
                     + "(correlação {})", message.getCorrelationId());
-            transactionTemplate.executeWithoutResult(status -> runUnit(message, request, masterData));
+            transactionTemplate.executeWithoutResult(status -> runUnit(message, request, masterData, replySent));
         }
     }
 
     /**
-     * Corpo da transação: qualquer exceção lançada daqui desfaz tudo o que a solicitação gravou.
+     * Corpo da transação: qualquer exceção lançada daqui desfaz tudo o que a solicitação gravou. Marca
+     * {@code replySent} quando a resposta foi entregue, para distinguir uma falha na confirmação que vem depois.
      */
     private void runUnit(InboundAuthorizationMessageDto message, AuthorizationRequestDto request,
-            MasterData masterData) {
+            MasterData masterData, AtomicBoolean replySent) {
+        replySent.set(false);
         CardXrefDto xref = masterData.xref();
         AccountDto account = masterData.account();
         Long accountId = xref.getAccountId();
@@ -237,6 +259,7 @@ public class AuthorizationProcessingService {
         AuthorizationResponseDto response = responseFormatter.toResponse(request, decision.responseCode(),
                 decision.reasonCode(), decision.approvedAmount());
         send(message, response);
+        replySent.set(true);
         // Passo 10: a confirmação é feita pelo TransactionTemplate ao sair daqui.
     }
 
@@ -262,7 +285,10 @@ public class AuthorizationProcessingService {
 
     // ------------------------------------------------------------------- respostas
 
-    /** Envia a resposta; qualquer falha (inclusive a falta de reply-to, D-10) vira {@link ReplyFailure}. */
+    /**
+     * Envia a resposta; qualquer falha (inclusive a falta de reply-to, D-10, ou a falta do adaptador de envio) vira
+     * {@link ReplyFailure}.
+     */
     private void send(InboundAuthorizationMessageDto message, AuthorizationResponseDto response) {
         String replyTo = message.getReplyTo();
         if (replyTo == null || replyTo.isBlank()) {
@@ -270,6 +296,11 @@ public class AuthorizationProcessingService {
                     "solicitação sem destino de resposta (reply-to)"));
         }
         try {
+            AuthorizationReplySender replySender = replySenderProvider.getIfAvailable();
+            if (replySender == null) {
+                throw new AuthorizationReplySender.ReplySendException(
+                        "nenhum adaptador de envio de resposta disponível (authorization.receiver-enabled)");
+            }
             replySender.send(replyTo, message.getCorrelationId(), responseFormatter.format(response));
         } catch (RuntimeException e) {
             throw new ReplyFailure(e);

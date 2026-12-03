@@ -197,6 +197,45 @@
     ],
     "reason": "Os dois diagnósticos da rodada 3 mostram as causas e as correções. Os cinco testes de mensageria falham porque o contexto de teste não tem o bean do adaptador de resposta JMS. O adaptador só existe com o receptor ligado, e o receptor vem desligado por padrão. A correção é no setup do teste, que é de T-01. Em test_ac7, o teste espera algo que contraria BR-10 e AC-15: o código segue a spec e o setup do teste está errado, então também fica com T-01 (tester). Em test_ac30, a espera configurada pelo bloqueio não é aplicada no H2, que usa os 2000 ms padrão. A correção é no repositório de T-03, pelo agente data, sem mudar a configuração de teste.",
     "stopped": null,
-    "cost_usd": 0.1554
+    "cost_usd": 0.1554,
+    "outcome": "fixed"
+  },
+  {
+    "round": 5,
+    "at": "2026-12-03T02:27:55+00:00",
+    "step": "implement",
+    "kind": "review",
+    "tasks": [
+      "T-01",
+      "T-02",
+      "T-09",
+      "T-10",
+      "T-11"
+    ],
+    "signature": "26ed005e2eb40702",
+    "run": "2026-12-03T01:29:05+00:00",
+    "actions": [
+      {
+        "task": "T-10",
+        "action": "again",
+        "agent": "backend",
+        "instruction": "Corrija dois achados da revisão, só em AuthorizationProcessingService.java. (R-1, alto) Com o padrão authorization.receiver-enabled=false, o contexto não sobe: o construtor exige um AuthorizationReplySender, e o único de produção (JmsAuthorizationReplySender) é condicional. Injete ObjectProvider<AuthorizationReplySender>, como o AuthorizationRequestReceiver já faz com a fila, e resolva o bean só no momento do envio. Se ele faltar no envio, trate como falha de envio (M004, desfazer, sem segunda resposta). Não mude o @ConditionalOnProperty do adaptador nem o padrão da propriedade. (R-2, médio) Em process(), uma falha no commit do TransactionTemplate depois de send() (TransactionSystemException, DataAccessException ou outra RuntimeException vinda de runUnitWithRetry) hoje escapa sem registro. Capture essa exceção e grave o erro crítico I003 com a chave da conta pelo errorLogService, que usa transação própria. Não tente uma segunda resposta, porque uma já foi enviada (como em AC-28). Mantenha intacto o tratamento atual de TechnicalFailure e ReplyFailure. Rode `mvn -q test` em api e confirme que toda a suíte continua passando.",
+        "files": [],
+        "llm_class": ""
+      },
+      {
+        "task": "FIX-5-1",
+        "action": "fix",
+        "agent": "tester",
+        "instruction": "Crie um teste @SpringBootTest que só carrega o contexto com as propriedades padrão de produção (authorization.receiver-enabled=false). Ele não deve importar FakePortsConfiguration nem nenhum substituto @Primary das portas, e deve verificar que o bean AuthorizationProcessingService existe. Esse teste cobre o achado R-1 da revisão: o contexto falhava na partida com UnsatisfiedDependencyException por falta do AuthorizationReplySender. Se algo de infraestrutura de teste for indispensável (por exemplo o banco H2 do perfil de teste), use só isso e não ligue o receptor. Rode `mvn -q test` em api. O teste passa depois da correção de T-10.",
+        "files": [
+          "api/src/test/java/com/example/demo/authorization/ApplicationDefaultContextTest.java"
+        ],
+        "llm_class": ""
+      }
+    ],
+    "reason": "A revisão aponta dois problemas no mesmo arquivo de T-10. O alto: com o receptor desligado, que é o padrão aprovado, a aplicação não sobe, porque o processamento exige na partida um bean de envio que só existe quando o receptor está ligado. O médio: uma falha na confirmação depois do envio escapa sem gravar o erro crítico pedido em AC-27. Os dois se corrigem em T-10, sem mudar o adaptador nem o padrão aprovado. A suíte atual não cobre a configuração de produção, porque injeta substitutos. Por isso peço ao tester um teste de carga do contexto com as propriedades padrão, num arquivo que nenhuma tarefa do plano possui. Não tratei o achado baixo dos arquivos `.nfs*` órfãos: a revisão não diz quais são, e não dá para nomeá-los numa correção. Se continuarem na mudança, uma pessoa deve removê-los antes do merge.",
+    "stopped": null,
+    "cost_usd": 0.1281
   }
 ]
