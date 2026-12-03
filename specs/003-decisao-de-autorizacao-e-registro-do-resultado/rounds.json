@@ -1,0 +1,40 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-03T22:45:53+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "2178798ee95b8244",
+    "reason": "Montei a equipe com o tester e o especialista de back-end (Java Spring) em três ondas. - **Onda 1:** o tester escreve os testes de aceitação e o substituto FakeMasterDataClient (T-01). Em paralelo, o backend cria a porta `lookupCard`, o CardDto e os códigos A005 e C004 (T-02). A T-02 roda na classe fast por ser uma mudança pequena e mecânica. O plano marca as duas tarefas como paralelas, e por isso fixei a assinatura `Optional<CardDto> lookupCard(String cardNumber)` nas duas instruções: o substituto da T-01 precisa compilar contra a interface que a T-02 cria. - **Onda 2:** a T-03, consulta do cartão na unidade de trabalho, vai para o backend. - **Onda 3:** a T-04 também vai para o backend, na classe deep, porque a ordem de prioridade dos motivos (4100, depois 4200, depois 4300) é uma regra sutil. Ela vem depois da T-03 porque as duas alteram AuthorizationProcessingService. A T-05 ficou de fora porque não tem arquivos.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Escreva AuthorizationReasonPriorityAcceptanceTest com `// Feature: 003-decisao-de-autorizacao-e-registro-do-resultado` e o slug no Javadoc da classe, métodos `test_ac<n>_...` exatamente como na tabela \"Test strategy\" do plano, `@SpringBootTest`, perfil `test` e `@Import(AuthorizationAcceptanceTest.FakePortsConfiguration.class)`. Reaproveite os auxiliares estáticos de AuthorizationAcceptanceTest sem alterar esse arquivo (ele pertence à T-04). Use no FakeMasterDataClient a assinatura `Optional<CardDto> lookupCard(String cardNumber)` com CardDto(cardNumber, active) em com.example.demo.dto, que a T-02 cria em paralelo. `addCardXref` passa a criar um registro de cartão ativo, para que os testes da 001 e da 002 continuem válidos. Inclua markCardInactive, removeCard, failLookupCard (lança MasterDataAccessException) e lookupCardCalls em clearFailures, clearCalls e reset. Use só cartões fictícios com prefixo 999. Os testes devem falhar agora, menos o AC-3 (D-11). Na AC-4, verifique que conta, cliente e resumo não são consultados e que não há gravação nas tabelas pending_*. Na AC-15, verifique o C004 com o cartão como chave e a resposta 05/9000. Nas AC-11, AC-12 e AC-19, cubra a prioridade 4100 > 4200 > 4300 e o status vazio ou nulo. Para rodar os testes, use apenas `python -m adlc tests api`."
+      },
+      {
+        "task": "T-02",
+        "agent": "backend",
+        "wave": 1,
+        "instruction": "Contrato que a T-01 e a T-03 usam: `Optional<CardDto> lookupCard(String cardNumber)` em MasterDataClient e o record ou DTO CardDto com `cardNumber` e `active` (boolean). No StandInMasterDataClient: devolva vazio quando o cartão não for encontrado, lance MasterDataAccessException na falha técnica e nunca registre o número do cartão em claro no log. O cartão fictício de partida ganha um registro ativo. Acrescente A005 \"CARD NOT FOUND IN MASTER\" (WARNING, APP) e C004 \"FAILED TO READ CARD FILE\" (CRITICAL, CICS) seguindo o padrão do catálogo existente, sem migração. No ReasonCode, mude apenas o Javadoc: 4200 e 4300 são emitidos, 5100 e 5200 não. Nenhuma mudança de comportamento na decisão. Confira a compilação e os testes com `python -m adlc tests api`.",
+        "class": "fast"
+      },
+      {
+        "task": "T-03",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Em AuthorizationProcessingService, chame lookupCard logo depois da referência cruzada e antes da conta. Se o cartão não for encontrado: aviso A005 com o número do cartão como chave do evento e recusa 05/3100 fora da transação de gravação. Nesse caso não consulte conta, cliente nem resumo e não grave em pending_authorization_summary nem em pending_authorization_detail. Se houver falha técnica (MasterDataAccessException): C004 CRITICAL com o cartão como chave e resposta 05/9000. Guarde o CardDto encontrado nos dados mestres reconhecidos, para a T-04 passar `active` à decisão. Ainda não mude a decisão. Rode `python -m adlc tests api`: AC-3, AC-4, AC-15 e AC-18 devem passar, e os testes da 001 e da 002 continuar verdes."
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Implemente `AuthorizationDecisionService.decide(amount, summary, account, cardActive)` com o crédito disponível calculado como na 001. A ordem é estrita: valor maior que o disponível → 05/4100; senão cartão inativo → 05/4200; senão status da conta diferente de \"Y\" (inclusive vazio ou nulo, tratado com segurança contra null) → 05/4300; senão 00/0000 pelo valor total. Não avalie fraude (5100 e 5200). Passe `active` do CardDto na unidade de trabalho e não mude o PendingAuthorizationService (D-7). Atualize os Javadocs que citam o AC-13 e a BR-6 da 001. Em AuthorizationAcceptanceTest, remova apenas `test_ac13_status_da_conta_nao_entra_na_decisao` e não altere os auxiliares estáticos usados pela 003. Rode `python -m adlc tests api`: tudo da 001, da 002 e da 003 deve passar.",
+        "class": "deep"
+      }
+    ],
+    "cost_usd": 0.0853
+  }
+]
