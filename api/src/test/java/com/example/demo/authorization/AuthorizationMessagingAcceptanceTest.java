@@ -24,11 +24,14 @@ import com.example.demo.authorization.support.FakeAuthorizationReplySender;
 import com.example.demo.authorization.support.FakeAuthorizationRequestQueue;
 import com.example.demo.authorization.support.FakeMasterDataClient;
 import com.example.demo.config.AuthorizationProperties;
+import com.example.demo.dto.AuthorizationCycleResultDto;
+import com.example.demo.dto.CycleTriggerDto;
 import com.example.demo.dto.InboundAuthorizationMessageDto;
+import com.example.demo.enums.CycleEndReason;
 import com.example.demo.messaging.JmsAuthorizationReplySender;
+import com.example.demo.service.AuthorizationCycleService;
 import com.example.demo.service.AuthorizationProcessingService;
-import com.example.demo.service.AuthorizationRequestQueue;
-import com.example.demo.service.AuthorizationRequestReceiver;
+import com.example.demo.service.RequestQueueException;
 import jakarta.jms.Connection;
 import jakarta.jms.ConnectionFactory;
 import jakarta.jms.DeliveryMode;
@@ -37,13 +40,11 @@ import jakarta.jms.MessageProducer;
 import jakarta.jms.Queue;
 import jakarta.jms.Session;
 import jakarta.jms.TextMessage;
-import java.time.Duration;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
-import org.junit.jupiter.api.AfterEach;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,7 +56,6 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
@@ -66,13 +66,14 @@ import org.springframework.test.context.ActiveProfiles;
  * {@code AuthorizationReplySender} com o reply-to e a correlação da solicitação, e o adaptador
  * {@link JmsAuthorizationReplySender} a publica pela API JMS clássica ({@code ConnectionFactory} →
  * {@code Connection} → {@code Session} → {@code MessageProducer}, como faz o {@code JmsTemplate}), observada por
- * mocks do Mockito: nenhum broker real. AC-36 a AC-38 verificam o receptor ({@link AuthorizationRequestReceiver},
- * um {@code SmartLifecycle} iniciado e parado pelo teste) sobre o substituto em memória da fila de requisição.
+ * mocks do Mockito: nenhum broker real. AC-36 a AC-38 verificam a recepção de solicitações como um ciclo da
+ * feature 002 ({@link AuthorizationCycleService#runCycle}, síncrono) sobre o substituto em memória da fila de
+ * requisição.
  *
  * <p>Contrato usado com as classes de produção: {@code AuthorizationReplySender.send(replyTo, correlationId,
- * body)}; {@code AuthorizationRequestQueue.open()/receive()/close()}, com
- * {@code AuthorizationRequestQueue.RequestQueueException(message, errorCode1, errorCode2)}; o receptor com
- * {@code start()}, {@code stop()} e {@code isRunning()}; os registros de erro na tabela {@code error_log}.
+ * body)}; {@code RequestQueueConnector.open(queueName)} e {@code RequestQueueConnection.receive(wait)/close()},
+ * com {@code RequestQueueException(message, errorCode1, errorCode2)}; {@code runCycle(CycleTriggerDto)}; os
+ * registros de erro na tabela {@code error_log}.
  * Só números de cartão fictícios (prefixo 999).
  */
 @SpringBootTest
@@ -94,13 +95,14 @@ class AuthorizationMessagingAcceptanceTest {
         }
     }
 
-    private static final Duration WAIT = Duration.ofSeconds(10);
+    /** Fila de requisição indicada no gatilho dos ciclos. */
+    private static final String QUEUE_NAME = "AUTH.REQUEST";
 
     @Autowired
     AuthorizationProcessingService processingService;
 
     @Autowired
-    AuthorizationRequestReceiver receiver;
+    AuthorizationCycleService cycleService;
 
     @Autowired
     JmsAuthorizationReplySender jmsReplySender;
@@ -127,17 +129,6 @@ class AuthorizationMessagingAcceptanceTest {
         requestQueue.reset();
         replySender.reset();
         Mockito.reset(connectionFactory);
-    }
-
-    @AfterEach
-    void stopReceiver() {
-        if (receiver.isRunning()) {
-            try {
-                receiver.stop();
-            } catch (RuntimeException ignored) {
-                // o encerramento é verificado nos próprios testes
-            }
-        }
     }
 
     // =================================================================== US-1
@@ -226,12 +217,11 @@ class AuthorizationMessagingAcceptanceTest {
 
     /**
      * AC-36 (US-5) Dado que a Fila MQ de requisição de autorização não pode ser aberta, quando o sistema inicia a
-     * recepção de solicitações, então é gravado um registro de erro de nível crítico, de subsistema MQ, com
-     * código de localização M001, mensagem "REQ MQ OPEN ERROR" e os dois códigos de erro devolvidos pela fila, e
-     * a recepção de solicitações é encerrada.
+     * recepção de solicitações (um ciclo, feature 002), então é gravado um registro de erro de nível crítico, de
+     * subsistema MQ, com código de localização M001, mensagem "REQ MQ OPEN ERROR" e os dois códigos de erro
+     * devolvidos pela fila, e a recepção de solicitações é encerrada.
      */
     @Test
-    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     @DisplayName("AC-36 falha ao abrir a fila grava M001 e encerra a recepção")
     void test_ac36_falha_ao_abrir_fila_m001_encerra_recepcao() throws Exception {
         // Dado
@@ -240,14 +230,12 @@ class AuthorizationMessagingAcceptanceTest {
         masterData.addCardXref(card, 100003601L, account).addAccount(account, "Y", "0.00", "5000.00", "500.00")
                 .addCustomer(100003601L);
         requestQueue.enqueue(message(req(card, "10.00").txId("TX-AC36").body()));
-        requestQueue.failOpenWith(
-                new AuthorizationRequestQueue.RequestQueueException("falha simulada na abertura", "2", "2085"));
+        requestQueue.failOpenWith(new RequestQueueException("falha simulada na abertura", "2", "2085"));
 
         // Quando
-        startReceiver();
+        AuthorizationCycleResultDto result = runCycle();
 
         // Então
-        waitUntil(() -> !errorLogsAt(jdbc, "M001").isEmpty(), "registro de erro M001");
         List<Map<String, Object>> rows = errorLogsAt(jdbc, "M001");
         assertThat(rows).hasSize(1);
         Map<String, Object> critical = rows.get(0);
@@ -256,8 +244,8 @@ class AuthorizationMessagingAcceptanceTest {
         assertThat(critical.get("message")).isEqualTo("REQ MQ OPEN ERROR");
         assertThat(critical.get("error_code_1")).isEqualTo("2");
         assertThat(critical.get("error_code_2")).isEqualTo("2085");
-        waitUntil(() -> !receiver.isRunning(), "recepção encerrada");
-        Thread.sleep(300);
+        assertThat(result.getEndReason()).as("recepção encerrada").isEqualTo(CycleEndReason.QUEUE_OPEN_FAILED);
+        assertThat(result.getRequestsRead()).isZero();
         assertThat(requestQueue.receiveCalls()).as("nenhuma leitura depois da falha de abertura").isZero();
         assertThat(requestQueue.pendingMessages()).isEqualTo(1);
         assertThat(replySender.attempts()).isZero();
@@ -270,22 +258,27 @@ class AuthorizationMessagingAcceptanceTest {
      * REQUEST MQ"; a ausência de solicitação disponível não é erro e não gera registro de erro.
      */
     @Test
-    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     @DisplayName("AC-37 falha de leitura grava M003 e fila vazia não é erro")
     void test_ac37_falha_de_leitura_m003_e_fila_vazia_sem_erro() throws Exception {
-        // Dado: três leituras sem solicitação disponível e, depois, uma leitura que falha
+        // Dado: três ciclos cuja leitura não encontra solicitação disponível e, depois, um ciclo cuja primeira
+        // leitura falha (e a seguinte, vazia, o termina). Um ciclo termina na primeira leitura vazia, por isso as
+        // leituras vazias do roteiro original ficam uma por ciclo.
         requestQueue.scriptEmptyRead();
         requestQueue.scriptEmptyRead();
         requestQueue.scriptEmptyRead();
-        requestQueue.scriptReadFailure(
-                new AuthorizationRequestQueue.RequestQueueException("falha simulada na leitura", "2", "2009"));
+        requestQueue.scriptReadFailure(new RequestQueueException("falha simulada na leitura", "2", "2009"));
+        requestQueue.scriptEmptyRead();
 
         // Quando
-        startReceiver();
+        for (int cycle = 1; cycle <= 3; cycle++) {
+            assertThat(runCycle().getEndReason()).isEqualTo(CycleEndReason.NO_REQUEST_AVAILABLE);
+        }
+        assertThat(errorLogs(jdbc)).as("a leitura vazia não gera registro de erro").isEmpty();
+        AuthorizationCycleResultDto result = runCycle();
 
         // Então
-        waitUntil(() -> !errorLogsAt(jdbc, "M003").isEmpty(), "registro de erro M003");
-        Thread.sleep(300);
+        assertThat(result.getEndReason()).isEqualTo(CycleEndReason.NO_REQUEST_AVAILABLE);
+        assertThat(errorLogsAt(jdbc, "M003")).isNotEmpty();
         assertThat(requestQueue.emptyReads()).as("leituras sem solicitação disponível").isGreaterThanOrEqualTo(3);
         List<Map<String, Object>> all = errorLogs(jdbc);
         assertThat(all).as("só a falha de leitura gera registro de erro").hasSize(1);
@@ -302,7 +295,6 @@ class AuthorizationMessagingAcceptanceTest {
      * das solicitações anteriores permanecem inalterados.
      */
     @Test
-    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     @DisplayName("AC-38 falha ao fechar a fila grava aviso M005")
     void test_ac38_falha_ao_fechar_fila_aviso_m005() throws Exception {
         // Dado: uma solicitação anterior já decidida e confirmada
@@ -311,22 +303,25 @@ class AuthorizationMessagingAcceptanceTest {
         masterData.addCardXref(card, 100003801L, account).addAccount(account, "Y", "0.00", "5000.00", "500.00")
                 .addCustomer(100003801L);
         seedSummary(jdbc, account, 100003801L, "5000.00", "500.00", "1000.00", "0.00", 2, "1000.00", 0, "0.00");
-        requestQueue.failCloseWith(
-                new AuthorizationRequestQueue.RequestQueueException("falha simulada no fechamento", "2", "2019"));
+        requestQueue.failCloseWith(new RequestQueueException("falha simulada no fechamento", "2", "2019"));
         requestQueue.enqueue(message(req(card, "10.00").txId("TX-AC38").body()));
-        startReceiver();
-        waitUntil(() -> replySender.sent().size() == 1, "resposta da solicitação anterior");
-        waitUntil(() -> allDetails(jdbc, account).size() == 1, "detalhe confirmado");
-        assertThat(replySender.sent().get(0).body())
-                .isEqualTo(reply(card, "TX-AC38", AuthorizationAcceptanceTest.TIME, "00", "0000", "10.00"));
-        Map<String, Object> summaryBefore = summary(jdbc, account);
-        List<Map<String, Object>> detailsBefore = allDetails(jdbc, account);
+        // O que já foi confirmado é capturado no instante do fechamento da fila, antes de a falha ser lançada.
+        AtomicReference<Map<String, Object>> summaryBefore = new AtomicReference<>();
+        AtomicReference<List<Map<String, Object>>> detailsBefore = new AtomicReference<>();
+        requestQueue.beforeClose(() -> {
+            summaryBefore.set(summary(jdbc, account));
+            detailsBefore.set(allDetails(jdbc, account));
+        });
 
-        // Quando
-        receiver.stop();
+        // Quando: o ciclo lê e decide a solicitação e, ao terminar, fecha a fila
+        AuthorizationCycleResultDto result = runCycle();
 
         // Então
-        waitUntil(() -> !errorLogsAt(jdbc, "M005").isEmpty(), "registro de erro M005");
+        assertThat(result.getRequestsRead()).isEqualTo(1);
+        assertThat(replySender.sent()).hasSize(1);
+        assertThat(replySender.sent().get(0).body())
+                .isEqualTo(reply(card, "TX-AC38", AuthorizationAcceptanceTest.TIME, "00", "0000", "10.00"));
+        assertThat(detailsBefore.get()).as("detalhe confirmado antes do fechamento").hasSize(1);
         List<Map<String, Object>> rows = errorLogsAt(jdbc, "M005");
         assertThat(rows).hasSize(1);
         Map<String, Object> warning = rows.get(0);
@@ -334,8 +329,8 @@ class AuthorizationMessagingAcceptanceTest {
         assertThat(warning.get("subsystem")).isEqualTo("MQ");
         assertThat(warning.get("message")).isEqualTo("FAILED TO CLOSE REQUEST MQ");
         assertThat(requestQueue.closeCalls()).isGreaterThanOrEqualTo(1);
-        assertThat(summary(jdbc, account)).isEqualTo(summaryBefore);
-        assertThat(allDetails(jdbc, account)).isEqualTo(detailsBefore);
+        assertThat(summary(jdbc, account)).isEqualTo(summaryBefore.get());
+        assertThat(allDetails(jdbc, account)).isEqualTo(detailsBefore.get());
     }
 
     // ============================================================== apoio
@@ -382,21 +377,8 @@ class AuthorizationMessagingAcceptanceTest {
         return calls.get(calls.size() - 1).getArguments()[0];
     }
 
-    private void startReceiver() {
-        try {
-            receiver.start();
-        } catch (RuntimeException ignored) {
-            // o efeito verificado é o registro de erro e o estado da recepção
-        }
-    }
-
-    private static void waitUntil(BooleanSupplier condition, String description) throws InterruptedException {
-        long deadline = System.nanoTime() + WAIT.toNanos();
-        while (!condition.getAsBoolean()) {
-            if (System.nanoTime() > deadline) {
-                throw new AssertionError("tempo esgotado esperando: " + description);
-            }
-            Thread.sleep(50);
-        }
+    /** Roda um ciclo completo, de forma síncrona, na fila de requisição do gatilho. */
+    private AuthorizationCycleResultDto runCycle() {
+        return cycleService.runCycle(new CycleTriggerDto(QUEUE_NAME, ""));
     }
 }

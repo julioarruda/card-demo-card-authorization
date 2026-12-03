@@ -25,12 +25,22 @@ public class AuthorizationProperties {
     /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
     private int acceptedSize = 500;
 
-    /** Nome da fila de requisição lida pelo receptor (EXT-1). */
+    /**
+     * Nome da fila de requisição monitorada pelo gatilho (EXT-1, D-4): o lançador verifica, sem consumir, se há
+     * solicitações nela e, havendo, inicia um ciclo com essa fila no gatilho. O ciclo só usa a fila do gatilho,
+     * nunca esta propriedade (AC-8).
+     */
     private String requestQueue = "AUTH.REQUEST";
 
-    /** Número de consumidores simultâneos do receptor. */
-    private int consumers = 1;
+    /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
+    private int maxConcurrentCycles = 1;
 
-    /** Se o receptor da fila de requisição inicia sozinho; desligado por padrão. */
+    /** Intervalo, em ms, entre as verificações do gatilho (D-4); padrão 1 000. */
+    private long triggerCheckIntervalMs = 1_000L;
+
+    /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
+    private String triggerData = "";
+
+    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
     private boolean receiverEnabled = false;
 }

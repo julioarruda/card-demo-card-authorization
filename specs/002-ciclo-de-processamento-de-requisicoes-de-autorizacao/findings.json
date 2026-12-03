@@ -1,0 +1,155 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "high",
+          "title": "Código legado da 001 não removido: o módulo api não compila e o receptor de fila fixa continua no código",
+          "problem": "A T-08 manda remover AuthorizationRequestReceiver, a porta AuthorizationRequestQueue e JmsAuthorizationRequestQueue. Os três arquivos continuam no lugar, e a arquitetura registra '0 removed'. AuthorizationRequestReceiver usa properties.getConsumers(), mas o campo `consumers` saiu de AuthorizationProperties. Resultado: erro de compilação em src/main, e a suíte não roda sobre este código. Mesmo que compilasse, com authorization.receiver-enabled=true subiriam dois SmartLifecycle ao mesmo tempo. O receptor da 001 leria continuamente uma fila fixa, sem limite de 500, sem espera de 5 s e sem obter nem encerrar o acesso ao banco. Isso contraria AC-8 (ler a fila do gatilho, não uma fila fixa), AC-3 e BR-1.",
+          "evidence": "api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java:88 (`properties.getConsumers()`); api/src/main/java/com/example/demo/config/AuthorizationProperties.java:35-45 (sem o campo `consumers`); api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java (ainda existe); relato da T-08: compilação falhou em `AuthorizationRequestReceiver.java:88` e o `git rm` foi negado.",
+          "fix": "Apagar api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java, api/src/main/java/com/example/demo/service/AuthorizationRequestQueue.java e api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java. Confirmar com Grep que nada em src/main nem em src/test referencia esses tipos. Depois, rodar de novo `mvn -q test` em api e anexar o resumo do surefire com o código de saída.",
+          "origin": "change",
+          "pattern": false,
+          "status": "resolved",
+          "first_round": 1,
+          "last_round": 2,
+          "resolved_round": 3,
+          "resolution": "AuthorizationRequestReceiver.java, AuthorizationRequestQueue.java e JmsAuthorizationRequestQueue.java foram esvaziados (diff em <change-since>: index …..e69de29, todas as linhas removidas). Não sobra a chamada a `getConsumers()` nem um segundo SmartLifecycle. Um Grep em api/src por `AuthorizationRequestReceiver|AuthorizationRequestQueue\\b|JmsAuthorizationRequestQueue|getConsumers` só encontra `FakeAuthorizationRequestQueue` (nome que contém `AuthorizationRequestQueue`), que agora implementa `RequestQueueConnector` (FakeAuthorizationRequestQueue.java:28). Na execução da plataforma (<tests>), AuthorizationAcceptanceTest, AuthorizationCycleAcceptanceTest e ApplicationDefaultContextTest passam.",
+          "needs_person": false
+        },
+        {
+          "id": "R-2",
+          "source": "review",
+          "severity": "high",
+          "title": "Conexão JMS compartilhada nunca é descartada depois de uma falha: os ciclos param de vez",
+          "problem": "sharedConnection() cria a Connection uma única vez e a guarda em `connection`. Ela só volta a ser nula em shutdown(). Não há ExceptionListener, e nem open() nem hasPendingRequests() descartam a conexão quando falham. Depois de uma queda ou reinício do broker, cada createSession falha sobre a conexão morta. Em checkQueue, a falha de hasPendingRequests só vai ao log (AuthorizationCycleLauncher.java, catch de checkQueue), então nenhum ciclo é iniciado e nada aparece no Registro de erro. As solicitações deixam de ser respondidas até alguém reiniciar a aplicação, e a recuperação do broker não resolve. Isso contraria US-1, AC-16 e BR-10 (ao chegar solicitação, um ciclo é iniciado).",
+          "evidence": "api/src/main/java/com/example/demo/messaging/JmsRequestQueueConnector.java:101-119 (cache sem invalidação); :52-62 e :65-81 (falhas viram RequestQueueException sem descartar a conexão); :84-98 (único ponto que anula `connection`); api/src/main/java/com/example/demo/service/AuthorizationCycleLauncher.java, catch de RuntimeException em checkQueue (só log).",
+          "fix": "Descartar a conexão compartilhada quando ela falhar. Registrar um ExceptionListener em `created` que anule `connection` sob connectionLock, só se ainda for a mesma instância, e a feche em silêncio. Em open() e hasPendingRequests(), quando a falha vier de createSession (ou JMSException equivalente sobre a conexão), fazer o mesmo antes de lançar. Assim a próxima chamada cria uma conexão nova. Acrescentar um teste com mocks do Mockito: o primeiro createSession lança JMSException e o segundo `open` cria nova conexão por connectionFactory.createConnection().",
+          "origin": "change",
+          "pattern": false,
+          "status": "resolved",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": 2,
+          "resolution": "api/src/main/java/com/example/demo/messaging/JmsRequestQueueConnector.java:121-124 registra um `ExceptionListener` que chama `discard(created)`. :140-150 `discard` zera `connection` sob `connectionLock`, só se ainda for a mesma instância, e a fecha. :63-65 e :85-87 descartam na falha. Com isso a próxima chamada cria uma conexão nova. O teste de reconexão não foi acrescentado: os mocks em AuthorizationCycleAcceptanceTest.java:1350 devolvem sempre a mesma conexão. O descarte agora é amplo demais, o que virou um achado novo.",
+          "needs_person": false
+        },
+        {
+          "id": "R-3",
+          "source": "review",
+          "severity": "high",
+          "title": "discard() fecha a conexão JMS compartilhada em qualquer JMSException e derruba os ciclos em andamento",
+          "problem": "`open()` e `hasPendingRequests()` agora descartam e fecham a conexão compartilhada em qualquer `JMSException`, venha ela da conexão ou do destino. Uma `InvalidDestinationException` em `createQueue`/`createConsumer` também cai aqui: é o caminho de AC-13, com uma fila do gatilho que não abre, e `trigger()` é público e aceita qualquer fila. O mesmo vale para uma falha pontual de `createBrowser`/`getEnumeration` na verificação periódica, que roda em outra thread junto com o ciclo. Fechar uma `jakarta.jms.Connection` fecha todas as suas sessões e consumidores. Assim, o ciclo que estava lendo na mesma conexão passa a falhar em `consumer.receive`, grava 3 M003 falsos e termina por READ_FAILURES. Pela BR-3, só a falha de abertura do próprio ciclo deveria terminá-lo, e erros de outro ciclo não deveriam afetá-lo (AC-7, BR-9).",
+          "evidence": "api/src/main/java/com/example/demo/messaging/JmsRequestQueueConnector.java:61-66 (catch de `open` descarta com qualquer JMSException, inclusive de createQueue/createConsumer); :84-88 (o mesmo em `hasPendingRequests`, inclusive de createBrowser/getEnumeration); :140-150 (`discard` fecha a conexão compartilhada); :220 (`consumer.receive` dos outros ciclos usa sessões dessa conexão).",
+          "fix": "Descartar a conexão só quando a falha é da própria conexão. Opção 1: envolver em try/catch apenas `sharedConnection()` e `shared.createSession(...)` e chamar `discard(shared)` só nesse catch. Falhas de createQueue/createConsumer/createBrowser/getEnumeration viram `RequestQueueException` sem descartar. Opção 2: confiar só no `ExceptionListener`, que o provedor chama quando a conexão cai, e remover o `discard` dos catch. Acrescentar o teste com mocks do Mockito pedido em R-2 e um teste em que `createConsumer` lança `InvalidDestinationException`: ele deve verificar que `connection.close()` não é chamado e que um `open` seguinte reutiliza a mesma conexão.",
+          "origin": "change",
+          "pattern": true,
+          "status": "resolved",
+          "first_round": 2,
+          "last_round": 2,
+          "resolved_round": 3,
+          "resolution": "JmsRequestQueueConnector.java:90-101: `discard(shared)` só é chamado em `cycleSession`, quando falha `sharedConnection()` ou `createSession`. Em `open` (:59-64), uma falha de `createQueue`/`createConsumer` fecha só a sessão do ciclo. Em `hasPendingRequests` (:76-82), uma falha de `createQueue`/`createBrowser`/`getEnumeration` também não descarta a conexão. Fora disso, a queda da conexão é tratada pelo ExceptionListener (:130-133). Testes novos: `test_ac13_adaptador_jms_fila_invalida_nao_descarta_a_conexao_compartilhada` verifica `never().close()` e que a conexão é reutilizada; `test_ac16_adaptador_jms_reconecta_depois_da_queda_da_conexao` verifica a reconexão. Os dois passaram em <tests>.",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-03T18:45:57+00:00",
+          "commit": "a8d724fb8528694a3bd6e6d8a27eb2fc86ba0004",
+          "verdict": "fail",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1",
+            "R-2"
+          ],
+          "resolved": [],
+          "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-03T18:52:10+00:00",
+          "commit": "de2a52bcad8ac83e80ca7861ec930834b4cfc0ef",
+          "verdict": "fail",
+          "agent": "code-reviewer",
+          "new": [
+            "R-3"
+          ],
+          "resolved": [
+            "R-2"
+          ],
+          "incremental": true
+        },
+        {
+          "number": 3,
+          "at": "2026-12-03T19:08:58+00:00",
+          "commit": "77df45b6ffded63048e7ff90480758f827ad53ed",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [
+            "R-1",
+            "R-3"
+          ],
+          "incremental": true
+        }
+      ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "low",
+          "title": "Arquivos da 001 esvaziados em vez de removidos",
+          "problem": "A T-08 pedia remover AuthorizationRequestReceiver, AuthorizationRequestQueue e JmsAuthorizationRequestQueue. Os três arquivos continuam no repositório, mas com 0 bytes, o que confunde quem lê o código.",
+          "evidence": "Evidência da T-08: `wc -c` devolve 0 para api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java, api/src/main/java/com/example/demo/service/AuthorizationRequestQueue.java e api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java.",
+          "fix": "Apagar os três arquivos do repositório (git rm).",
+          "origin": "change",
+          "pattern": true,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "J-2",
+          "source": "judge",
+          "severity": "low",
+          "title": "Architecture: persistência passa a importar portas do serviço",
+          "problem": "JpaAuthorizationStoreAccess (api.persistence) implementa AuthorizationStoreAccess e lança StoreAccessException, ambas de api.service. É uma relação persistence → service que o mapa de arquitetura não tinha.",
+          "evidence": "api/src/main/java/com/example/demo/repository/JpaAuthorizationStoreAccess.java: imports com.example.demo.service.AuthorizationStoreAccess e com.example.demo.service.StoreAccessException; o bloco de arquitetura aponta \"new imports api.persistence → api.service (2): a relation the map does not have\".",
+          "fix": "Decisão de uma pessoa: registrar no mapa a relação persistence → service (porta e adaptador) ou mover o adaptador para um pacote de adaptadores já mapeado.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-03T19:14:38+00:00",
+          "commit": "38ac7be8f8a31e69ea5a9a31f78937d44a7fec46",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1",
+            "J-2"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}
