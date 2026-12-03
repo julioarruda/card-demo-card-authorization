@@ -1,11 +1,16 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "003-decisao-de-autorizacao-e-registro-do-resultado",
-  "graph_commit": "9631684d8767fc83781521dde104cc45f35a6f6f606a8231a4af10641caf0a6e",
+  "graph_commit": "903f5672bc5de6a55fa6f472e11ec8a3e8a6cd781d91ce5bb98ee7409957a15a",
   "documents": {
     "answers.md": "0cbfd4d1edd39c4c13c8691492d508079d92042ca6753955c7a9493f8a826a24",
     "request.md": "bcfcf811bc31a2828ecd4fda05fca46ae55903dd2d7bb4b29052cd39476e93e0",
     "spec.md": "99252b6f522e9d3467546cab99d8f137ef73f315d0df7f49bf243951110cb045"
   },
-  "approvals": []
+  "approvals": [
+    [
+      "spec",
+      "516aa1d76fe824f92a0981629c482ad2a7826d7d00c0a0105375d0d91c71f4e8"
+    ]
+  ]
 }
