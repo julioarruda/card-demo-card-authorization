@@ -50,23 +50,30 @@ public class JmsRequestQueueConnector implements RequestQueueConnector {
 
     @Override
     public RequestQueueConnection open(String queueName) {
+        Connection shared = null;
         Session session = null;
         try {
-            session = sharedConnection().createSession(false, Session.AUTO_ACKNOWLEDGE);
+            shared = sharedConnection();
+            session = shared.createSession(false, Session.AUTO_ACKNOWLEDGE);
             Queue queue = session.createQueue(queueName);
             MessageConsumer consumer = session.createConsumer(queue);
             return new CycleConnection(queueName, session, consumer);
         } catch (JMSException | RuntimeException e) {
             closeQuietly(session);
+            if (e instanceof JMSException) {
+                discard(shared);
+            }
             throw failure("Falha ao abrir a fila de requisição " + queueName, e);
         }
     }
 
     @Override
     public boolean hasPendingRequests(String queueName) {
+        Connection shared = null;
         Session session = null;
         try {
-            session = sharedConnection().createSession(false, Session.AUTO_ACKNOWLEDGE);
+            shared = sharedConnection();
+            session = shared.createSession(false, Session.AUTO_ACKNOWLEDGE);
             Queue queue = session.createQueue(queueName);
             QueueBrowser browser = session.createBrowser(queue);
             try {
@@ -75,6 +82,9 @@ public class JmsRequestQueueConnector implements RequestQueueConnector {
                 browser.close();
             }
         } catch (JMSException | RuntimeException e) {
+            if (e instanceof JMSException) {
+                discard(shared);
+            }
             throw failure("Falha ao verificar as solicitações da fila " + queueName, e);
         } finally {
             closeQuietly(session);
@@ -108,6 +118,10 @@ public class JmsRequestQueueConnector implements RequestQueueConnector {
             if (connection == null) {
                 Connection created = connectionFactory.createConnection();
                 try {
+                    created.setExceptionListener(e -> {
+                        log.warn("Conexão JMS compartilhada perdida: {}", e.getMessage());
+                        discard(created);
+                    });
                     created.start();
                 } catch (JMSException | RuntimeException e) {
                     closeQuietly(created);
@@ -117,6 +131,22 @@ public class JmsRequestQueueConnector implements RequestQueueConnector {
             }
             return connection;
         }
+    }
+
+    /**
+     * Descarta a conexão compartilhada após uma falha: zera o campo só se ainda for a mesma instância (sob o
+     * {@code connectionLock}) e a fecha em silêncio, para a próxima chamada abrir uma nova (BR-10).
+     */
+    private void discard(Connection failed) {
+        if (failed == null) {
+            return;
+        }
+        synchronized (connectionLock) {
+            if (connection == failed) {
+                connection = null;
+            }
+        }
+        closeQuietly(failed);
     }
 
     private static InboundAuthorizationMessageDto toDto(Message message) throws JMSException {

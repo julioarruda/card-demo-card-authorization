@@ -1,0 +1,58 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "high",
+          "title": "Código legado da 001 não removido: o módulo api não compila e o receptor de fila fixa continua no código",
+          "problem": "A T-08 manda remover AuthorizationRequestReceiver, a porta AuthorizationRequestQueue e JmsAuthorizationRequestQueue. Os três arquivos continuam no lugar, e a arquitetura registra '0 removed'. AuthorizationRequestReceiver usa properties.getConsumers(), mas o campo `consumers` saiu de AuthorizationProperties. Resultado: erro de compilação em src/main, e a suíte não roda sobre este código. Mesmo que compilasse, com authorization.receiver-enabled=true subiriam dois SmartLifecycle ao mesmo tempo. O receptor da 001 leria continuamente uma fila fixa, sem limite de 500, sem espera de 5 s e sem obter nem encerrar o acesso ao banco. Isso contraria AC-8 (ler a fila do gatilho, não uma fila fixa), AC-3 e BR-1.",
+          "evidence": "api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java:88 (`properties.getConsumers()`); api/src/main/java/com/example/demo/config/AuthorizationProperties.java:35-45 (sem o campo `consumers`); api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java (ainda existe); relato da T-08: compilação falhou em `AuthorizationRequestReceiver.java:88` e o `git rm` foi negado.",
+          "fix": "Apagar api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java, api/src/main/java/com/example/demo/service/AuthorizationRequestQueue.java e api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java. Confirmar com Grep que nada em src/main nem em src/test referencia esses tipos. Depois, rodar de novo `mvn -q test` em api e anexar o resumo do surefire com o código de saída.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "R-2",
+          "source": "review",
+          "severity": "high",
+          "title": "Conexão JMS compartilhada nunca é descartada depois de uma falha: os ciclos param de vez",
+          "problem": "sharedConnection() cria a Connection uma única vez e a guarda em `connection`. Ela só volta a ser nula em shutdown(). Não há ExceptionListener, e nem open() nem hasPendingRequests() descartam a conexão quando falham. Depois de uma queda ou reinício do broker, cada createSession falha sobre a conexão morta. Em checkQueue, a falha de hasPendingRequests só vai ao log (AuthorizationCycleLauncher.java, catch de checkQueue), então nenhum ciclo é iniciado e nada aparece no Registro de erro. As solicitações deixam de ser respondidas até alguém reiniciar a aplicação, e a recuperação do broker não resolve. Isso contraria US-1, AC-16 e BR-10 (ao chegar solicitação, um ciclo é iniciado).",
+          "evidence": "api/src/main/java/com/example/demo/messaging/JmsRequestQueueConnector.java:101-119 (cache sem invalidação); :52-62 e :65-81 (falhas viram RequestQueueException sem descartar a conexão); :84-98 (único ponto que anula `connection`); api/src/main/java/com/example/demo/service/AuthorizationCycleLauncher.java, catch de RuntimeException em checkQueue (só log).",
+          "fix": "Descartar a conexão compartilhada quando ela falhar. Registrar um ExceptionListener em `created` que anule `connection` sob connectionLock, só se ainda for a mesma instância, e a feche em silêncio. Em open() e hasPendingRequests(), quando a falha vier de createSession (ou JMSException equivalente sobre a conexão), fazer o mesmo antes de lançar. Assim a próxima chamada cria uma conexão nova. Acrescentar um teste com mocks do Mockito: o primeiro createSession lança JMSException e o segundo `open` cria nova conexão por connectionFactory.createConnection().",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-03T18:45:57+00:00",
+          "commit": "a8d724fb8528694a3bd6e6d8a27eb2fc86ba0004",
+          "verdict": "fail",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1",
+            "R-2"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}
