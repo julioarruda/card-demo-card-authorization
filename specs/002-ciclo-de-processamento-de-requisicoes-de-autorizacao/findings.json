@@ -14,7 +14,7 @@
           "pattern": false,
           "status": "open",
           "first_round": 1,
-          "last_round": 1,
+          "last_round": 2,
           "resolved_round": null,
           "resolution": "",
           "needs_person": false
@@ -29,9 +29,26 @@
           "fix": "Descartar a conexão compartilhada quando ela falhar. Registrar um ExceptionListener em `created` que anule `connection` sob connectionLock, só se ainda for a mesma instância, e a feche em silêncio. Em open() e hasPendingRequests(), quando a falha vier de createSession (ou JMSException equivalente sobre a conexão), fazer o mesmo antes de lançar. Assim a próxima chamada cria uma conexão nova. Acrescentar um teste com mocks do Mockito: o primeiro createSession lança JMSException e o segundo `open` cria nova conexão por connectionFactory.createConnection().",
           "origin": "change",
           "pattern": false,
-          "status": "open",
+          "status": "resolved",
           "first_round": 1,
           "last_round": 1,
+          "resolved_round": 2,
+          "resolution": "api/src/main/java/com/example/demo/messaging/JmsRequestQueueConnector.java:121-124 registra um `ExceptionListener` que chama `discard(created)`. :140-150 `discard` zera `connection` sob `connectionLock`, só se ainda for a mesma instância, e a fecha. :63-65 e :85-87 descartam na falha. Com isso a próxima chamada cria uma conexão nova. O teste de reconexão não foi acrescentado: os mocks em AuthorizationCycleAcceptanceTest.java:1350 devolvem sempre a mesma conexão. O descarte agora é amplo demais, o que virou um achado novo.",
+          "needs_person": false
+        },
+        {
+          "id": "R-3",
+          "source": "review",
+          "severity": "high",
+          "title": "discard() fecha a conexão JMS compartilhada em qualquer JMSException e derruba os ciclos em andamento",
+          "problem": "`open()` e `hasPendingRequests()` agora descartam e fecham a conexão compartilhada em qualquer `JMSException`, venha ela da conexão ou do destino. Uma `InvalidDestinationException` em `createQueue`/`createConsumer` também cai aqui: é o caminho de AC-13, com uma fila do gatilho que não abre, e `trigger()` é público e aceita qualquer fila. O mesmo vale para uma falha pontual de `createBrowser`/`getEnumeration` na verificação periódica, que roda em outra thread junto com o ciclo. Fechar uma `jakarta.jms.Connection` fecha todas as suas sessões e consumidores. Assim, o ciclo que estava lendo na mesma conexão passa a falhar em `consumer.receive`, grava 3 M003 falsos e termina por READ_FAILURES. Pela BR-3, só a falha de abertura do próprio ciclo deveria terminá-lo, e erros de outro ciclo não deveriam afetá-lo (AC-7, BR-9).",
+          "evidence": "api/src/main/java/com/example/demo/messaging/JmsRequestQueueConnector.java:61-66 (catch de `open` descarta com qualquer JMSException, inclusive de createQueue/createConsumer); :84-88 (o mesmo em `hasPendingRequests`, inclusive de createBrowser/getEnumeration); :140-150 (`discard` fecha a conexão compartilhada); :220 (`consumer.receive` dos outros ciclos usa sessões dessa conexão).",
+          "fix": "Descartar a conexão só quando a falha é da própria conexão. Opção 1: envolver em try/catch apenas `sharedConnection()` e `shared.createSession(...)` e chamar `discard(shared)` só nesse catch. Falhas de createQueue/createConsumer/createBrowser/getEnumeration viram `RequestQueueException` sem descartar. Opção 2: confiar só no `ExceptionListener`, que o provedor chama quando a conexão cai, e remover o `discard` dos catch. Acrescentar o teste com mocks do Mockito pedido em R-2 e um teste em que `createConsumer` lança `InvalidDestinationException`: ele deve verificar que `connection.close()` não é chamado e que um `open` seguinte reutiliza a mesma conexão.",
+          "origin": "change",
+          "pattern": true,
+          "status": "open",
+          "first_round": 2,
+          "last_round": 2,
           "resolved_round": null,
           "resolution": "",
           "needs_person": false
@@ -50,6 +67,20 @@
           ],
           "resolved": [],
           "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-03T18:52:10+00:00",
+          "commit": "de2a52bcad8ac83e80ca7861ec930834b4cfc0ef",
+          "verdict": "fail",
+          "agent": "code-reviewer",
+          "new": [
+            "R-3"
+          ],
+          "resolved": [
+            "R-2"
+          ],
+          "incremental": true
         }
       ]
     }

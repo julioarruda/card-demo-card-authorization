@@ -50,44 +50,53 @@ public class JmsRequestQueueConnector implements RequestQueueConnector {
 
     @Override
     public RequestQueueConnection open(String queueName) {
-        Connection shared = null;
-        Session session = null;
+        String message = "Falha ao abrir a fila de requisição " + queueName;
+        Session session = cycleSession(message);
         try {
-            shared = sharedConnection();
-            session = shared.createSession(false, Session.AUTO_ACKNOWLEDGE);
             Queue queue = session.createQueue(queueName);
             MessageConsumer consumer = session.createConsumer(queue);
             return new CycleConnection(queueName, session, consumer);
         } catch (JMSException | RuntimeException e) {
+            // falha da fila (ex.: InvalidDestinationException): fecha só a sessão deste ciclo, sem descartar a
+            // conexão compartilhada, para não derrubar as sessões dos outros ciclos (BR-3, BR-9)
             closeQuietly(session);
-            if (e instanceof JMSException) {
-                discard(shared);
-            }
-            throw failure("Falha ao abrir a fila de requisição " + queueName, e);
+            throw failure(message, e);
         }
     }
 
     @Override
     public boolean hasPendingRequests(String queueName) {
+        String message = "Falha ao verificar as solicitações da fila " + queueName;
+        Session session = cycleSession(message);
+        QueueBrowser browser = null;
+        try {
+            Queue queue = session.createQueue(queueName);
+            browser = session.createBrowser(queue);
+            return browser.getEnumeration().hasMoreElements();
+        } catch (JMSException | RuntimeException e) {
+            // falha da fila ou do browser: não descarta a conexão compartilhada (BR-3, BR-9)
+            throw failure(message, e);
+        } finally {
+            closeQuietly(browser);
+            closeQuietly(session);
+        }
+    }
+
+    /**
+     * Abre a sessão própria de um ciclo na conexão compartilhada. Só aqui uma {@link JMSException} descarta a
+     * conexão compartilhada (BR-10): a falha vem da própria conexão ({@link #sharedConnection()} ou
+     * {@code createSession}), não de uma fila.
+     */
+    private Session cycleSession(String message) {
         Connection shared = null;
-        Session session = null;
         try {
             shared = sharedConnection();
-            session = shared.createSession(false, Session.AUTO_ACKNOWLEDGE);
-            Queue queue = session.createQueue(queueName);
-            QueueBrowser browser = session.createBrowser(queue);
-            try {
-                return browser.getEnumeration().hasMoreElements();
-            } finally {
-                browser.close();
-            }
+            return shared.createSession(false, Session.AUTO_ACKNOWLEDGE);
         } catch (JMSException | RuntimeException e) {
             if (e instanceof JMSException) {
                 discard(shared);
             }
-            throw failure("Falha ao verificar as solicitações da fila " + queueName, e);
-        } finally {
-            closeQuietly(session);
+            throw failure(message, e);
         }
     }
 

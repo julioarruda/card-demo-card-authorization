@@ -12,6 +12,7 @@ import static com.example.demo.authorization.AuthorizationAcceptanceTest.reply;
 import static com.example.demo.authorization.AuthorizationAcceptanceTest.req;
 import static com.example.demo.authorization.AuthorizationAcceptanceTest.summary;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -46,6 +47,8 @@ import com.example.demo.service.RequestQueueException;
 import com.example.demo.service.StoreAccessException;
 import jakarta.jms.Connection;
 import jakarta.jms.ConnectionFactory;
+import jakarta.jms.ExceptionListener;
+import jakarta.jms.InvalidDestinationException;
 import jakarta.jms.JMSException;
 import jakarta.jms.Message;
 import jakarta.jms.MessageConsumer;
@@ -81,6 +84,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.mockito.invocation.Invocation;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -372,6 +376,62 @@ class AuthorizationCycleAcceptanceTest {
             assertThat(invocations(jms.session(), "createSharedConsumer")).isEmpty();
             assertThat(invocations(jms.consumer(), "receive")).as("nenhuma leitura").isEmpty();
             assertThat(invocations(jms.consumer(), "receiveNoWait")).isEmpty();
+        } finally {
+            beanFactory.destroyBean(adapter);
+        }
+    }
+
+    /**
+     * AC-16 (US-1), adaptador JMS: ao chegar solicitação, um ciclo é iniciado (BR-10) também depois de uma queda da
+     * conexão com o broker. Quando o provedor avisa a queda pelo {@link ExceptionListener} da conexão compartilhada,
+     * a conexão antiga é fechada e a abertura seguinte da fila cria uma conexão nova, onde abre a sessão e o
+     * consumidor do ciclo (revisão R-2).
+     */
+    @Test
+    @DisplayName("AC-16 adaptador JMS reconecta depois da queda da conexão")
+    void test_ac16_adaptador_jms_reconecta_depois_da_queda_da_conexao() throws Exception {
+        // Dado: uma primeira conexão (a dos mocks padrão) e uma segunda, para depois da queda
+        String queue = "AUTH.REQUEST.AC16.RECONEXAO";
+        JmsMocks jms = stubJms(queue);
+        Connection newConnection = mock(Connection.class);
+        Session newSession = mock(Session.class);
+        MessageConsumer newConsumer = mock(MessageConsumer.class);
+        Mockito.doReturn(jms.connection(), newConnection).when(connectionFactory).createConnection();
+        Mockito.doReturn(jms.connection(), newConnection).when(connectionFactory).createConnection(any(), any());
+        when(newConnection.createSession(anyBoolean(), anyInt())).thenReturn(newSession);
+        when(newConnection.createSession(anyInt())).thenReturn(newSession);
+        when(newConnection.createSession()).thenReturn(newSession);
+        when(newSession.createQueue(anyString())).thenAnswer(inv -> jms.queue(queue));
+        when(newSession.createConsumer(any())).thenReturn(newConsumer);
+        when(newSession.createConsumer(any(), any())).thenReturn(newConsumer);
+        when(newSession.createConsumer(any(), any(), anyBoolean())).thenReturn(newConsumer);
+        JmsRequestQueueConnector adapter = beanFactory.createBean(JmsRequestQueueConnector.class);
+        try {
+            adapter.open(queue).close();
+            ArgumentCaptor<ExceptionListener> listener = ArgumentCaptor.forClass(ExceptionListener.class);
+            verify(jms.connection(), atLeastOnce()).setExceptionListener(listener.capture());
+            assertThat(listener.getValue()).as("ouvinte de queda registrado na conexão compartilhada").isNotNull();
+
+            // Quando: o provedor avisa a queda da conexão
+            listener.getValue().onException(new JMSException("conexão com o broker perdida", "JMSWMQ2009"));
+
+            // Então: a conexão antiga é fechada
+            verify(jms.connection()).close();
+
+            // Quando: o ciclo seguinte abre a fila
+            adapter.open(queue).close();
+
+            // Então: uma conexão nova é criada e a sessão e o consumidor do ciclo são abertos nela
+            assertThat(invocations(connectionFactory, "createConnection")).as("conexão nova depois da queda")
+                    .hasSize(2);
+            assertThat(invocations(jms.connection(), "createSession")).as("conexão antiga não é mais usada")
+                    .hasSize(1);
+            assertThat(invocations(newConnection, "createSession")).as("sessão do ciclo na conexão nova")
+                    .hasSize(1);
+            assertThat(invocations(newConnection, "start")).as("conexão nova iniciada").hasSize(1);
+            assertThat(firstArguments(newSession, "createConsumer")).as("consumidor na fila, pela conexão nova")
+                    .isNotEmpty().allMatch(arg -> arg == jms.queue(queue));
+            verify(newConnection, never()).close();
         } finally {
             beanFactory.destroyBean(adapter);
         }
@@ -987,6 +1047,50 @@ class AuthorizationCycleAcceptanceTest {
         assertThat(replySender.attempts()).isZero();
         assertThat(result.getRequestsRead()).isZero();
         assertThat(result.getEndReason()).isEqualTo(CycleEndReason.QUEUE_OPEN_FAILED);
+    }
+
+    /**
+     * AC-13 (US-3), adaptador JMS: a fila de requisição identificada pelo gatilho não pode ser aberta
+     * ({@link InvalidDestinationException} ao criar o consumidor). A abertura falha com
+     * {@link RequestQueueException}, mas a conexão compartilhada não é fechada nem descartada: só a falha de abertura
+     * do próprio ciclo o termina (BR-3), e as sessões dos outros ciclos na mesma conexão seguem lendo (AC-7, BR-9).
+     * A abertura seguinte reutiliza a mesma conexão (revisão R-3).
+     */
+    @Test
+    @DisplayName("AC-13 adaptador JMS: fila inválida não descarta a conexão compartilhada")
+    void test_ac13_adaptador_jms_fila_invalida_nao_descarta_a_conexao_compartilhada() throws Exception {
+        // Dado: a primeira criação de consumidor falha por fila inválida; a seguinte dá certo
+        String queue = "AUTH.REQUEST.AC13.INEXISTENTE";
+        JmsMocks jms = stubJms(queue);
+        InvalidDestinationException invalidQueue =
+                new InvalidDestinationException("fila de requisição inexistente", "JMSWMQ2085");
+        when(jms.session().createConsumer(any())).thenThrow(invalidQueue).thenReturn(jms.consumer());
+        when(jms.session().createConsumer(any(), any())).thenThrow(invalidQueue).thenReturn(jms.consumer());
+        when(jms.consumer().receive(anyLong())).thenReturn(null);
+        JmsRequestQueueConnector adapter = beanFactory.createBean(JmsRequestQueueConnector.class);
+        try {
+            // Quando: o ciclo tenta abrir a fila inválida
+            assertThatThrownBy(() -> adapter.open(queue))
+                    .isInstanceOf(RequestQueueException.class)
+                    .hasCauseInstanceOf(InvalidDestinationException.class);
+
+            // Então: a conexão compartilhada não é fechada
+            verify(jms.connection(), never()).close();
+
+            // Quando: o ciclo seguinte abre a fila
+            RequestQueueConnection connection = adapter.open(queue);
+            connection.receive(FIVE_SECONDS);
+            connection.close();
+
+            // Então: a mesma conexão é reutilizada, sem criar outra
+            assertThat(invocations(connectionFactory, "createConnection")).as("uma única conexão").hasSize(1);
+            assertThat(invocations(jms.connection(), "createSession")).as("as duas sessões na mesma conexão")
+                    .hasSize(2);
+            verify(jms.connection(), never()).close();
+            verify(jms.consumer()).receive(5000L);
+        } finally {
+            beanFactory.destroyBean(adapter);
+        }
     }
 
     /**
