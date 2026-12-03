@@ -336,30 +336,8 @@ class AuthorizationAcceptanceTest {
         assertMoney(detail, "credit_balance", "4900.00");
     }
 
-    /**
-     * AC-13 (US-2) Dado que existe uma conta cujo status não é ativo e com crédito disponível suficiente, quando
-     * chega uma solicitação, então ela é aprovada; nenhuma resposta desta funcionalidade traz os motivos 4200,
-     * 4300, 5100 ou 5200.
-     */
-    @Test
-    @DisplayName("AC-13 status da conta não entra na decisão")
-    void test_ac13_status_da_conta_nao_entra_na_decisao() {
-        String inactiveCard = "9990000000001301";
-        String closedCard = "9990000000001302";
-        masterData.addCardXref(inactiveCard, 100001301L, 10000001301L)
-                .addAccount(10000001301L, "N", "0.00", "2000.00", "400.00").addCustomer(100001301L);
-        masterData.addCardXref(closedCard, 100001302L, 10000001302L)
-                .addAccount(10000001302L, "C", "0.00", "2000.00", "400.00").addCustomer(100001302L);
-
-        String inactive = decide(req(inactiveCard, "100.00").txId("TX-AC13-A"));
-        String closed = decide(req(closedCard, "100.00").txId("TX-AC13-B"));
-
-        assertThat(inactive).isEqualTo(reply(inactiveCard, "TX-AC13-A", TIME, "00", "0000", "100.00"));
-        assertThat(closed).isEqualTo(reply(closedCard, "TX-AC13-B", TIME, "00", "0000", "100.00"));
-        for (FakeAuthorizationReplySender.SentReply sent : replySender.sent()) {
-            assertThat(sent.body().split(",", -1)[4]).isNotIn("4200", "4300", "5100", "5200");
-        }
-    }
+    // AC-13 da 001 (status da conta fora da decisão) foi retirado em P-1 e substituído pela 003 (BR-4, DEC-0122);
+    // o comportamento novo é verificado em AuthorizationReasonPriorityAcceptanceTest (AC-6, AC-11, AC-12, AC-19).
 
     // =================================================================== US-3
 

@@ -37,7 +37,8 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>Ordem: separar e validar (aviso A004 se inválida) → referência cruzada, registro do cartão, conta e cliente
  * (avisos A001, A005, A002, A003; falhas técnicas C001, C004, C002, C003) → ler o resumo com bloqueio (I002, inclusive a espera além de
- * {@code authorization.lock-wait-ms}) → decidir → gravar resumo e detalhe (I003, I004) → {@code flush} → enviar a
+ * {@code authorization.lock-wait-ms}) → decidir pela ordem de prioridade 4100, 4200, 4300 (003: D-5) → gravar resumo
+ * e detalhe (I003, I004) → {@code flush} → enviar a
  * resposta → confirmar. Leitura do resumo, gravação, {@code flush} e envio correm numa só transação
  * ({@link TransactionTemplate}): o {@code flush} vem antes do envio para que um erro de gravação apareça antes de
  * responder, e a confirmação só acontece depois do envio (BR-16).
@@ -250,11 +251,13 @@ public class AuthorizationProcessingService {
             throw new TechnicalFailure(ErrorLocation.I002, accountKey, e, false);
         }
 
-        // Passos 6 e 7: decisão.
+        // Passos 6 e 7: decisão pela ordem de prioridade 4100 → 4200 → 4300 → aprovação (003: D-5, D-6), com o
+        // indicador de cartão ativo do registro do cartão.
         AuthorizationDecisionService.Decision decision = decisionService.decide(request.getAmount(), summary,
-                account);
+                account, masterData.card().isActive());
 
-        // Passo 8: gravação do resumo e do detalhe, com flush antes do envio.
+        // Passo 8: gravação do resumo e do detalhe, com flush antes do envio; as recusas 4200 e 4300 seguem o
+        // caminho de qualquer recusa (003: D-7).
         try {
             pendingAuthorizationService.register(accountData(xref, account), requestData(request),
                     decisionData(request, decision));
