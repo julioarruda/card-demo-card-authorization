@@ -1443,7 +1443,7 @@ public class AuthorizationProperties {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/AuthorizationProcessingService.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java
 (does not exist yet: it will be created)
