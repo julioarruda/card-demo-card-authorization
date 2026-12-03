@@ -2,6 +2,7 @@
 package com.example.demo.client;
 
 import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardDto;
 import com.example.demo.dto.CardXrefDto;
 import com.example.demo.dto.CustomerDto;
 import com.example.demo.service.MasterDataClient;
@@ -18,7 +19,7 @@ import org.springframework.stereotype.Component;
  * Substituto em memória de EXT-4 (Account &amp; Card Master Data) atrás da porta {@link MasterDataClient}.
  *
  * <p>Honra o contrato API-1 do lado consumidor, sem rede: "não encontrado" (404 {@code card_xref_not_found},
- * {@code account_not_found}, {@code customer_not_found}) é {@link Optional#empty()}; qualquer falha técnica
+ * {@code card_not_found}, {@code account_not_found}, {@code customer_not_found}) é {@link Optional#empty()}; qualquer falha técnica
  * é {@link MasterDataClient.MasterDataAccessException}. Existe enquanto o adaptador real de EXT-4 não existe
  * (plano, D-11) e não cria tabelas locais de conta, cartão ou cliente (NFR-2).
  *
@@ -42,6 +43,8 @@ public class StandInMasterDataClient implements MasterDataClient {
     }
 
     private final Map<String, XrefData> cardXrefs = new ConcurrentHashMap<>();
+    /** Registro do cartão (ENT-9): número do cartão para o indicador de ativo. */
+    private final Map<String, Boolean> cards = new ConcurrentHashMap<>();
     private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
     private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
 
@@ -64,6 +67,23 @@ public class StandInMasterDataClient implements MasterDataClient {
             // Sem o número do cartão na mensagem nem no log.
             LOG.warn("Falha técnica em lookup-card-xref: {}", e.getClass().getSimpleName());
             throw new MasterDataAccessException("falha técnica em lookup-card-xref", e);
+        }
+    }
+
+    @Override
+    public Optional<CardDto> lookupCard(String cardNumber) {
+        try {
+            if (cardNumber == null || !CARD_NUMBER.matcher(cardNumber).matches()) {
+                return Optional.empty();
+            }
+            Boolean active = cards.get(cardNumber);
+            if (active == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new CardDto(cardNumber, active));
+        } catch (RuntimeException e) {
+            LOG.warn("Falha técnica em lookup-card: {}", e.getClass().getSimpleName());
+            throw new MasterDataAccessException("falha técnica em lookup-card", e);
         }
     }
 
@@ -101,6 +121,7 @@ public class StandInMasterDataClient implements MasterDataClient {
     /** Dados fictícios de partida do substituto; nenhum corresponde a pessoa ou cartão reais. */
     private void seedFictitiousData() {
         cardXrefs.put("9990000000000001", new XrefData(900000001L, 80000000001L));
+        cards.put("9990000000000001", Boolean.TRUE);
         accounts.put(80000000001L, new AccountData("Y", new BigDecimal("500.00"), new BigDecimal("2000.00"),
                 new BigDecimal("500.00")));
         customers.put(900000001L, Boolean.TRUE);

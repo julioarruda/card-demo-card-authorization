@@ -4,8 +4,8 @@ package com.example.demo.enums;
 /**
  * Código do motivo da autorização (EVT-2, ENT-2), com os valores do contrato do legado (CLM-0364).
  *
- * <p>Esta funcionalidade só produz 0000, 3100, 4100 e 9000 (AC-13); os demais existem por serem parte do
- * contrato de saída.
+ * <p>A decisão emite 0000, 3100, 4100, 4200, 4300 e 9000 (003: 4200 cartão inativo, 4300 conta fechada);
+ * 5100 e 5200 não são emitidos, existem por serem parte do contrato de saída.
  */
 public enum ReasonCode {
 
