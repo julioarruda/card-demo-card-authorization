@@ -599,6 +599,39 @@ This project modernizes the legacy domain Card Authorization (IMS/DB2/MQ). Each 
 | Account & Card Master Data (`account_and_card`) | CVACT01Y.cpy, CVACT02Y.cpy, CVACT03Y.cpy, CVCUS01Y.cpy | — |
 | Security & Navigation (`security_and_navigation`) | COSGN00C.cbl | — |
 
+## The plan's contracts
+
+`contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
+
+### API-1 Consulta de dados mestres de conta e cartão (contrato do consumidor, a reconciliar com a Account & Card Master Data) (offered by EXT-3)
+- `POST /card-xrefs/lookup` (lookup-card-xref): Procura a referência cruzada pelo número do cartão (no corpo, nunca na URL). Sends CardXrefLookup. Answers 200 CardXref, 404 Error. Errors: card_xref_not_found 404. Serves AC-1, AC-3, AC-18.
+- `POST /cards/lookup` (lookup-card): Obtém o registro do cartão pelo número do cartão (no corpo, nunca na URL), com o indicador de status ativo. Sends CardLookup. Answers 200 Card, 404 Error. Errors: card_not_found 404. Serves AC-6, AC-11, AC-12, AC-13, AC-15, AC-17, AC-18, AC-19.
+- `GET /accounts/{account_id}` (get-account): Obtém a conta pelo ID da conta, com o status, o saldo atual, o limite de crédito e o limite de crédito de saque. Answers 200 Account, 404 Error. Errors: account_not_found 404. Serves AC-2, AC-4, AC-6, AC-9, AC-17, AC-19.
+- `GET /customers/{customer_id}` (get-customer): Obtém o cliente pelo ID do cliente; o resultado não entra na decisão. Answers 200 Customer, 404 Error. Errors: customer_not_found 404. Serves AC-5.
+
+### Shapes
+
+- AuthorizationRequest: auth_date date (ENT-1.data), auth_time string (ENT-1.hora), card_number string (ENT-1.número do cartão), auth_type string?, card_expiry_date string?, message_type string?, message_source string?, processing_code string?, transaction_amount string (ENT-1.valor da transação), merchant_category_code string?, acquirer_country_code string?, pos_entry_mode string?, merchant_id string?, merchant_name string?, merchant_city string?, merchant_state string?, merchant_zip string?, transaction_id string (ENT-1.ID da transação)
+- AuthorizationResponse: card_number string?, transaction_id string?, authorization_code string?, response_code string (ENT-2.código de resposta), reason_code string (ENT-2.código do motivo), approved_amount string (ENT-2.valor aprovado)
+- CardXrefLookup: card_number string (ENT-6.número do cartão)
+- CardXref: card_number string (ENT-6.número do cartão), customer_id integer (ENT-6.ID do cliente), account_id integer (ENT-6.ID da conta)
+- CardLookup: card_number string (ENT-9.número do cartão)
+- Card: card_number string (ENT-9.número do cartão), active boolean (ENT-9.indicador de status ativo)
+- Account: account_id integer (ENT-5.ACCTID), account_status string? (ENT-5.status da conta), current_balance number (ENT-5.saldo atual), credit_limit number (ENT-5.limite de crédito), cash_credit_limit number (ENT-5.limite de crédito de saque)
+- Customer: customer_id integer (ENT-7.CUSTID)
+- Error: code string, message string?
+
+### Tables (postgresql)
+
+- pending_authorization_summary (ENT-3, follows `api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql`): account_id bigint PK, customer_id bigint NOT NULL, credit_limit numeric(12,2) NOT NULL, cash_limit numeric(12,2) NOT NULL, credit_balance numeric(15,2) NOT NULL, cash_balance numeric(15,2) NOT NULL, approved_auth_count integer NOT NULL, approved_auth_amount numeric(15,2) NOT NULL, declined_auth_count integer NOT NULL, declined_auth_amount numeric(15,2) NOT NULL
+- pending_authorization_detail (ENT-4, follows `api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql`): id bigint PK, account_id bigint NOT NULL -> pending_authorization_summary.account_id, authorization_date date NOT NULL, authorization_time char(9) NOT NULL, original_auth_date varchar(500) NOT NULL, original_auth_time varchar(500) NOT NULL, card_number char(16) NOT NULL, transaction_id varchar(500) NOT NULL, transaction_amount numeric(12,2) NOT NULL, auth_response_code char(2) NOT NULL, auth_response_reason char(4) NOT NULL, approved_amount numeric(12,2) NOT NULL, match_status char(1) NOT NULL, credit_limit numeric(12,2) NOT NULL, credit_balance numeric(15,2) NOT NULL, auth_type varchar(500), card_expiry_date varchar(500), message_type varchar(500), message_source varchar(500), processing_code varchar(500), merchant_category_code varchar(500), acquirer_country_code varchar(500), pos_entry_mode varchar(500), merchant_id varchar(500), merchant_name varchar(500), merchant_city varchar(500), merchant_state varchar(500), merchant_zip varchar(500), auth_fraud char(1), fraud_report_date date
+- error_log (ENT-8, follows `api/src/main/resources/db/migration/V2__Create_error_log_table.sql`): id bigint PK, log_date date NOT NULL, log_time char(9) NOT NULL, program_id varchar(8) NOT NULL, transaction_id varchar(4) NOT NULL, location_code char(4) NOT NULL, level varchar(8) NOT NULL, subsystem varchar(4) NOT NULL, error_code_1 varchar(100), error_code_2 varchar(100), message varchar(50) NOT NULL, event_key varchar(500)
+
+### Events
+
+- EVT-1 Solicitação de autorização recebida: consumed on Fila MQ de requisição de autorização (lida no ciclo da 002), payload AuthorizationRequest
+- EVT-2 Resposta de autorização enviada: published on Fila indicada no reply-to da solicitação (Fila MQ de resposta de autorização), payload AuthorizationResponse
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
@@ -655,3 +688,566 @@ Criterion IDs (AC-n; CA-n in older specs) are per feature: each acceptance test 
 Fixtures:
 
 Files:
+
+## Files the tasks touch
+
+### api/src/test/java/com/example/demo/authorization/AuthorizationReasonPriorityAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/FakeMasterDataClient.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.authorization.support;
+
+import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardXrefDto;
+import com.example.demo.dto.CustomerDto;
+import com.example.demo.service.MasterDataClient;
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Substituto em memória da porta {@link MasterDataClient} (EXT-4, Account &amp; Card Master Data) para os
+ * testes de aceitação da feature 001-autorizar-ou-recusar-cartao-em-tempo-real.
+ *
+ * <p>Honra o contrato API-1: "não encontrado" é {@link Optional#empty()} e a falha técnica é
+ * {@link MasterDataClient.MasterDataAccessException}, simulável por operação
+ * ({@code lookup-card-xref}, {@code get-account}, {@code get-customer}). Só guarda dados fictícios.
+ */
+public class FakeMasterDataClient implements MasterDataClient {
+
+    private record XrefData(long customerId, long accountId) {
+    }
+
+    private record AccountData(String accountStatus, BigDecimal currentBalance, BigDecimal creditLimit,
+            BigDecimal cashCreditLimit) {
+    }
+
+    private final Map<String, XrefData> cardXrefs = new ConcurrentHashMap<>();
+    private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
+    private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
+
+    private volatile boolean failLookupCardXref;
+    private volatile boolean failGetAccount;
+    private volatile boolean failGetCustomer;
+
+    private final AtomicInteger lookupCardXrefCalls = new AtomicInteger();
+    private final AtomicInteger getAccountCalls = new AtomicInteger();
+    private final AtomicInteger getCustomerCalls = new AtomicInteger();
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public Optional<CardXrefDto> lookupCardXref(String cardNumber) {
+        lookupCardXrefCalls.incrementAndGet();
+        if (failLookupCardXref) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em lookup-card-xref");
+        }
+        XrefData data = cardNumber == null ? null : cardXrefs.get(cardNumber);
+        if (data == null) {
+            return Optional.empty();
+        }
+        CardXrefDto dto = new CardXrefDto();
+        dto.setCardNumber(cardNumber);
+        dto.setCustomerId(data.customerId());
+        dto.setAccountId(data.accountId());
+        return Optional.of(dto);
+    }
+
+    @Override
+    public Optional<AccountDto> getAccount(Long accountId) {
+        getAccountCalls.incrementAndGet();
+        if (failGetAccount) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em get-account");
+        }
+        AccountData data = accountId == null ? null : accounts.get(accountId);
+        if (data == null) {
+            return Optional.empty();
+        }
+        AccountDto dto = new AccountDto();
+        dto.setAccountId(accountId);
+        dto.setAccountStatus(data.accountStatus());
+        dto.setCurrentBalance(data.currentBalance());
+        dto.setCreditLimit(data.creditLimit());
+        dto.setCashCreditLimit(data.cashCreditLimit());
+        return Optional.of(dto);
+    }
+
+    @Override
+    public Optional<CustomerDto> getCustomer(Long customerId) {
+        getCustomerCalls.incrementAndGet();
+        if (failGetCustomer) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em get-customer");
+        }
+        if (customerId == null || !customers.containsKey(customerId)) {
+            return Optional.empty();
+        }
+        CustomerDto dto = new CustomerDto();
+        dto.setCustomerId(customerId);
+        return Optional.of(dto);
+    }
+
+    // ------------------------------------------------------- dados de teste
+
+    /** Cadastra a referência cruzada de um cartão fictício (ID do cliente e ID da conta). */
+    public FakeMasterDataClient addCardXref(String cardNumber, long customerId, long accountId) {
+        cardXrefs.put(cardNumber, new XrefData(customerId, accountId));
+        return this;
+    }
+
+    /** Cadastra uma conta; os valores monetários chegam como texto decimal com ponto ("2000.00"). */
+    public FakeMasterDataClient addAccount(long accountId, String accountStatus, String currentBalance,
+            String creditLimit, String cashCreditLimit) {
+        accounts.put(accountId, new AccountData(accountStatus, new BigDecimal(currentBalance),
+                new BigDecimal(creditLimit), new BigDecimal(cashCreditLimit)));
+        return this;
+    }
+
+    /** Cadastra um cliente. */
+    public FakeMasterDataClient addCustomer(long customerId) {
+        customers.put(customerId, Boolean.TRUE);
+        return this;
+    }
+
+    // ------------------------------------------------------ falhas técnicas
+
+    /** A partir de agora, {@code lookup-card-xref} falha por motivo técnico (C001). */
+    public void failLookupCardXref() {
+        failLookupCardXref = true;
+    }
+
+    /** A partir de agora, {@code get-account} falha por motivo técnico (C002). */
+    public void failGetAccount() {
+        failGetAccount = true;
+    }
+
+    /** A partir de agora, {@code get-customer} falha por motivo técnico (C003). */
+    public void failGetCustomer() {
+        failGetCustomer = true;
+    }
+
+    /** Desliga as falhas técnicas simuladas, mantendo os dados cadastrados. */
+    public void clearFailures() {
+        failLookupCardXref = false;
+        failGetAccount = false;
+        failGetCustomer = false;
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    public int lookupCardXrefCalls() {
+        return lookupCardXrefCalls.get();
+    }
+
+    public int getAccountCalls() {
+        return getAccountCalls.get();
+    }
+
+    public int getCustomerCalls() {
+        return getCustomerCalls.get();
+    }
+
+    /** Zera só os contadores de chamadas. */
+    public void clearCalls() {
+        lookupCardXrefCalls.set(0);
+        getAccountCalls.set(0);
+        getCustomerCalls.set(0);
+    }
+
+    /** Zera todo o estado (dados, falhas e contadores) entre testes. */
+    public void reset() {
+        cardXrefs.clear();
+        accounts.clear();
+        customers.clear();
+        clearFailures();
+        clearCalls();
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/MasterDataClient.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.service;
+
+import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardXrefDto;
+import com.example.demo.dto.CustomerDto;
+import java.util.Optional;
+
+/**
+ * Porta de EXT-4 (Account &amp; Card Master Data), contrato API-1 do lado consumidor.
+ *
+ * <p>"Não encontrado" é {@link Optional#empty()}; qualquer outra falha é {@link MasterDataAccessException}
+ * (falha técnica: C001, C002, C003).
+ */
+public interface MasterDataClient {
+
+    /** {@code lookup-card-xref}: referência cruzada do cartão (ID do cliente e ID da conta). */
+    Optional<CardXrefDto> lookupCardXref(String cardNumber);
+
+    /** {@code get-account}: conta pelo ID. */
+    Optional<AccountDto> getAccount(Long accountId);
+
+    /** {@code get-customer}: cliente pelo ID. */
+    Optional<CustomerDto> getCustomer(Long customerId);
+
+    /** Falha técnica no acesso aos dados mestres (diferente de "não encontrado"). */
+    class MasterDataAccessException extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        public MasterDataAccessException(String message) {
+            super(message);
+        }
+
+        public MasterDataAccessException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/dto/CardDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/client/StandInMasterDataClient.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.client;
+
+import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardXrefDto;
+import com.example.demo.dto.CustomerDto;
+import com.example.demo.service.MasterDataClient;
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/**
+ * Substituto em memória de EXT-4 (Account &amp; Card Master Data) atrás da porta {@link MasterDataClient}.
+ *
+ * <p>Honra o contrato API-1 do lado consumidor, sem rede: "não encontrado" (404 {@code card_xref_not_found},
+ * {@code account_not_found}, {@code customer_not_found}) é {@link Optional#empty()}; qualquer falha técnica
+ * é {@link MasterDataClient.MasterDataAccessException}. Existe enquanto o adaptador real de EXT-4 não existe
+ * (plano, D-11) e não cria tabelas locais de conta, cartão ou cliente (NFR-2).
+ *
+ * <p>Os dados são só fictícios (cartões com prefixo 999). O número do cartão nunca vai para o registro de log
+ * (NFR-3). Nos testes de aceitação a porta é trocada por um substituto {@code @Primary}, então este bean
+ * nunca concorre com ele.
+ */
+@Component
+public class StandInMasterDataClient implements MasterDataClient {
+
+    private static final Logger LOG = LoggerFactory.getLogger(StandInMasterDataClient.class);
+
+    /** Formato do número do cartão em {@code CardXrefLookup} (API-1). */
+    private static final Pattern CARD_NUMBER = Pattern.compile("^[0-9]{16}$");
+
+    private record XrefData(long customerId, long accountId) {
+    }
+
+    private record AccountData(String accountStatus, BigDecimal currentBalance, BigDecimal creditLimit,
+            BigDecimal cashCreditLimit) {
+    }
+
+    private final Map<String, XrefData> cardXrefs = new ConcurrentHashMap<>();
+    private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
+    private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
+
+    public StandInMasterDataClient() {
+        seedFictitiousData();
+    }
+
+    @Override
+    public Optional<CardXrefDto> lookupCardXref(String cardNumber) {
+        try {
+            if (cardNumber == null || !CARD_NUMBER.matcher(cardNumber).matches()) {
+                return Optional.empty();
+            }
+            XrefData data = cardXrefs.get(cardNumber);
+            if (data == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new CardXrefDto(cardNumber, data.customerId(), data.accountId()));
+        } catch (RuntimeException e) {
+            // Sem o número do cartão na mensagem nem no log.
+            LOG.warn("Falha técnica em lookup-card-xref: {}", e.getClass().getSimpleName());
+            throw new MasterDataAccessException("falha técnica em lookup-card-xref", e);
+        }
+    }
+
+    @Override
+    public Optional<AccountDto> getAccount(Long accountId) {
+        try {
+            if (accountId == null) {
+                return Optional.empty();
+            }
+            AccountData data = accounts.get(accountId);
+            if (data == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new AccountDto(accountId, data.accountStatus(), data.currentBalance(),
+                    data.creditLimit(), data.cashCreditLimit()));
+        } catch (RuntimeException e) {
+            LOG.warn("Falha técnica em get-account: {}", e.getClass().getSimpleName());
+            throw new MasterDataAccessException("falha técnica em get-account", e);
+        }
+    }
+
+    @Override
+    public Optional<CustomerDto> getCustomer(Long customerId) {
+        try {
+            if (customerId == null || !customers.containsKey(customerId)) {
+                return Optional.empty();
+            }
+            return Optional.of(new CustomerDto(customerId));
+        } catch (RuntimeException e) {
+            LOG.warn("Falha técnica em get-customer: {}", e.getClass().getSimpleName());
+            throw new MasterDataAccessException("falha técnica em get-customer", e);
+        }
+    }
+
+    /** Dados fictícios de partida do substituto; nenhum corresponde a pessoa ou cartão reais. */
+    private void seedFictitiousData() {
+        cardXrefs.put("9990000000000001", new XrefData(900000001L, 80000000001L));
+        accounts.put(80000000001L, new AccountData("Y", new BigDecimal("500.00"), new BigDecimal("2000.00"),
+                new BigDecimal("500.00")));
+        customers.put(900000001L, Boolean.TRUE);
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/enums/ErrorLocation.java
+```python
+package com.example.demo.enums;
+
+import static com.example.demo.enums.ErrorLevel.CRITICAL;
+import static com.example.demo.enums.ErrorLevel.WARNING;
+import static com.example.demo.enums.ErrorSubsystem.APP;
+import static com.example.demo.enums.ErrorSubsystem.CICS;
+import static com.example.demo.enums.ErrorSubsystem.IMS;
+import static com.example.demo.enums.ErrorSubsystem.MQ;
+
+/**
+ * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
+ * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
+ */
+public enum ErrorLocation {
+
+    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
+    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
+    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
+    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
+
+    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
+    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
+    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
+
+    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
+    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
+    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
+    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
+    I005("I005", "IMS TERM FAILED", WARNING, IMS),
+
+    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
+    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
+    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
+    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ);
+
+    private final String code;
+    private final String message;
+    private final ErrorLevel level;
+    private final ErrorSubsystem subsystem;
+
+    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
+        this.code = code;
+        this.message = message;
+        this.level = level;
+        this.subsystem = subsystem;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public ErrorLevel getLevel() {
+        return level;
+    }
+
+    public ErrorSubsystem getSubsystem() {
+        return subsystem;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/enums/ReasonCode.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.enums;
+
+/**
+ * Código do motivo da autorização (EVT-2, ENT-2), com os valores do contrato do legado (CLM-0364).
+ *
+ * <p>Esta funcionalidade só produz 0000, 3100, 4100 e 9000 (AC-13); os demais existem por serem parte do
+ * contrato de saída.
+ */
+public enum ReasonCode {
+
+    APPROVED("0000"),
+    CARD_NOT_FOUND("3100"),
+    INSUFFICIENT_FUNDS("4100"),
+    CARD_INACTIVE("4200"),
+    ACCOUNT_CLOSED("4300"),
+    CARD_FRAUD("5100"),
+    MERCHANT_FRAUD("5200"),
+    OTHER("9000");
+
+    private final String code;
+
+    ReasonCode(String code) {
+        this.code = code;
+    }
+
+    /** O código como vai na resposta e no detalhe (4 posições). */
+    public String getCode() {
+        return code;
+    }
+
+    public static ReasonCode fromCode(String code) {
+        for (ReasonCode value : values()) {
+            if (value.code.equals(code)) {
+                return value;
+            }
+        }
+        throw new IllegalArgumentException("Código de motivo desconhecido: " + code);
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/AuthorizationProcessingService.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/java/com/example/demo/service/AuthorizationDecisionService.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Objects;
+
+import org.springframework.stereotype.Service;
+
+import com.example.demo.dto.AccountDto;
+import com.example.demo.entity.PendingAuthorizationSummary;
+import com.example.demo.enums.ReasonCode;
+import com.example.demo.enums.ResponseCode;
+
+/**
+ * Decisão de uma solicitação de autorização (BR-2 a BR-7): calcula o crédito disponível e aprova pelo valor total
+ * ou recusa por fundos insuficientes.
+ *
+ * <p>É uma decisão pura: não lê nem grava nada e não envia resposta. Quem a usa passa o resumo (se existe) e a
+ * conta já consultados.
+ *
+ * <ul>
+ *   <li>Crédito disponível: limite de crédito do resumo menos o saldo de crédito do resumo, se o resumo existe;
+ *       senão, limite de crédito da conta menos o saldo atual da conta (BR-2, AC-1, AC-2, AC-12).
+ *   <li>Só há recusa quando o valor excede o disponível; valor igual ao disponível é aprovado (BR-3, AC-3). Não há
+ *       aprovação parcial.
+ *   <li>Toda solicitação é tratada como débito: tipo de autorização e código de processamento não entram (BR-7,
+ *       AC-7).
+ *   <li>O status da conta não entra na decisão e os motivos 4200, 4300, 5100 e 5200 nunca são emitidos (BR-6,
+ *       AC-13).
+ * </ul>
+ *
+ * <p>Valores monetários em {@link BigDecimal} com escala 2 (BR-17, D-3); comparações com
+ * {@link BigDecimal#compareTo(BigDecimal)}, nunca com {@code equals}.
+ */
+@Service
+public class AuthorizationDecisionService {
+
+    private static final int MONEY_SCALE = 2;
+
+    /**
+     * Resultado da decisão.
+     *
+     * @param responseCode    00 se aprovada, 05 se recusada
+     * @param reasonCode      0000 se aprovada, 4100 se recusada
+     * @param approvedAmount  valor total da transação se aprovada, zero se recusada (escala 2)
+     * @param creditLimit     limite de crédito usado na decisão (o do resumo ou o da conta), antes de qualquer
+     *                        atualização (AC-17)
+     * @param creditBalance   saldo de crédito usado na decisão (o do resumo ou o saldo atual da conta), antes de
+     *                        qualquer atualização (AC-17)
+     * @param availableCredit limite menos saldo, usado na comparação
+     */
+    public record Decision(
+            ResponseCode responseCode,
+            ReasonCode reasonCode,
+            BigDecimal approvedAmount,
+            BigDecimal creditLimit,
+            BigDecimal creditBalance,
+            BigDecimal availableCredit) {
+
+        public boolean isApproved() {
+            return responseCode == ResponseCode.APPROVED;
+        }
+    }
+
+    /**
+     * Decide a solicitação.
+     *
+     * @param transactionAmount valor da transação, já validado (maior que zero, até 2 casas decimais)
+     * @param summary           resumo de autorizações pendentes da conta, ou {@code null} se não existe
+     * @param account           conta encontrada; usada só quando não há resumo (o status dela não é lido)
+     */
+    public Decision decide(BigDecimal transactionAmount, PendingAuthorizationSummary summary, AccountDto account) {
+        Objects.requireNonNull(transactionAmount, "transactionAmount");
+
+        BigDecimal creditLimit;
+        BigDecimal creditBalance;
+        if (summary != null) {
+            creditLimit = summary.getCreditLimit();
+            creditBalance = summary.getCreditBalance();
+        } else {
+            Objects.requireNonNull(account, "account (obrigatória quando não há resumo)");
+            creditLimit = account.getCreditLimit();
+            creditBalance = account.getCurrentBalance();
+        }
+        Objects.requireNonNull(creditLimit, "creditLimit");
+        Objects.requireNonNull(creditBalance, "creditBalance");
+
+        BigDecimal limit = money(creditLimit);
+        BigDecimal balance = money(creditBalance);
+        BigDecimal available = limit.subtract(balance);
+        BigDecimal amount = money(transactionAmount);
+
+        // Só recusa quando o valor excede o disponível; igual ao disponível é aprovado (AC-3).
+        if (amount.compareTo(available) > 0) {
+            return new Decision(ResponseCode.DECLINED, ReasonCode.INSUFFICIENT_FUNDS, money(BigDecimal.ZERO),
+                    limit, balance, available);
+        }
+        return new Decision(ResponseCode.APPROVED, ReasonCode.APPROVED, amount, limit, balance, available);
+    }
+
+    private static BigDecimal money(BigDecimal value) {
+        return value.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+}
+```
+
+### api/src/test/java/com/example/demo/authorization/AuthorizationAcceptanceTest.java
+(omitted: exceeds the context cap; read the file if you need it)
