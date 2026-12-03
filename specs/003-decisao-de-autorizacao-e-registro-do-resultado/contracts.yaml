@@ -1,0 +1,194 @@
+# Contratos de 003-decisao-de-autorizacao-e-registro-do-resultado
+# A funcionalidade não expõe API HTTP. Consome a Account & Card Master Data (EXT-3) pelo contrato do consumidor
+# entregue na 001 (API-1), com uma operação nova: lookup-card (registro do cartão, ENT-9). Recebe a solicitação
+# (EXT-1) e publica a resposta (EXT-2) com as mesmas formas da 001. Grava nas tabelas existentes do resumo, do
+# detalhe e do Registro de erro, sem mudança de esquema.
+format: contracts-1
+database: postgresql
+
+apis:
+  - id: API-1
+    title: "Consulta de dados mestres de conta e cartão (contrato do consumidor, a reconciliar com a Account & Card Master Data)"
+    direction: consumed
+    counterparty: EXT-3
+    realizes: [UC-1, US-1, US-2]
+    operations:
+      - id: lookup-card-xref
+        method: POST
+        path: /card-xrefs/lookup
+        summary: "Procura a referência cruzada pelo número do cartão (no corpo, nunca na URL)."
+        realizes: [AC-1, AC-3, AC-18]
+        request: CardXrefLookup
+        responses: {"200": CardXref, "404": Error}
+        errors:
+          - {code: card_xref_not_found, status: 404, when: "O número do cartão não existe na referência cruzada."}
+      - id: lookup-card
+        method: POST
+        path: /cards/lookup
+        summary: "Obtém o registro do cartão pelo número do cartão (no corpo, nunca na URL), com o indicador de status ativo."
+        realizes: [AC-6, AC-11, AC-12, AC-13, AC-15, AC-17, AC-18, AC-19]
+        request: CardLookup
+        responses: {"200": Card, "404": Error}
+        errors:
+          - {code: card_not_found, status: 404, when: "O cartão está na referência cruzada mas o seu registro não é encontrado na Account & Card Master Data."}
+      - id: get-account
+        method: GET
+        path: /accounts/{account_id}
+        summary: "Obtém a conta pelo ID da conta, com o status, o saldo atual, o limite de crédito e o limite de crédito de saque."
+        realizes: [AC-2, AC-4, AC-6, AC-9, AC-17, AC-19]
+        params: {account_id: integer}
+        responses: {"200": Account, "404": Error}
+        errors:
+          - {code: account_not_found, status: 404, when: "A conta não é encontrada no cadastro de contas."}
+      - id: get-customer
+        method: GET
+        path: /customers/{customer_id}
+        summary: "Obtém o cliente pelo ID do cliente; o resultado não entra na decisão."
+        realizes: [AC-5]
+        params: {customer_id: integer}
+        responses: {"200": Customer, "404": Error}
+        errors:
+          - {code: customer_not_found, status: 404, when: "O cliente não é encontrado."}
+
+events:
+  - id: EVT-1
+    title: "Solicitação de autorização recebida"
+    direction: consumed
+    counterparty: EXT-1
+    channel: "Fila MQ de requisição de autorização (lida no ciclo da 002)"
+    trigger: "Um sistema solicitante entrega uma solicitação: texto delimitado por vírgulas, com até 500 posições, com o destino da resposta (reply-to) e o identificador de correlação no cabeçalho; mesma forma da 001."
+    payload: AuthorizationRequest
+    realizes: [UC-1, US-1]
+  - id: EVT-2
+    title: "Resposta de autorização enviada"
+    direction: published
+    counterparty: EXT-2
+    channel: "Fila indicada no reply-to da solicitação (Fila MQ de resposta de autorização)"
+    trigger: "A solicitação foi decidida: seis campos separados por vírgula, como na 001; o motivo é o primeiro da ordem de prioridade que se aplica (3100, 4100, 4200, 4300, 9000), nunca 5100 nem 5200."
+    payload: AuthorizationResponse
+    realizes: [UC-1, US-1, AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-18, AC-19]
+
+shapes:
+  AuthorizationRequest:
+    fields:
+      - {name: auth_date, type: date, required: true, entity: "ENT-1.data"}
+      - {name: auth_time, type: string, required: true, entity: "ENT-1.hora"}
+      - {name: card_number, type: string, required: true, pattern: "^[0-9]{16}$", entity: "ENT-1.número do cartão"}
+      - {name: auth_type, type: string}
+      - {name: card_expiry_date, type: string}
+      - {name: message_type, type: string}
+      - {name: message_source, type: string}
+      - {name: processing_code, type: string}
+      - {name: transaction_amount, type: string, required: true, pattern: "^[0-9]{1,10}([.][0-9]{1,2})?$", entity: "ENT-1.valor da transação"}
+      - {name: merchant_category_code, type: string}
+      - {name: acquirer_country_code, type: string}
+      - {name: pos_entry_mode, type: string}
+      - {name: merchant_id, type: string}
+      - {name: merchant_name, type: string}
+      - {name: merchant_city, type: string}
+      - {name: merchant_state, type: string}
+      - {name: merchant_zip, type: string}
+      - {name: transaction_id, type: string, required: true, entity: "ENT-1.ID da transação"}
+  AuthorizationResponse:
+    fields:
+      - {name: card_number, type: string}
+      - {name: transaction_id, type: string}
+      - {name: authorization_code, type: string}
+      - {name: response_code, type: string, required: true, enum: ["00", "05"], entity: "ENT-2.código de resposta"}
+      - {name: reason_code, type: string, required: true, enum: ["0000", "3100", "4100", "4200", "4300", "5100", "5200", "9000"], entity: "ENT-2.código do motivo"}
+      - {name: approved_amount, type: string, required: true, pattern: "^[0-9]{1,10}[.][0-9]{2}$", entity: "ENT-2.valor aprovado"}
+  CardXrefLookup:
+    fields:
+      - {name: card_number, type: string, required: true, pattern: "^[0-9]{16}$", entity: "ENT-6.número do cartão"}
+  CardXref:
+    fields:
+      - {name: card_number, type: string, required: true, entity: "ENT-6.número do cartão"}
+      - {name: customer_id, type: integer, required: true, entity: "ENT-6.ID do cliente"}
+      - {name: account_id, type: integer, required: true, entity: "ENT-6.ID da conta"}
+  CardLookup:
+    fields:
+      - {name: card_number, type: string, required: true, pattern: "^[0-9]{16}$", entity: "ENT-9.número do cartão"}
+  Card:
+    fields:
+      - {name: card_number, type: string, required: true, entity: "ENT-9.número do cartão"}
+      - {name: active, type: boolean, required: true, entity: "ENT-9.indicador de status ativo"}
+  Account:
+    fields:
+      - {name: account_id, type: integer, required: true, entity: "ENT-5.ACCTID"}
+      - {name: account_status, type: string, entity: "ENT-5.status da conta", description: "Y é ativo; qualquer outro valor, vazio ou ausente é conta encerrada (DEC-0124, DEC-0128)."}
+      - {name: current_balance, type: number, required: true, entity: "ENT-5.saldo atual"}
+      - {name: credit_limit, type: number, required: true, entity: "ENT-5.limite de crédito"}
+      - {name: cash_credit_limit, type: number, required: true, entity: "ENT-5.limite de crédito de saque"}
+  Customer:
+    fields:
+      - {name: customer_id, type: integer, required: true, entity: "ENT-7.CUSTID"}
+  Error:
+    fields:
+      - {name: code, type: string, required: true}
+      - {name: message, type: string}
+
+stores:
+  - entity: ENT-3
+    table: pending_authorization_summary
+    source: api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql
+    columns:
+      - {name: account_id, type: bigint, primary_key: true, attribute: "ID da conta"}
+      - {name: customer_id, type: bigint, nullable: false, attribute: "ID do cliente"}
+      - {name: credit_limit, type: "numeric(12,2)", nullable: false, attribute: "limite de crédito"}
+      - {name: cash_limit, type: "numeric(12,2)", nullable: false, attribute: "limite de saque"}
+      - {name: credit_balance, type: "numeric(15,2)", nullable: false, attribute: "saldo de crédito"}
+      - {name: cash_balance, type: "numeric(15,2)", nullable: false, attribute: "saldo de saque"}
+      - {name: approved_auth_count, type: integer, nullable: false, attribute: "contagem de aprovadas"}
+      - {name: approved_auth_amount, type: "numeric(15,2)", nullable: false, attribute: "valor aprovado"}
+      - {name: declined_auth_count, type: integer, nullable: false, attribute: "contagem de recusadas"}
+      - {name: declined_auth_amount, type: "numeric(15,2)", nullable: false, attribute: "valor recusado"}
+  - entity: ENT-4
+    table: pending_authorization_detail
+    source: api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: account_id, type: bigint, nullable: false, references: pending_authorization_summary.account_id, attribute: "ID da conta"}
+      - {name: authorization_date, type: date, nullable: false, attribute: "data da autorização"}
+      - {name: authorization_time, type: "char(9)", nullable: false, attribute: "hora da autorização"}
+      - {name: original_auth_date, type: "varchar(500)", nullable: false, attribute: "PAAUTHORIGDATE"}
+      - {name: original_auth_time, type: "varchar(500)", nullable: false, attribute: "PAAUTHORIGTIME"}
+      - {name: card_number, type: "char(16)", nullable: false, attribute: "número do cartão"}
+      - {name: transaction_id, type: "varchar(500)", nullable: false, attribute: "ID da transação"}
+      - {name: transaction_amount, type: "numeric(12,2)", nullable: false, attribute: "valor da transação"}
+      - {name: auth_response_code, type: "char(2)", nullable: false, attribute: "PAAUTHRESPCODE"}
+      - {name: auth_response_reason, type: "char(4)", nullable: false, attribute: "código do motivo"}
+      - {name: approved_amount, type: "numeric(12,2)", nullable: false, attribute: "PAAPPROVEDAMT"}
+      - {name: match_status, type: "char(1)", nullable: false, attribute: "status de correspondência"}
+      - {name: credit_limit, type: "numeric(12,2)", nullable: false, attribute: "limite de crédito"}
+      - {name: credit_balance, type: "numeric(15,2)", nullable: false, attribute: "saldo de crédito"}
+      - {name: auth_type, type: "varchar(500)", nullable: true}
+      - {name: card_expiry_date, type: "varchar(500)", nullable: true}
+      - {name: message_type, type: "varchar(500)", nullable: true}
+      - {name: message_source, type: "varchar(500)", nullable: true}
+      - {name: processing_code, type: "varchar(500)", nullable: true}
+      - {name: merchant_category_code, type: "varchar(500)", nullable: true}
+      - {name: acquirer_country_code, type: "varchar(500)", nullable: true}
+      - {name: pos_entry_mode, type: "varchar(500)", nullable: true}
+      - {name: merchant_id, type: "varchar(500)", nullable: true}
+      - {name: merchant_name, type: "varchar(500)", nullable: true}
+      - {name: merchant_city, type: "varchar(500)", nullable: true}
+      - {name: merchant_state, type: "varchar(500)", nullable: true}
+      - {name: merchant_zip, type: "varchar(500)", nullable: true}
+      - {name: auth_fraud, type: "char(1)", nullable: true}
+      - {name: fraud_report_date, type: date, nullable: true}
+  - entity: ENT-8
+    table: error_log
+    source: api/src/main/resources/db/migration/V2__Create_error_log_table.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: log_date, type: date, nullable: false}
+      - {name: log_time, type: "char(9)", nullable: false}
+      - {name: program_id, type: "varchar(8)", nullable: false}
+      - {name: transaction_id, type: "varchar(4)", nullable: false}
+      - {name: location_code, type: "char(4)", nullable: false, attribute: "código de localização"}
+      - {name: level, type: "varchar(8)", nullable: false, attribute: "nível"}
+      - {name: subsystem, type: "varchar(4)", nullable: false}
+      - {name: error_code_1, type: "varchar(100)", nullable: true}
+      - {name: error_code_2, type: "varchar(100)", nullable: true}
+      - {name: message, type: "varchar(50)", nullable: false, attribute: "mensagem"}
+      - {name: event_key, type: "varchar(500)", nullable: true, attribute: "chave do evento"}

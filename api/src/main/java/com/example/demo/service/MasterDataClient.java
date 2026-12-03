@@ -2,6 +2,7 @@
 package com.example.demo.service;
 
 import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardDto;
 import com.example.demo.dto.CardXrefDto;
 import com.example.demo.dto.CustomerDto;
 import java.util.Optional;
@@ -16,6 +17,12 @@ public interface MasterDataClient {
 
     /** {@code lookup-card-xref}: referência cruzada do cartão (ID do cliente e ID da conta). */
     Optional<CardXrefDto> lookupCardXref(String cardNumber);
+
+    /**
+     * {@code lookup-card} (003): registro do cartão (número e indicador de ativo). Não encontrado é vazio;
+     * qualquer outra falha, inclusive resposta sem o indicador, é {@link MasterDataAccessException} (C004).
+     */
+    Optional<CardDto> lookupCard(String cardNumber);
 
     /** {@code get-account}: conta pelo ID. */
     Optional<AccountDto> getAccount(Long accountId);
