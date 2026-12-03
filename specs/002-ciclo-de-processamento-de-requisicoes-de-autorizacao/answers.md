@@ -1,0 +1,14 @@
+# Answers to the spec's questions
+
+The human's decisions, recorded by the Cockpit. The clarify phase applies to the spec the answers to open questions.
+
+## Round of 2026-12-03T15:32:47+00:00 — answered by administrator (via cockpit)
+
+- **Q-1** [DEC-0116]: Aceito a recomendação: (a), porque o pedido é posterior à DEC-0097, nomeia os dois limites e esta funcionalidade foi aceita para cobrir CLM-0351 e CLM-0352. Affects AC-3, AC-4, AC-5, AC-6, AC-7, BR-1, BR-2, NFR-4.
+- **Q-2** [DEC-0114]: Aceito a recomendação: (a), porque o pedido o nomeia e mantém o Registro de erro coerente com I002 a I004. Affects AC-9, AC-10, AC-14, BR-7, BR-8, NFR-5.
+- **Q-3** [DEC-0112]: Aceito a recomendação: (b), porque o erro fica confinado à solicitação que falhou, não atrasa as outras e mantém o que existe. Affects AC-15, BR-3, UC-1.
+- **Q-4** [DEC-0115]: Aceito a recomendação: (a), porque segue o legado e evita que solicitações fiquem paradas na fila depois de um ciclo cheio. Affects AC-3, AC-8, UC-1.
+- **Q-5** [DEC-0117]: Aceito a recomendação: (a), porque nenhuma fonte descreve outro uso e o M001 já cobre a fila que não pode ser aberta. Affects AC-8, AC-13, ENT-1.
+- **Q-6** [DEC-0118]: Aceito a recomendação: (a), porque o legado conta as mensagens lidas [CLM-0436] e assim o volume do ciclo é sempre limitado. Affects AC-3, BR-1.
+- **Q-7** [DEC-0113]: Aceito a recomendação: (a), porque, como no fechamento da fila (M005), o trabalho já está confirmado, mas a operação precisa de rastro de um acesso que pode ter ficado preso. Affects AC-11, BR-3.
+
