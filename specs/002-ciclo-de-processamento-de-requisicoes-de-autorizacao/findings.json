@@ -12,11 +12,11 @@
           "fix": "Apagar api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java, api/src/main/java/com/example/demo/service/AuthorizationRequestQueue.java e api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java. Confirmar com Grep que nada em src/main nem em src/test referencia esses tipos. Depois, rodar de novo `mvn -q test` em api e anexar o resumo do surefire com o código de saída.",
           "origin": "change",
           "pattern": false,
-          "status": "open",
+          "status": "resolved",
           "first_round": 1,
           "last_round": 2,
-          "resolved_round": null,
-          "resolution": "",
+          "resolved_round": 3,
+          "resolution": "AuthorizationRequestReceiver.java, AuthorizationRequestQueue.java e JmsAuthorizationRequestQueue.java foram esvaziados (diff em <change-since>: index …..e69de29, todas as linhas removidas). Não sobra a chamada a `getConsumers()` nem um segundo SmartLifecycle. Um Grep em api/src por `AuthorizationRequestReceiver|AuthorizationRequestQueue\\b|JmsAuthorizationRequestQueue|getConsumers` só encontra `FakeAuthorizationRequestQueue` (nome que contém `AuthorizationRequestQueue`), que agora implementa `RequestQueueConnector` (FakeAuthorizationRequestQueue.java:28). Na execução da plataforma (<tests>), AuthorizationAcceptanceTest, AuthorizationCycleAcceptanceTest e ApplicationDefaultContextTest passam.",
           "needs_person": false
         },
         {
@@ -46,11 +46,11 @@
           "fix": "Descartar a conexão só quando a falha é da própria conexão. Opção 1: envolver em try/catch apenas `sharedConnection()` e `shared.createSession(...)` e chamar `discard(shared)` só nesse catch. Falhas de createQueue/createConsumer/createBrowser/getEnumeration viram `RequestQueueException` sem descartar. Opção 2: confiar só no `ExceptionListener`, que o provedor chama quando a conexão cai, e remover o `discard` dos catch. Acrescentar o teste com mocks do Mockito pedido em R-2 e um teste em que `createConsumer` lança `InvalidDestinationException`: ele deve verificar que `connection.close()` não é chamado e que um `open` seguinte reutiliza a mesma conexão.",
           "origin": "change",
           "pattern": true,
-          "status": "open",
+          "status": "resolved",
           "first_round": 2,
           "last_round": 2,
-          "resolved_round": null,
-          "resolution": "",
+          "resolved_round": 3,
+          "resolution": "JmsRequestQueueConnector.java:90-101: `discard(shared)` só é chamado em `cycleSession`, quando falha `sharedConnection()` ou `createSession`. Em `open` (:59-64), uma falha de `createQueue`/`createConsumer` fecha só a sessão do ciclo. Em `hasPendingRequests` (:76-82), uma falha de `createQueue`/`createBrowser`/`getEnumeration` também não descarta a conexão. Fora disso, a queda da conexão é tratada pelo ExceptionListener (:130-133). Testes novos: `test_ac13_adaptador_jms_fila_invalida_nao_descarta_a_conexao_compartilhada` verifica `never().close()` e que a conexão é reutilizada; `test_ac16_adaptador_jms_reconecta_depois_da_queda_da_conexao` verifica a reconexão. Os dois passaram em <tests>.",
           "needs_person": false
         }
       ],
@@ -79,6 +79,19 @@
           ],
           "resolved": [
             "R-2"
+          ],
+          "incremental": true
+        },
+        {
+          "number": 3,
+          "at": "2026-12-03T19:08:58+00:00",
+          "commit": "77df45b6ffded63048e7ff90480758f827ad53ed",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [
+            "R-1",
+            "R-3"
           ],
           "incremental": true
         }

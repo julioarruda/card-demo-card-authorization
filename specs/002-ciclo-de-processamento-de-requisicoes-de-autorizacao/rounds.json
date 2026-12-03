@@ -139,6 +139,7 @@
     ],
     "reason": "O R-1 voltou porque a T-08 continua sem remover os três arquivos legados da 001, e o módulo api não compila. Pedir de novo ao desenvolvedor não resolveu, então mudei a estratégia. A T-08 passa para o especialista de back-end com a classe deep. Se a sessão não puder apagar os arquivos, ele os deixa vazios, e o relato precisa trazer o resultado da suíte. O R-3 é um bug novo que a correção do R-2 trouxe: a conexão compartilhada é fechada também em falhas que não são da conexão, o que derruba os outros ciclos. Ele volta para a T-05 com a classe deep, já que essa tarefa falhou antes na classe dela, e com a correção limitada às chamadas que tratam da própria conexão. Os testes do adaptador pedidos em R-2 e R-3 ficam com o tester, na T-01, que tem os testes com mocks do adaptador JMS.",
     "stopped": null,
-    "cost_usd": 0.1329
+    "cost_usd": 0.1329,
+    "outcome": "fixed"
   }
 ]
