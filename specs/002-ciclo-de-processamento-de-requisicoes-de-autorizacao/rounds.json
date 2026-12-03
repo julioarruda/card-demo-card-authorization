@@ -1,0 +1,65 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-03T17:16:51+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "937bb750e72eb221",
+    "reason": "Ondas: T-02 (assinaturas) e T-03 (catálogo) primeiro; T-01 (testes) vai para a onda 2, junto com T-04 e T-05, para compilar contra as assinaturas reais de T-02. Depois vêm T-06 (ciclo), T-07 (lançador) e T-08 (remoção da 001 e ajuste dos testes dela). O backend fica com o código Spring/JPA/JMS. O tester fica com os testes de aceitação. T-08 vai para o developer, porque mexe em código de produção e em testes da 001. Usei a classe deep em T-01 (substitutos concorrentes e roteirizados) e em T-06 (regra sutil de D-9) e fast em T-03. T-09 não tem arquivos e fica para a plataforma.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-02",
+        "agent": "backend",
+        "wave": 1,
+        "instruction": "Só assinaturas e esqueletos: não altere nada que a 001 usa (AuthorizationRequestQueue, AuthorizationRequestReceiver, JmsAuthorizationRequestQueue continuam até T-08). Constantes públicas em AuthorizationCycleService: REQUEST_LIMIT = 500, READ_WAIT = Duration.ofSeconds(5), MAX_CONSECUTIVE_READ_FAILURES = 3. AuthorizationCycleLauncher: isAutoStartup() devolve false; start/stop/trigger lançam UnsupportedOperationException. JmsRequestQueueConnector com @ConditionalOnProperty(name=\"authorization.receiver-enabled\", havingValue=\"true\") para não quebrar ApplicationDefaultContextTest; JpaAuthorizationStoreAccess @Component. RequestQueueException e StoreAccessException carregam os dois códigos (como na 001). StoreAccessObtainResult inclui ALREADY_OBTAINED; CycleEndReason cobre limite, sem solicitação, falhas seguidas, falha de abertura/acesso e MISSING_QUEUE_NAME. Esse contrato é usado por T-01 e T-04..T-08: deixe-o estável. Confirme a compilação com `python -m adlc tests api`."
+      },
+      {
+        "task": "T-03",
+        "agent": "backend",
+        "wave": 1,
+        "instruction": "Só acrescente I001 \"IMS SCHD FAILED\" (CRITICAL, IMS) e I005 \"IMS TERM FAILED\" (WARNING, IMS) a ErrorLocation, seguindo o padrão das entradas existentes, e troque no Javadoc DEC-0091 por DEC-0114 e DEC-0119. Sem migração, sem mudar as entradas existentes.",
+        "class": "fast"
+      },
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 2,
+        "instruction": "Escreva contra as assinaturas reais de T-02 (portas em com.example.demo.service, DTOs, enums); os testes devem compilar e falhar por UnsupportedOperationException, não por compilação. Siga exatamente os nomes test_ac<n>_... da tabela \"Test strategy\" do plano, o comentário `// Feature: 002-ciclo-de-processamento-de-requisicoes-de-autorizacao` e o slug no Javadoc. @TestConfiguration aninhada com todos os substitutos @Primary (reutilize FakeMasterDataClient e FakeAuthorizationReplySender da 001 sem alterá-los) e propriedades authorization.trigger-check-interval-ms=100 e authorization.max-concurrent-cycles=1. FakeRequestQueueConnector seguro para duas threads, com leitura roteirizada (vazia, falha com dois códigos, chegada em 4 s), registro da espera pedida, ganchos e contadores por conexão. FakeAuthorizationStoreAccess delega ao JpaAuthorizationStoreAccess real e roteiriza falhas e ALREADY_OBTAINED. Evite sleeps frágeis: espere com prazo (Awaitility ou laço com timeout). Só cartões com prefixo 999. Não toque nos testes da 001. Rode com `python -m adlc tests api`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Use TransactionSynchronizationManager.hasResource(emf) para detectar sessão vinculada → ALREADY_OBTAINED; senão crie o EntityManager, valide a conexão e vincule com EntityManagerHolder. terminate() desvincula e fecha mesmo se o fechamento falhar (lance StoreAccessException depois de desvincular). resetBetweenUnits() faz clear(). Códigos: SQLState (ou \"JPA\") e código do fornecedor (ou nome da classe da exceção), percorrendo a cadeia de causas até a SQLException. Não deixe a sessão vinculada à thread após falha. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-05",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Connection compartilhada criada sob demanda (thread-safe) e fechada em @PreDestroy; cada open(queueName) cria sua Session AUTO_ACKNOWLEDGE e MessageConsumer, e close() fecha só essa sessão. receive(wait) usa receive(wait.toMillis()) e devolve Optional vazio quando null. hasPendingRequests usa QueueBrowser sem consumir e fecha o browser. Mapeie JMSException para RequestQueueException com os dois códigos como na 001 (getErrorCode do provedor e classe da causa). Mantenha o @ConditionalOnProperty de T-02. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Siga D-9 à risca: gatilho sem fila → M001 com MISSING_QUEUE_NAME e nada aberto; falha de abertura → M001 e fim. Obtenção ALREADY_OBTAINED → uma única nova tentativa; se falhar, I001 com o código de retorno, fecha a fila e NÃO chama terminate. Laço até REQUEST_LIMIT leituras com READ_WAIT: vazio termina sem registro; falha grava M003 e não conta como leitura, 3 falhas seguidas terminam; leitura com solicitação zera falhas, conta, chama AuthorizationProcessingService.process e depois resetBetweenUnits(); exceção inesperada de process só no log, o ciclo continua. Fim sempre: fecha a fila (falha → M005) e encerra o acesso (falha → I005), na ordem que o diário dos testes verifica. Devolva AuthorizationCycleResultDto com lidas e CycleEndReason. Rode `python -m adlc tests api` e confira os test_ac* de AuthorizationCycleAcceptanceTest.",
+        "class": "deep"
+      },
+      {
+        "task": "T-07",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "AuthorizationProperties: max-concurrent-cycles=1, trigger-check-interval-ms=1000, trigger-data vazio, e documente request-queue como fila monitorada pelo gatilho; não remova authorization.consumers ainda (é de T-08). isAutoStartup() verdadeiro só com authorization.receiver-enabled=true; o conector JMS é condicional, então trate a ausência do bean sem quebrar ApplicationDefaultContextTest. Limite os ciclos simultâneos (Semaphore), trigger(CycleTriggerDto) público; fim por limite ou sem solicitação → nova verificação imediata; por falha → só na próxima verificação. stop() para o agendamento e espera os ciclos até 30 s. Rode `python -m adlc tests api` (AC-3, AC-7, AC-16)."
+      },
+      {
+        "task": "T-08",
+        "agent": "developer",
+        "wave": 5,
+        "instruction": "Remova AuthorizationRequestReceiver, AuthorizationRequestQueue, JmsAuthorizationRequestQueue e authorization.consumers (properties e AuthorizationProperties). Reescreva FakeAuthorizationRequestQueue para implementar RequestQueueConnector mantendo o mesmo roteiro e contadores. Em AuthorizationMessagingAcceptanceTest, test_ac36_, test_ac37_ e test_ac38_ passam a rodar runCycle, mantendo nomes e verificações (M001 com \"2\"/\"2085\" e nenhuma leitura; M003 e leitura vazia sem registro; M005 com dados confirmados intactos) — não enfraqueça asserções. Mexa em AuthorizationAcceptanceTest só se o tipo do substituto mudar. Troque authorization.consumers por authorization.max-concurrent-cycles em application-test.properties. Rode a suíte inteira com `python -m adlc tests api`: 001 e 002 devem passar, inclusive ApplicationDefaultContextTest."
+      }
+    ],
+    "cost_usd": 0.1244
+  }
+]
