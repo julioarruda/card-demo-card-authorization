@@ -32,9 +32,6 @@ public class AuthorizationProperties {
      */
     private String requestQueue = "AUTH.REQUEST";
 
-    /** Número de consumidores simultâneos do receptor (removido em T-08, com o receptor). */
-    private int consumers = 1;
-
     /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
     private int maxConcurrentCycles = 1;
 
@@ -44,6 +41,6 @@ public class AuthorizationProperties {
     /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
     private String triggerData = "";
 
-    /** Se o receptor da fila de requisição inicia sozinho; desligado por padrão. */
+    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
     private boolean receiverEnabled = false;
 }
