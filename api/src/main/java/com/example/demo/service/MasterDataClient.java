@@ -1,0 +1,39 @@
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.service;
+
+import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardXrefDto;
+import com.example.demo.dto.CustomerDto;
+import java.util.Optional;
+
+/**
+ * Porta de EXT-4 (Account &amp; Card Master Data), contrato API-1 do lado consumidor.
+ *
+ * <p>"Não encontrado" é {@link Optional#empty()}; qualquer outra falha é {@link MasterDataAccessException}
+ * (falha técnica: C001, C002, C003).
+ */
+public interface MasterDataClient {
+
+    /** {@code lookup-card-xref}: referência cruzada do cartão (ID do cliente e ID da conta). */
+    Optional<CardXrefDto> lookupCardXref(String cardNumber);
+
+    /** {@code get-account}: conta pelo ID. */
+    Optional<AccountDto> getAccount(Long accountId);
+
+    /** {@code get-customer}: cliente pelo ID. */
+    Optional<CustomerDto> getCustomer(Long customerId);
+
+    /** Falha técnica no acesso aos dados mestres (diferente de "não encontrado"). */
+    class MasterDataAccessException extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        public MasterDataAccessException(String message) {
+            super(message);
+        }
+
+        public MasterDataAccessException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+}
