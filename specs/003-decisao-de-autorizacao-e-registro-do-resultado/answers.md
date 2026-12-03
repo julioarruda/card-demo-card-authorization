@@ -10,3 +10,9 @@ The human's decisions, recorded by the Cockpit. The clarify phase applies to the
 - **Q-4** [DEC-0125]: Aceito a recomendação: (c), porque o Registro de fraude é uma marcação feita depois da autorização [CLM-0496], e nenhuma fonte liga esse registro, ou a Gestão de fraude, à decisão em tempo real. Affects BR-3, BR-4, UC-1, External systems.
 - **Q-5** [DEC-0126]: Aceito a recomendação: (a), porque o complemento servia para ordenar a chave do banco IMS, que a DEC-0001 remove, e a conversão de representação é da migração, fora do escopo. Affects BR-9, NFR-1, ENT-4.
 
+## Round of 2026-12-03T22:19:37+00:00 — answered by administrator (via cockpit)
+
+- **Q-6** [DEC-0127]: Aceito a recomendação: (a), porque o motivo 3100 já significa cartão ou conta não reconhecidos [CLM-0466], e a 001 trata da mesma forma a referência cruzada e a conta não encontradas, sem gravar resumo nem detalhe [DEC-0019, DEC-0087]. Affects BR-1, BR-3, BR-7, UC-1 (exceção do passo 2), Q-7.
+- **Q-7** [DEC-0129]: Aceito a recomendação: (a), porque segue o padrão de um código por consulta das fontes e mantém a trilha capaz de dizer qual consulta falhou. Affects AC-15, BR-1, NFR-5, UC-1 (exceções do passo 2).
+- **Q-8** [DEC-0128]: Aceito a recomendação: (a), porque é a leitura literal da DEC-0124 e evita aprovar uma conta cujo estado não se conhece. Affects BR-4, AC-6, UC-1 (passos 3 e 6), ENT-5.
+
