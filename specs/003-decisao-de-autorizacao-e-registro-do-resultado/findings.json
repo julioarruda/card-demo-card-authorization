@@ -34,6 +34,59 @@
           "incremental": false
         }
       ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "low",
+          "title": "CardDto.active primitivo não distingue indicador ausente de cartão inativo",
+          "problem": "O Javadoc da porta diz que uma resposta sem o indicador de ativo é MasterDataAccessException (C004). Mas `active` é `boolean` primitivo. Quando houver um adaptador real de EXT-3, um JSON sem `active` será lido como `false`. O cartão seria então recusado com 4200, em vez de virar falha técnica C004/9000, como pedem o contrato (Card.active obrigatório) e a BR-5. Hoje não acontece nada disso, porque só existe o stand-in em memória.",
+          "evidence": "api/src/main/java/com/example/demo/dto/CardDto.java:17 (`private boolean active;`); api/src/main/java/com/example/demo/service/MasterDataClient.java:21-25; api/src/main/java/com/example/demo/service/AuthorizationProcessingService.java (`masterData.card().isActive()` na chamada a decide).",
+          "fix": "Trocar o campo para `Boolean active` em CardDto. Quando o valor for nulo, lançar MasterDataAccessException no cliente, ou TechnicalFailure(C004, cardNumber) em lookUpMasterData. Depois, passar `Boolean.TRUE.equals(card.getActive())` para decide.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "J-2",
+          "source": "judge",
+          "severity": "low",
+          "title": "Architecture: nova dependência api.client → api.dto",
+          "problem": "O mapa de arquitetura não tem a relação de api.client para api.dto, que aparece com o uso de CardDto no StandInMasterDataClient. É só uma observação, para uma pessoa decidir se atualiza o mapa.",
+          "evidence": "api/src/main/java/com/example/demo/client/StandInMasterDataClient.java (import com.example.demo.dto.CardDto).",
+          "fix": "Registrar a relação api.client → api.dto no mapa de arquitetura, se for aceita.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-03T23:45:07+00:00",
+          "commit": "dbdc7a720acf4c44c962518a1390d1b5873604c4",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1",
+            "J-2"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
     }
   },
   "version": 1
