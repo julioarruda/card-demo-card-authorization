@@ -651,16 +651,473 @@ Files:
 (does not exist yet: it will be created)
 
 ### api/src/test/java/com/example/demo/authorization/support/FakeMasterDataClient.java
-(does not exist yet: it will be created)
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.authorization.support;
+
+import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardXrefDto;
+import com.example.demo.dto.CustomerDto;
+import com.example.demo.service.MasterDataClient;
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Substituto em memória da porta {@link MasterDataClient} (EXT-4, Account &amp; Card Master Data) para os
+ * testes de aceitação da feature 001-autorizar-ou-recusar-cartao-em-tempo-real.
+ *
+ * <p>Honra o contrato API-1: "não encontrado" é {@link Optional#empty()} e a falha técnica é
+ * {@link MasterDataClient.MasterDataAccessException}, simulável por operação
+ * ({@code lookup-card-xref}, {@code get-account}, {@code get-customer}). Só guarda dados fictícios.
+ */
+public class FakeMasterDataClient implements MasterDataClient {
+
+    private record XrefData(long customerId, long accountId) {
+    }
+
+    private record AccountData(String accountStatus, BigDecimal currentBalance, BigDecimal creditLimit,
+            BigDecimal cashCreditLimit) {
+    }
+
+    private final Map<String, XrefData> cardXrefs = new ConcurrentHashMap<>();
+    private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
+    private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
+
+    private volatile boolean failLookupCardXref;
+    private volatile boolean failGetAccount;
+    private volatile boolean failGetCustomer;
+
+    private final AtomicInteger lookupCardXrefCalls = new AtomicInteger();
+    private final AtomicInteger getAccountCalls = new AtomicInteger();
+    private final AtomicInteger getCustomerCalls = new AtomicInteger();
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public Optional<CardXrefDto> lookupCardXref(String cardNumber) {
+        lookupCardXrefCalls.incrementAndGet();
+        if (failLookupCardXref) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em lookup-card-xref");
+        }
+        XrefData data = cardNumber == null ? null : cardXrefs.get(cardNumber);
+        if (data == null) {
+            return Optional.empty();
+        }
+        CardXrefDto dto = new CardXrefDto();
+        dto.setCardNumber(cardNumber);
+        dto.setCustomerId(data.customerId());
+        dto.setAccountId(data.accountId());
+        return Optional.of(dto);
+    }
+
+    @Override
+    public Optional<AccountDto> getAccount(Long accountId) {
+        getAccountCalls.incrementAndGet();
+        if (failGetAccount) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em get-account");
+        }
+        AccountData data = accountId == null ? null : accounts.get(accountId);
+        if (data == null) {
+            return Optional.empty();
+        }
+        AccountDto dto = new AccountDto();
+        dto.setAccountId(accountId);
+        dto.setAccountStatus(data.accountStatus());
+        dto.setCurrentBalance(data.currentBalance());
+        dto.setCreditLimit(data.creditLimit());
+        dto.setCashCreditLimit(data.cashCreditLimit());
+        return Optional.of(dto);
+    }
+
+    @Override
+    public Optional<CustomerDto> getCustomer(Long customerId) {
+        getCustomerCalls.incrementAndGet();
+        if (failGetCustomer) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em get-customer");
+        }
+        if (customerId == null || !customers.containsKey(customerId)) {
+            return Optional.empty();
+        }
+        CustomerDto dto = new CustomerDto();
+        dto.setCustomerId(customerId);
+        return Optional.of(dto);
+    }
+
+    // ------------------------------------------------------- dados de teste
+
+    /** Cadastra a referência cruzada de um cartão fictício (ID do cliente e ID da conta). */
+    public FakeMasterDataClient addCardXref(String cardNumber, long customerId, long accountId) {
+        cardXrefs.put(cardNumber, new XrefData(customerId, accountId));
+        return this;
+    }
+
+    /** Cadastra uma conta; os valores monetários chegam como texto decimal com ponto ("2000.00"). */
+    public FakeMasterDataClient addAccount(long accountId, String accountStatus, String currentBalance,
+            String creditLimit, String cashCreditLimit) {
+        accounts.put(accountId, new AccountData(accountStatus, new BigDecimal(currentBalance),
+                new BigDecimal(creditLimit), new BigDecimal(cashCreditLimit)));
+        return this;
+    }
+
+    /** Cadastra um cliente. */
+    public FakeMasterDataClient addCustomer(long customerId) {
+        customers.put(customerId, Boolean.TRUE);
+        return this;
+    }
+
+    // ------------------------------------------------------ falhas técnicas
+
+    /** A partir de agora, {@code lookup-card-xref} falha por motivo técnico (C001). */
+    public void failLookupCardXref() {
+        failLookupCardXref = true;
+    }
+
+    /** A partir de agora, {@code get-account} falha por motivo técnico (C002). */
+    public void failGetAccount() {
+        failGetAccount = true;
+    }
+
+    /** A partir de agora, {@code get-customer} falha por motivo técnico (C003). */
+    public void failGetCustomer() {
+        failGetCustomer = true;
+    }
+
+    /** Desliga as falhas técnicas simuladas, mantendo os dados cadastrados. */
+    public void clearFailures() {
+        failLookupCardXref = false;
+        failGetAccount = false;
+        failGetCustomer = false;
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    public int lookupCardXrefCalls() {
+        return lookupCardXrefCalls.get();
+    }
+
+    public int getAccountCalls() {
+        return getAccountCalls.get();
+    }
+
+    public int getCustomerCalls() {
+        return getCustomerCalls.get();
+    }
+
+    /** Zera só os contadores de chamadas. */
+    public void clearCalls() {
+        lookupCardXrefCalls.set(0);
+        getAccountCalls.set(0);
+        getCustomerCalls.set(0);
+    }
+
+    /** Zera todo o estado (dados, falhas e contadores) entre testes. */
+    public void reset() {
+        cardXrefs.clear();
+        accounts.clear();
+        customers.clear();
+        clearFailures();
+        clearCalls();
+    }
+}
+```
 
 ### api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationRequestQueue.java
-(does not exist yet: it will be created)
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.authorization.support;
+
+import com.example.demo.dto.InboundAuthorizationMessageDto;
+import com.example.demo.service.AuthorizationRequestQueue;
+import java.util.Deque;
+import java.util.Optional;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Substituto em memória da porta {@link AuthorizationRequestQueue} (EXT-1, Fila MQ de requisição de
+ * autorização) para os testes de aceitação da feature 001-autorizar-ou-recusar-cartao-em-tempo-real.
+ *
+ * <p>Permite simular: fila vazia ({@link Optional#empty()}, que não é erro), falha de abertura, falha de
+ * leitura e falha de fechamento (todas com {@link AuthorizationRequestQueue.RequestQueueException} e os dois
+ * códigos de erro da fila). As leituras podem ser roteirizadas, na ordem: cada leitura consome primeiro o
+ * próximo resultado roteirizado e, sem roteiro, a próxima mensagem enfileirada.
+ */
+public class FakeAuthorizationRequestQueue implements AuthorizationRequestQueue {
+
+    /** Espera de uma leitura sem mensagem, para o receptor não girar em falso durante o teste. */
+    private static final long EMPTY_READ_WAIT_MS = 20L;
+
+    /** Resultado roteirizado de uma leitura: falha, ou "não há solicitação disponível" quando nula. */
+    private record ScriptedRead(AuthorizationRequestQueue.RequestQueueException failure) {
+    }
+
+    private final BlockingQueue<InboundAuthorizationMessageDto> messages = new LinkedBlockingQueue<>();
+    private final Deque<ScriptedRead> scriptedReads = new ConcurrentLinkedDeque<>();
+
+    private volatile AuthorizationRequestQueue.RequestQueueException openFailure;
+    private volatile AuthorizationRequestQueue.RequestQueueException closeFailure;
+    private volatile boolean open;
+
+    private final AtomicInteger openCalls = new AtomicInteger();
+    private final AtomicInteger receiveCalls = new AtomicInteger();
+    private final AtomicInteger emptyReads = new AtomicInteger();
+    private final AtomicInteger closeCalls = new AtomicInteger();
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public void open() {
+        openCalls.incrementAndGet();
+        AuthorizationRequestQueue.RequestQueueException failure = openFailure;
+        if (failure != null) {
+            throw failure;
+        }
+        open = true;
+    }
+
+    @Override
+    public Optional<InboundAuthorizationMessageDto> receive() {
+        receiveCalls.incrementAndGet();
+        ScriptedRead scripted = scriptedReads.poll();
+        if (scripted != null) {
+            if (scripted.failure() != null) {
+                throw scripted.failure();
+            }
+            pause();
+            emptyReads.incrementAndGet();
+            return Optional.empty();
+        }
+        InboundAuthorizationMessageDto message = null;
+        try {
+            message = messages.poll(EMPTY_READ_WAIT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (message == null) {
+            emptyReads.incrementAndGet();
+        }
+        return Optional.ofNullable(message);
+    }
+
+    @Override
+    public void close() {
+        closeCalls.incrementAndGet();
+        open = false;
+        AuthorizationRequestQueue.RequestQueueException failure = closeFailure;
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    // --------------------------------------------------------------- roteiro
+
+    /** Põe uma solicitação na fila. */
+    public void enqueue(InboundAuthorizationMessageDto message) {
+        messages.add(message);
+    }
+
+    /** A abertura da fila passa a falhar com a exceção dada (M001). */
+    public void failOpenWith(AuthorizationRequestQueue.RequestQueueException failure) {
+        openFailure = failure;
+    }
+
+    /** A próxima leitura ainda não roteirizada devolve "não há solicitação disponível". */
+    public void scriptEmptyRead() {
+        scriptedReads.add(new ScriptedRead(null));
+    }
+
+    /** A próxima leitura ainda não roteirizada falha com a exceção dada (M003). */
+    public void scriptReadFailure(AuthorizationRequestQueue.RequestQueueException failure) {
+        scriptedReads.add(new ScriptedRead(failure));
+    }
+
+    /** O fechamento da fila passa a falhar com a exceção dada (M005). */
+    public void failCloseWith(AuthorizationRequestQueue.RequestQueueException failure) {
+        closeFailure = failure;
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    public int openCalls() {
+        return openCalls.get();
+    }
+
+    public int receiveCalls() {
+        return receiveCalls.get();
+    }
+
+    /** Leituras que devolveram "não há solicitação disponível". */
+    public int emptyReads() {
+        return emptyReads.get();
+    }
+
+    public int closeCalls() {
+        return closeCalls.get();
+    }
+
+    /** Solicitações enfileiradas e ainda não lidas. */
+    public int pendingMessages() {
+        return messages.size();
+    }
+
+    public boolean isOpen() {
+        return open;
+    }
+
+    /** Zera todo o estado (mensagens, roteiro, falhas e contadores) entre testes. */
+    public void reset() {
+        messages.clear();
+        scriptedReads.clear();
+        openFailure = null;
+        closeFailure = null;
+        open = false;
+        openCalls.set(0);
+        receiveCalls.set(0);
+        emptyReads.set(0);
+        closeCalls.set(0);
+    }
+
+    private static void pause() {
+        try {
+            TimeUnit.MILLISECONDS.sleep(EMPTY_READ_WAIT_MS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
+```
 
 ### api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationReplySender.java
-(does not exist yet: it will be created)
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.authorization.support;
+
+import com.example.demo.service.AuthorizationReplySender;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Substituto em memória da porta {@link AuthorizationReplySender} (EXT-2, Fila MQ de resposta de
+ * autorização) para os testes de aceitação da feature 001-autorizar-ou-recusar-cartao-em-tempo-real.
+ *
+ * <p>Registra cada resposta entregue (destino reply-to, identificador de correlação e corpo) e conta as
+ * tentativas de envio; permite simular a falha de envio (M004) com
+ * {@link AuthorizationReplySender.ReplySendException}.
+ */
+public class FakeAuthorizationReplySender implements AuthorizationReplySender {
+
+    /** Uma resposta entregue: destino indicado na solicitação, correlação e corpo de seis campos. */
+    public record SentReply(String replyTo, String correlationId, String body) {
+    }
+
+    private final List<SentReply> sent = new CopyOnWriteArrayList<>();
+    private final AtomicInteger attempts = new AtomicInteger();
+    private volatile boolean failing;
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public void send(String replyTo, String correlationId, String body) {
+        attempts.incrementAndGet();
+        if (failing) {
+            throw new AuthorizationReplySender.ReplySendException("falha simulada no envio da resposta");
+        }
+        sent.add(new SentReply(replyTo, correlationId, body));
+    }
+
+    // --------------------------------------------------------------- roteiro
+
+    /** A partir de agora, todo envio falha. */
+    public void failSends() {
+        failing = true;
+    }
+
+    /** Os envios voltam a funcionar; o que já foi registrado é mantido. */
+    public void allowSends() {
+        failing = false;
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    /** Respostas entregues com sucesso, na ordem do envio (cópia imutável). */
+    public List<SentReply> sent() {
+        return List.copyOf(sent);
+    }
+
+    /** Tentativas de envio, com ou sem sucesso. */
+    public int attempts() {
+        return attempts.get();
+    }
+
+    /** Zera todo o estado (respostas, tentativas e falha) entre testes. */
+    public void reset() {
+        sent.clear();
+        attempts.set(0);
+        failing = false;
+    }
+}
+```
 
 ### api/src/test/resources/application-test.properties
-(does not exist yet: it will be created)
+```python
+# Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+# Configuracao do perfil "test" dos testes de aceitacao (AuthorizationAcceptanceTest e
+# AuthorizationMessagingAcceptanceTest). Complementa o application.properties principal.
+
+# -----------------------------------------------------------------
+# Banco: H2 em memoria, um banco por contexto de teste, criado pelas migracoes Flyway (V1, V2)
+# e validado pelo Hibernate. Mesmo modo do application.properties principal (H2 puro).
+# -----------------------------------------------------------------
+spring.datasource.url=jdbc:h2:mem:authorization-test-${random.uuid};DB_CLOSE_DELAY=-1
+spring.datasource.driver-class-name=org.h2.Driver
+spring.datasource.username=sa
+spring.datasource.password=
+spring.h2.console.enabled=false
+spring.jpa.hibernate.ddl-auto=validate
+spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
+spring.jpa.show-sql=false
+spring.flyway.enabled=true
+spring.flyway.locations=classpath:db/migration
+
+# -----------------------------------------------------------------
+# Autorizacao: o receptor nao inicia sozinho (os testes do receptor chamam start()/stop()),
+# um unico consumidor para as contagens serem deterministicas, e a espera pelo resumo
+# bloqueado reduzida de 10 000 ms (padrao, verificado em AC-30) para 4 000 ms. O valor e
+# de segundos inteiros e diferente dos 2 000 ms que o H2 espera por conta propria, para o
+# teste de AC-30 distinguir a espera configurada da espera padrao do banco.
+# -----------------------------------------------------------------
+authorization.receiver-enabled=false
+authorization.consumers=1
+authorization.lock-wait-ms=4000
+
+# -----------------------------------------------------------------
+# Mensageria: nenhum broker JMS real. As portas das filas sao trocadas por substitutos em
+# memoria (beans @Primary dos testes), a unica ConnectionFactory do contexto e um mock do
+# Mockito e nenhuma autoconfiguracao de fabrica de conexoes de broker e carregada.
+# -----------------------------------------------------------------
+spring.autoconfigure.exclude=\
+  org.springframework.boot.autoconfigure.jms.activemq.ActiveMQAutoConfiguration,\
+  org.springframework.boot.autoconfigure.jms.artemis.ArtemisAutoConfiguration,\
+  org.springframework.boot.autoconfigure.jms.JndiConnectionFactoryAutoConfiguration
+spring.jms.listener.auto-startup=false
+
+# -----------------------------------------------------------------
+# Log enxuto: sem SQL nem parametros (os testes semeiam 100 000 detalhes em AC-33).
+# -----------------------------------------------------------------
+logging.level.org.hibernate.SQL=WARN
+logging.level.org.hibernate.type.descriptor.sql.BasicBinder=WARN
+logging.level.com.example.demo=INFO
+spring.devtools.restart.enabled=false
+spring.devtools.livereload.enabled=false
+```
 
 ### api/pom.xml
 ```python

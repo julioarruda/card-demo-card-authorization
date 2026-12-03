@@ -23,12 +23,17 @@ public class FakeAuthorizationReplySender implements AuthorizationReplySender {
     private final List<SentReply> sent = new CopyOnWriteArrayList<>();
     private final AtomicInteger attempts = new AtomicInteger();
     private volatile boolean failing;
+    private volatile Runnable beforeSend;
 
     // ---------------------------------------------------------------- porta
 
     @Override
     public void send(String replyTo, String correlationId, String body) {
         attempts.incrementAndGet();
+        Runnable hook = beforeSend;
+        if (hook != null) {
+            hook.run();
+        }
         if (failing) {
             throw new AuthorizationReplySender.ReplySendException("falha simulada no envio da resposta");
         }
@@ -45,6 +50,15 @@ public class FakeAuthorizationReplySender implements AuthorizationReplySender {
     /** Os envios voltam a funcionar; o que já foi registrado é mantido. */
     public void allowSends() {
         failing = false;
+    }
+
+    /**
+     * Executa o gancho dado no início de cada envio, na thread de quem envia (dentro da unidade de
+     * trabalho da solicitação), para os testes observarem o que está gravado no momento do envio.
+     * {@code null} remove o gancho.
+     */
+    public void beforeEachSend(Runnable hook) {
+        beforeSend = hook;
     }
 
     // ------------------------------------------------------------ evidências
@@ -64,5 +78,6 @@ public class FakeAuthorizationReplySender implements AuthorizationReplySender {
         sent.clear();
         attempts.set(0);
         failing = false;
+        beforeSend = null;
     }
 }
