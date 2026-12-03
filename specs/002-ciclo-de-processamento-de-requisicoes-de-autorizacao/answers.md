@@ -12,3 +12,8 @@ The human's decisions, recorded by the Cockpit. The clarify phase applies to the
 - **Q-6** [DEC-0118]: Aceito a recomendação: (a), porque o legado conta as mensagens lidas [CLM-0436] e assim o volume do ciclo é sempre limitado. Affects AC-3, BR-1.
 - **Q-7** [DEC-0113]: Aceito a recomendação: (a), porque, como no fechamento da fila (M005), o trabalho já está confirmado, mas a operação precisa de rastro de um acesso que pode ter ficado preso. Affects AC-11, BR-3.
 
+## Round of 2026-12-03T15:46:20+00:00 — answered by administrator (via cockpit)
+
+- **Q-8** [DEC-0119]: Aceito a recomendação: (a), porque mantém o Registro de erro coerente com I001 a I004, que tratam do mesmo acesso ao banco de autorizações. Affects AC-20, BR-3, NFR-5, UC-1.
+- **Q-9** [DEC-0120]: Aceito a recomendação: (c), porque preserva a DEC-0112 para falhas isoladas e garante que o ciclo sempre termina. Affects AC-18, BR-3, UC-1.
+
