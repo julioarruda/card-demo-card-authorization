@@ -6,6 +6,9 @@ import com.example.demo.entity.PendingAuthorizationSummary;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceContext;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Map;
 import java.util.Optional;
 import org.hibernate.Session;
@@ -35,12 +38,14 @@ public interface PendingAuthorizationSummaryRepository extends JpaRepository<Pen
  * Spring Data (sufixo {@code Impl}) porque a espera vem de {@link AuthorizationProperties} e um {@code @QueryHint}
  * só aceita constante.
  *
- * <p>No H2 (testes) a espera segue a dica {@code jakarta.persistence.lock.timeout}; o PostgreSQL ignora essa dica
- * para valores em ms, então ali a espera é fixada na própria transação com {@code lock_timeout} local (D-7).
+ * <p>A dica {@code jakarta.persistence.lock.timeout} é mantida, mas nem o H2 (testes) nem o PostgreSQL a honram em
+ * ms: no PostgreSQL a espera é fixada na própria transação com {@code lock_timeout} local; no H2, com
+ * {@code SET LOCK_TIMEOUT} na conexão da transação, restaurado ao fim da leitura (D-7).
  */
 class PendingAuthorizationSummaryRepositoryImpl {
 
     private static final String LOCK_TIMEOUT_HINT = "jakarta.persistence.lock.timeout";
+    private static final long H2_DEFAULT_LOCK_TIMEOUT_MS = 2000;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -53,19 +58,55 @@ class PendingAuthorizationSummaryRepositoryImpl {
 
     public Optional<PendingAuthorizationSummary> findByAccountIdForUpdate(Long accountId) {
         long waitMs = properties.getLockWaitMs();
-        if (isPostgreSql()) {
+        String product = databaseProduct();
+        if ("PostgreSQL".equalsIgnoreCase(product)) {
             // Equivale a SET LOCAL lock_timeout, mas aceita parâmetro; vale só até o fim da transação.
             entityManager.createNativeQuery("SELECT set_config('lock_timeout', :ms, true)")
                     .setParameter("ms", Long.toString(waitMs)).getSingleResult();
+            return find(accountId, waitMs);
         }
+        if ("H2".equalsIgnoreCase(product)) {
+            // No H2 a dica é ignorada e vale o LOCK_TIMEOUT da sessão (2 000 ms por padrão): fixa-o na conexão da
+            // transação durante a leitura e devolve o valor anterior, pois a conexão volta ao pool.
+            long previousMs = h2LockTimeout();
+            setH2LockTimeout(waitMs);
+            try {
+                return find(accountId, waitMs);
+            } finally {
+                setH2LockTimeout(previousMs);
+            }
+        }
+        return find(accountId, waitMs);
+    }
+
+    private Optional<PendingAuthorizationSummary> find(Long accountId, long waitMs) {
         PendingAuthorizationSummary summary = entityManager.find(PendingAuthorizationSummary.class, accountId,
                 LockModeType.PESSIMISTIC_WRITE, Map.of(LOCK_TIMEOUT_HINT, (int) waitMs));
         return Optional.ofNullable(summary);
     }
 
-    private boolean isPostgreSql() {
-        String product = entityManager.unwrap(Session.class)
+    private String databaseProduct() {
+        return entityManager.unwrap(Session.class)
                 .doReturningWork(connection -> connection.getMetaData().getDatabaseProductName());
-        return "PostgreSQL".equalsIgnoreCase(product);
+    }
+
+    /** Lê o LOCK_TIMEOUT corrente da sessão H2 (ms); na falta da leitura, o padrão do H2. */
+    private long h2LockTimeout() {
+        return entityManager.unwrap(Session.class).doReturningWork(connection -> {
+            try (Statement statement = connection.createStatement();
+                    ResultSet rs = statement.executeQuery("CALL LOCK_TIMEOUT()")) {
+                return rs.next() ? rs.getLong(1) : H2_DEFAULT_LOCK_TIMEOUT_MS;
+            } catch (SQLException e) {
+                return H2_DEFAULT_LOCK_TIMEOUT_MS;
+            }
+        });
+    }
+
+    private void setH2LockTimeout(long ms) {
+        entityManager.unwrap(Session.class).doWork(connection -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SET LOCK_TIMEOUT " + ms);
+            }
+        });
     }
 }

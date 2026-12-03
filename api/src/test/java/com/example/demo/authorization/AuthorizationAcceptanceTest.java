@@ -219,18 +219,25 @@ class AuthorizationAcceptanceTest {
     @Test
     @DisplayName("AC-7 crédito ou estorno tratado como débito")
     void test_ac7_credito_ou_estorno_tratado_como_debito() {
-        String card = "9990000000000701";
-        long account = 10000000701L;
-        masterData.addCardXref(card, 100000701L, account).addAccount(account, "Y", "900.00", "1000.00", "100.00")
-                .addCustomer(100000701L);
+        // Dado: dois cartões em contas distintas, cada uma com crédito disponível de 100,00 e sem resumo; assim a
+        // recusa do estorno (que cria um resumo zerado, BR-10/AC-15) não interfere na decisão do crédito
+        String refundCard = "9990000000000701";
+        long refundAccount = 10000000701L;
+        masterData.addCardXref(refundCard, 100000701L, refundAccount)
+                .addAccount(refundAccount, "Y", "900.00", "1000.00", "100.00").addCustomer(100000701L);
+        String creditCard = "9990000000000702";
+        long creditAccount = 10000000702L;
+        masterData.addCardXref(creditCard, 100000702L, creditAccount)
+                .addAccount(creditAccount, "Y", "900.00", "1000.00", "100.00").addCustomer(100000702L);
 
         // Quando: código de processamento de estorno (20xxxx) e tipo de autorização de crédito
-        String refund = decide(req(card, "500.00").processingCode("200000").txId("TX-AC7-A"));
+        String refund = decide(req(refundCard, "500.00").processingCode("200000").txId("TX-AC7-A"));
         pauseForDistinctTimestamp();
-        String credit = decide(req(card, "500.00").authType("C").txId("TX-AC7-B"));
+        String credit = decide(req(creditCard, "500.00").authType("C").txId("TX-AC7-B"));
 
-        assertThat(refund).isEqualTo(reply(card, "TX-AC7-A", TIME, "05", "4100", "0.00"));
-        assertThat(credit).isEqualTo(reply(card, "TX-AC7-B", TIME, "05", "4100", "0.00"));
+        // Então: ambas tratadas como débito e recusadas por falta de crédito
+        assertThat(refund).isEqualTo(reply(refundCard, "TX-AC7-A", TIME, "05", "4100", "0.00"));
+        assertThat(credit).isEqualTo(reply(creditCard, "TX-AC7-B", TIME, "05", "4100", "0.00"));
     }
 
     // =================================================================== US-2

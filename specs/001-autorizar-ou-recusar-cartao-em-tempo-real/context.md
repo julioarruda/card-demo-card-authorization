@@ -674,6 +674,7 @@ import static org.mockito.Mockito.when;
 import com.example.demo.authorization.support.FakeAuthorizationReplySender;
 import com.example.demo.authorization.support.FakeAuthorizationRequestQueue;
 import com.example.demo.authorization.support.FakeMasterDataClient;
+import com.example.demo.config.AuthorizationProperties;
 import com.example.demo.dto.InboundAuthorizationMessageDto;
 import com.example.demo.messaging.JmsAuthorizationReplySender;
 import com.example.demo.service.AuthorizationProcessingService;
@@ -701,6 +702,8 @@ import org.mockito.Mockito;
 import org.mockito.invocation.Invocation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
@@ -727,6 +730,20 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("test")
 @Import(AuthorizationAcceptanceTest.FakePortsConfiguration.class)
 class AuthorizationMessagingAcceptanceTest {
+
+    /**
+     * O adaptador JMS sob teste em AC-5 e AC-6. Em produção ele só existe com o receptor ligado; aqui ele é
+     * declarado sobre o mock de {@link ConnectionFactory} do contexto, sem ligar o receptor. O
+     * {@link FakeAuthorizationReplySender} continua {@code @Primary} e é a porta que o processamento recebe.
+     */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class JmsReplySenderConfiguration {
+
+        @Bean
+        JmsAuthorizationReplySender jmsAuthorizationReplySender(ConnectionFactory cf, AuthorizationProperties p) {
+            return new JmsAuthorizationReplySender(cf, p);
+        }
+    }
 
     private static final Duration WAIT = Duration.ofSeconds(10);
 
@@ -1310,44 +1327,7 @@ public class FakeAuthorizationReplySender implements AuthorizationReplySender {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
-```python
-// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
-package com.example.demo.config;
-
-import lombok.Data;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
-
-/**
- * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
- *
- * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
- * faltar por completo.
- */
-@Data
-@Component
-@ConfigurationProperties(prefix = "authorization")
-public class AuthorizationProperties {
-
-    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
-    private long lockWaitMs = 10_000L;
-
-    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
-    private long replyValidityMs = 50_000L;
-
-    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
-    private int acceptedSize = 500;
-
-    /** Nome da fila de requisição lida pelo receptor (EXT-1). */
-    private String requestQueue = "AUTH.REQUEST";
-
-    /** Número de consumidores simultâneos do receptor. */
-    private int consumers = 1;
-
-    /** Se o receptor da fila de requisição inicia sozinho; desligado por padrão. */
-    private boolean receiverEnabled = false;
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/MasterDataClient.java
 (omitted: exceeds the context cap; read the file if you need it)
@@ -1359,7 +1339,30 @@ public class AuthorizationProperties {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/dto/InboundAuthorizationMessageDto.java
-(omitted: exceeds the context cap; read the file if you need it)
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/** Solicitação de autorização como lida da fila (EVT-1): corpo, destino da resposta e correlação. */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class InboundAuthorizationMessageDto {
+
+    /** Texto delimitado por vírgulas, como chegou. */
+    private String body;
+
+    /** Destino da resposta (reply-to do cabeçalho). */
+    private String replyTo;
+
+    /** Identificador de correlação do cabeçalho. */
+    private String correlationId;
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/CardXrefDto.java
 (omitted: exceeds the context cap; read the file if you need it)
@@ -1446,4 +1449,4 @@ public class AuthorizationProperties {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)

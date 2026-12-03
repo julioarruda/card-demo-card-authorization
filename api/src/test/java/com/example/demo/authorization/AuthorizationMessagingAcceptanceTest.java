@@ -23,6 +23,7 @@ import static org.mockito.Mockito.when;
 import com.example.demo.authorization.support.FakeAuthorizationReplySender;
 import com.example.demo.authorization.support.FakeAuthorizationRequestQueue;
 import com.example.demo.authorization.support.FakeMasterDataClient;
+import com.example.demo.config.AuthorizationProperties;
 import com.example.demo.dto.InboundAuthorizationMessageDto;
 import com.example.demo.messaging.JmsAuthorizationReplySender;
 import com.example.demo.service.AuthorizationProcessingService;
@@ -50,6 +51,8 @@ import org.mockito.Mockito;
 import org.mockito.invocation.Invocation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
@@ -76,6 +79,20 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("test")
 @Import(AuthorizationAcceptanceTest.FakePortsConfiguration.class)
 class AuthorizationMessagingAcceptanceTest {
+
+    /**
+     * O adaptador JMS sob teste em AC-5 e AC-6. Em produção ele só existe com o receptor ligado; aqui ele é
+     * declarado sobre o mock de {@link ConnectionFactory} do contexto, sem ligar o receptor. O
+     * {@link FakeAuthorizationReplySender} continua {@code @Primary} e é a porta que o processamento recebe.
+     */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class JmsReplySenderConfiguration {
+
+        @Bean
+        JmsAuthorizationReplySender jmsAuthorizationReplySender(ConnectionFactory cf, AuthorizationProperties p) {
+            return new JmsAuthorizationReplySender(cf, p);
+        }
+    }
 
     private static final Duration WAIT = Duration.ofSeconds(10);
 
