@@ -1,0 +1,61 @@
+package com.example.demo.enums;
+
+import static com.example.demo.enums.ErrorLevel.CRITICAL;
+import static com.example.demo.enums.ErrorLevel.WARNING;
+import static com.example.demo.enums.ErrorSubsystem.APP;
+import static com.example.demo.enums.ErrorSubsystem.CICS;
+import static com.example.demo.enums.ErrorSubsystem.IMS;
+import static com.example.demo.enums.ErrorSubsystem.MQ;
+
+/**
+ * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
+ * subsistema. Nao ha I001 nem M002 (fora do escopo, DEC-0091).
+ */
+public enum ErrorLocation {
+
+    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
+    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
+    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
+    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
+
+    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
+    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
+    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
+
+    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
+    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
+    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
+
+    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
+    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
+    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
+    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ);
+
+    private final String code;
+    private final String message;
+    private final ErrorLevel level;
+    private final ErrorSubsystem subsystem;
+
+    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
+        this.code = code;
+        this.message = message;
+        this.level = level;
+        this.subsystem = subsystem;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public ErrorLevel getLevel() {
+        return level;
+    }
+
+    public ErrorSubsystem getSubsystem() {
+        return subsystem;
+    }
+}
