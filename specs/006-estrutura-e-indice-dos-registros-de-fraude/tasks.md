@@ -49,7 +49,7 @@ Não há pré-requisito P-n: a spec não tem "Supersedes" e não contradiz eleme
   - a rota da 005 e as demais não mudam.
 
   Rodar, na mesma tarefa, `FraudMarkingAcceptanceTest` (005) e `ApplicationDefaultContextTest`, que devem continuar passando sem mudança — covers: AC-22 — component: api — files: api/src/main/java/com/example/demo/config/SecurityConfig.java — depends on: T-01
-- [ ] **T-07** [P] Implementar a consulta (operação `search-fraud-records`) no serviço:
+- [x] **T-07** [P] Implementar a consulta (operação `search-fraud-records`) no serviço:
   - `FraudRecordQueryService` lê o corpo com o leitor exato de `AuthorizationDataNormalizer` e valida o cartão: texto com exatamente 16 caracteres, contados como *code points*; ausente, nulo, corpo vazio ou não objeto → `INVALID_CARD_NUMBER`.
   - Valida o `after_auth_timestamp` (opcional, formato estrito `AAAA-MM-DDTHH:MM:SS.ffffffZ`, data e hora existentes → senão `INVALID_AFTER_AUTH_TIMESTAMP`).
   - Lê a página pelo repositório, numa transação só de leitura, com `PAGE_SIZE = 5`.

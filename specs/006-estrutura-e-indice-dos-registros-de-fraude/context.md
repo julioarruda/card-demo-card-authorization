@@ -1088,16 +1088,24 @@ public class AuthorizationFraud {
     @Column(name = "card_expiry_date", updatable = false, length = 4)
     private String cardExpiryDate;
 
-    @Column(name = "message_type", updatable = false, length = 500)
+    @Column(name = "message_type", updatable = false)
     private String messageType;
 
-    @Column(name = "message_source", updatable = false, length = 500)
+    @Column(name = "message_source", updatable = false)
     private String messageSource;
 
-    @Column(name = "processing_code", updatable = false, length = 500)
+    /** Código de identificação da autorização (AUTHIDCODE), como recebido, sem limite de tamanho; opcional (BR-10). */
+    @Column(name = "auth_id_code", updatable = false)
+    private String authIdCode;
+
+    /** Motivo da resposta da autorização (AUTHRESPREASON), como recebido, sem limite de tamanho; opcional (BR-10). */
+    @Column(name = "auth_response_reason", updatable = false)
+    private String authResponseReason;
+
+    @Column(name = "processing_code", updatable = false)
     private String processingCode;
 
-    @Column(name = "merchant_category_code", updatable = false, length = 500)
+    @Column(name = "merchant_category_code", updatable = false)
     private String merchantCategoryCode;
 
     @JdbcTypeCode(Types.CHAR)
@@ -1116,10 +1124,10 @@ public class AuthorizationFraud {
     @Column(name = "merchant_name", updatable = false, length = 22)
     private String merchantName;
 
-    @Column(name = "merchant_city", updatable = false, length = 500)
+    @Column(name = "merchant_city", updatable = false)
     private String merchantCity;
 
-    @Column(name = "merchant_state", updatable = false, length = 500)
+    @Column(name = "merchant_state", updatable = false)
     private String merchantState;
 
     @JdbcTypeCode(Types.CHAR)
@@ -1136,7 +1144,7 @@ public class AuthorizationFraud {
     @Column(name = "approved_amount", nullable = false, updatable = false, precision = 12, scale = 2)
     private BigDecimal approvedAmount;
 
-    @Column(name = "auth_response_code", updatable = false, length = 500)
+    @Column(name = "auth_response_code", updatable = false)
     private String authResponseCode;
 
     /** Status de correspondência, Y ou N (BR-10). */
@@ -1208,6 +1216,12 @@ public class NormalizedFraudEventDto {
     /** Origem da mensagem, como recebida (BR-6). */
     private String messageSource;
 
+    /** Código de identificação da autorização, como recebido, sem limite; nulo quando ausente (BR-10 da 006). */
+    private String authIdCode;
+
+    /** Motivo da resposta da autorização, como recebido, sem limite; nulo quando ausente (BR-10 da 006). */
+    private String authResponseReason;
+
     /** Código de processamento, como recebido (BR-6). */
     private String processingCode;
 
@@ -1268,144 +1282,59 @@ public class NormalizedFraudEventDto {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/resources/application.properties
-```python
-spring.application.name=demo
-
-# =================================================================
-# DATABASE CONFIGURATION
-# =================================================================
-# Update these values for your PostgreSQL database
-# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
-# spring.datasource.username=postgres
-# spring.datasource.password=adminadmin
-# spring.datasource.driver-class-name=org.postgresql.Driver
-
-# =================================================================
-# H2 DATABASE CONFIGURATION
-# =================================================================
-# Update these values for your H2 database
-spring.datasource.url=jdbc:h2:mem:testdb
-spring.datasource.driver-class-name=org.h2.Driver
-spring.h2.console.enabled=true
-
-# =================================================================
-# JPA/HIBERNATE CONFIGURATION
-# =================================================================
-# Hibernate ddl auto (validate in production, create-drop for dev/test)
-spring.jpa.hibernate.ddl-auto=validate
-# Show SQL statements in logs (set to false in production)
-spring.jpa.show-sql=true
-# Format SQL statements for better readability
-spring.jpa.properties.hibernate.format_sql=true
-# PostgreSQL dialect
-# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
-spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
-# Database platform
-# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
-spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
-
-# =================================================================
-# FLYWAY CONFIGURATION
-# =================================================================
-# Flyway migration locations
-spring.flyway.locations=classpath:db/migration
-# Create flyway_schema_history table if it doesn't exist
-spring.flyway.baseline-on-migrate=true
-# Enable flyway
-spring.flyway.enabled=true
-
-# =================================================================
-# LOGGING CONFIGURATION
-# =================================================================
-# Root logging level
-logging.level.root=INFO
-# Application specific logging
-logging.level.com.example.demo=DEBUG
-# Hibernate SQL logging
-logging.level.org.hibernate.SQL=DEBUG
-logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
-
-# =================================================================
-# SERVER CONFIGURATION
-# =================================================================
-# Server port (default is 8080)
-server.port=8080
-# Context path (optional, adds prefix to all endpoints)
-# server.servlet.context-path=/api
-
-# =================================================================
-# ACTUATOR CONFIGURATION
-# =================================================================
-# Enable all actuator endpoints
-management.endpoints.web.exposure.include=*
-# Actuator base path
-management.endpoints.web.base-path=/actuator
-# Show detailed health information
-management.endpoint.health.show-details=always
-
-# =================================================================
-# DEVELOPMENT CONFIGURATION (remove in production)
-# =================================================================
-# Enable DevTools
-spring.devtools.restart.enabled=true
-# Live reload
-spring.devtools.livereload.enabled=true
-
-# =================================================================
-# SWAGGER CONFIGURATION
-# =================================================================
-springdoc.api-docs.path=/api-docs
-springdoc.swagger-ui.path=/swagger-ui.html
-springdoc.swagger-ui.enabled=true
-springdoc.show-actuator=false
-
-# =================================================================
-# AUTHORIZATION CONFIGURATION (feature 001)
-# =================================================================
-# Time to wait for the pending authorization summary when another processing holds the lock (ms)
-authorization.lock-wait-ms=10000
-# Validity of the reply message on the reply queue; replies are non-persistent (ms)
-authorization.reply-validity-ms=50000
-# Accepted size of an inbound request, in characters
-authorization.accepted-size=500
-# Name of the request queue monitored by the trigger (feature 002): when it has requests, a cycle is started
-authorization.request-queue=AUTH.REQUEST
-# The cycle launcher and the JMS adapters do not start on their own unless enabled
-authorization.receiver-enabled=false
-
-# =================================================================
-# AUTHORIZATION CYCLE CONFIGURATION (feature 002)
-# =================================================================
-# Maximum number of cycles running at the same time on the monitored queue
-authorization.max-concurrent-cycles=1
-# Interval between the trigger checks of the monitored queue (ms)
-authorization.trigger-check-interval-ms=1000
-# Trigger data carried to the cycle (no other use); empty by default
-authorization.trigger-data=
-
-# =================================================================
-# FRAUD EVENT CONFIGURATION (feature 004)
-# =================================================================
-# Name of the queue that receives the authorization events with fraud indicators (read only when the receiver is enabled)
-authorization.fraud-event-queue=AUTH.FRAUD.EVENT
-
-# =================================================================
-# FRAUD MARKING SECURITY CONFIGURATION (feature 005)
-# =================================================================
-# JWKS of the corporate identity provider that signs the tokens of POST /api/fraud-markings (scope fraud-marking).
-# The default does not resolve (".invalid" TLD): the decoder is lazy, so the context starts without network;
-# set FRAUD_MARKING_JWK_SET_URI in the deployment.
-spring.security.oauth2.resourceserver.jwt.jwk-set-uri=${FRAUD_MARKING_JWK_SET_URI:https://identity-provider.invalid/.well-known/jwks.json}
-
-# =================================================================
-# FRAUD RECORD STRUCTURE CONFIGURATION (feature 006)
-# =================================================================
-# Bind java.time values directly on JDBC, so AUTHTS never goes through the JVM time zone (applies to every LocalDateTime)
-spring.jpa.properties.hibernate.type.java_time_use_direct_jdbc=true
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/repository/AuthorizationFraudRepository.java
-(omitted: exceeds the context cap; read the file if you need it)
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.repository;
+
+import com.example.demo.entity.AuthorizationFraud;
+import com.example.demo.entity.AuthorizationFraudId;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
+
+/**
+ * Acesso ao Registro de fraude (ENT-1).
+ *
+ * <p>Estende só {@link Repository}, não {@code JpaRepository}: o registro não pode ser gravado por {@code save}, que
+ * mescla o registro inteiro (D-10, BR-13). A inserção é feita com {@code persist} por
+ * {@link JpaAuthorizationFraudStore}; aqui fica apenas a atualização do indicador de fraude e da data de relato.
+ */
+public interface AuthorizationFraudRepository extends Repository<AuthorizationFraud, AuthorizationFraudId> {
+
+    /**
+     * Atualiza só {@code auth_fraud} e {@code fraud_report_date} do registro da chave exata (cartão e timestamp),
+     * sem tocar nas demais colunas (BR-13, BR-14). Exige uma transação ativa.
+     *
+     * @return o número de linhas afetadas (0 se a chave não existe)
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE AuthorizationFraud f SET f.authFraud = :authFraud, f.fraudReportDate = :fraudReportDate"
+            + " WHERE f.cardNumber = :cardNumber AND f.authTimestamp = :authTimestamp")
+    int updateFraudIndicator(@Param("cardNumber") String cardNumber,
+            @Param("authTimestamp") LocalDateTime authTimestamp, @Param("authFraud") String authFraud,
+            @Param("fraudReportDate") LocalDate fraudReportDate);
+
+    /**
+     * Primeira página da consulta: até 5 registros do cartão exato, na ordem do índice
+     * {@code pk_authorization_fraud_xauthfrd} ({@code cardNumber ASC, authTimestamp DESC}). Só leitura (D-4).
+     */
+    List<AuthorizationFraud> findTop5ByCardNumberOrderByCardNumberAscAuthTimestampDesc(String cardNumber);
+
+    /**
+     * Continuação da consulta: até 5 registros do cartão exato com {@code authTimestamp} estritamente anterior a
+     * {@code after}, na ordem do índice ({@code cardNumber ASC, authTimestamp DESC}). Só leitura (D-4).
+     */
+    List<AuthorizationFraud> findTop5ByCardNumberAndAuthTimestampLessThanOrderByCardNumberAscAuthTimestampDesc(
+            String cardNumber, LocalDateTime after);
+}
+```
 
 ### api/src/main/java/com/example/demo/config/SecurityConfig.java
 (omitted: exceeds the context cap; read the file if you need it)
