@@ -1,7 +1,7 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "004-registro-de-autorizacao-com-indicadores-de-fraude",
-  "graph_commit": "de436a5181db6730f7c070147be8ebe9ce4a95dcd3b3751f35eb000eee0fe5ae",
+  "graph_commit": "bc5de3d5d194a76996a5f18f751fbb611c7cf9b98a646579aca64d207a00962d",
   "documents": {
     "answers.md": "205c5750eeb21826a46b46b2490656646f88c25f79a5b5c71b499a9a8595825b",
     "contracts.yaml": "fc4d6d3f6c0ff9ac541d6f569f1cba42dc38cc2063438a1de970167ca9b947ea",
@@ -11,6 +11,10 @@
     "tasks.md": "405e30389ab184cf7b0099e624ac9061e37ff6eda36baad4ff4628922f5668d3"
   },
   "approvals": [
+    [
+      "plan",
+      "eeef54350229b62c8132816adef991730cf1680e211116afcc9fcda0d5e30a34"
+    ],
     [
       "spec",
       "8f41923992b4d127ef862043f81f12320f69a541463974abaf6f50b47de6d602"
