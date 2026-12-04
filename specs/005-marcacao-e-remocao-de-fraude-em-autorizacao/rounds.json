@@ -91,6 +91,7 @@
     ],
     "reason": "A revisão encontrou um desvio do contrato aprovado: os textos das respostas 401 e 403 da cadeia de segurança (T-05) diferem dos que contracts.yaml define, e os testes de AC-18 (T-01) não verificam o campo `message`, por isso não pegaram a diferença. A correção não muda nenhum contrato, só alinha o código a ele. Por isso volta para o dono de cada arquivo: o backend corrige as mensagens e o tester reforça a verificação.",
     "stopped": null,
-    "cost_usd": 0.0726
+    "cost_usd": 0.0726,
+    "outcome": "fixed"
   }
 ]

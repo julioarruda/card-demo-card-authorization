@@ -12,11 +12,11 @@
           "fix": "Em SecurityConfig.java, trocar \"AUTHENTICATION REQUIRED\" (linha 30) por \"UNAUTHENTICATED CALLER\" e \"ACCESS DENIED\" (linha 32) por \"CALLER WITHOUT FRAUD MARKING PERMISSION\". Nos testes de AC-18, fazer assertCallerRejected verificar também o campo message.",
           "origin": "change",
           "pattern": false,
-          "status": "open",
+          "status": "resolved",
           "first_round": 1,
           "last_round": 1,
-          "resolved_round": null,
-          "resolution": "",
+          "resolved_round": 2,
+          "resolution": "api/src/main/java/com/example/demo/config/SecurityConfig.java:30 agora usa \"UNAUTHENTICATED CALLER\" e :32 usa \"CALLER WITHOUT FRAUD MARKING PERMISSION\", como em contracts.yaml. Em api/src/test/java/com/example/demo/authorization/FraudMarkingAcceptanceTest.java, assertCallerRejected recebe a mensagem esperada e a compara com isEqualTo. As chamadas para 401 (sem token e com token inválido) e para 403 passam a mensagem do contrato.",
           "needs_person": false
         }
       ],
@@ -32,6 +32,18 @@
           ],
           "resolved": [],
           "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-04T12:03:11+00:00",
+          "commit": "65561ad9e82e4b2db89cbf3e2a389c270766aa88",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [
+            "R-1"
+          ],
+          "incremental": true
         }
       ]
     }
