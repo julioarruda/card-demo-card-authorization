@@ -1,0 +1,59 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-04T09:37:03+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "c22c38c4e784e566",
+    "reason": "Montei a equipe com uma especialidade por tarefa. O tester fica com os testes de aceitação (T-01). O especialista de dados fica com a migração, a entidade e o adaptador de persistência (T-02). O especialista de back-end fica com o catálogo de erros, o parser, o normalizador, o serviço e o listener JMS (T-03 a T-07). T-01 poderia rodar na onda 1, mas coloquei na onda 2 para que o tester veja a porta `AuthorizationFraudStore` e a `FraudRecordWriteException` que o fake implementa, em vez de inventar as assinaturas. As demais ondas seguem as dependências em cadeia (T-03 → T-04 → T-05 → T-06 → T-07). Usei a classe deep em T-02 (transações próprias e detecção do SQLState 23505), T-05 (muitas regras sutis de normalização e arredondamento) e T-06 (contrato central dos registros de erro A006 e D001). T-08 não tem arquivos e fica com a plataforma.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-02",
+        "agent": "data",
+        "wave": 1,
+        "instruction": "Migração V3 com exatamente as 24 colunas, a PK composta `pk_authorization_fraud_xauthfrd (card_number, auth_timestamp)` e todos os CHECK do \"Data model\"; não altere V1/V2. Entidade com `@IdClass(AuthorizationFraudId)` (equals/hashCode na chave), colunas char com `@JdbcTypeCode(Types.CHAR)` como em `ErrorLog`, `updatable = false` em tudo exceto `auth_fraud` e `fraud_report_date`. A porta `AuthorizationFraudStore` (`insert`, `updateFraudIndicator`) e `FraudRecordWriteException` (SQLState, código do banco, `duplicateKey`) são o contrato que T-01, T-06 e o `FakeAuthorizationFraudStore` usam: mantenha assinaturas simples e públicas. No `JpaAuthorizationFraudStore`: `persist` + `flush` em transação própria (REQUIRES_NEW ou TransactionTemplate), nunca `save`/merge; duplicidade = SQLState 23505 em qualquer nível da cadeia de causas; atualização em outra transação, pela chave exata, só de `auth_fraud` e `fraud_report_date`; 0 linhas afetadas = `FraudRecordWriteException` (D-10, D-11). Rode `python -m adlc tests api` para garantir que os testes da 001–003 continuam passando.",
+        "class": "deep"
+      },
+      {
+        "task": "T-03",
+        "agent": "backend",
+        "wave": 1,
+        "instruction": "Acrescente A006 \"FRAUD EVENT REJECTED\" (WARNING, APP) e D001 \"FRAUD RECORD WRITE FAILED\" (CRITICAL, DB) em `ErrorLocation` e `DB` em `ErrorSubsystem`, sem mudar os códigos existentes. Nova sobrecarga `ErrorLogService.record(location, eventKey, message, errorCode1, errorCode2)`: mensagem truncada em 50 caracteres, mesmo `REQUIRES_NEW` e log com cartão mascarado; as sobrecargas existentes não mudam. `FraudRejectionRule` com as 17 regras na ordem de avaliação do UC-1, cada uma com campo e mensagem exatamente como no \"Data model\" (inclui `AUTH_TIMESTAMP_MISSING`, `AUTH_TIMESTAMP_INVALID`, `AUTH_TIMESTAMP_NOT_UTC`). `ClockConfig` expõe um único bean `Clock` do sistema (D-12), substituível por `@Primary` nos testes. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 2,
+        "instruction": "Primeira linha `// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude` e o slug no Javadoc; um método `test_ac<n>_...` por critério AC-1..AC-34 com os nomes da tabela \"Test strategy\". `@SpringBootTest`, perfil `test`, `@Import` de `AuthorizationAcceptanceTest.FakePortsConfiguration` sem alterá-la, e configuração própria com `MutableClock` e `FakeAuthorizationFraudStore` como `@Primary`. Use a porta `AuthorizationFraudStore` e `FraudRecordWriteException` como T-02 as criou (não invente assinaturas). O fake delega ao `JpaAuthorizationFraudStore`, com `failNextInsert()`, `failNextUpdate()` (falha técnica com SQLState diferente de 23505), `insertBeforeNextInsert(record)` para a corrida de AC-29 e `reset()` chamado antes de cada teste junto com a limpeza de `authorization_fraud` e `error_log` por JDBC. Cada teste chama `AuthorizationFraudService.register(String)` com o JSON de EVT-1 e verifica tabelas por JDBC (A006/D001, error_code_1, chave `<cartão>|<timestamp>` como recebidos, fraud_report_date do relógio fixo). Só cartões com prefixo 9999. Os testes devem falhar agora; não altere testes de outras features."
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "`AuthTimestampParser` puro, sem relógio do sistema: inteiro JSON ou texto só de dígitos = microssegundos Unix em UTC; ISO 8601 com `T` ou espaço, `ResolverStyle.STRICT` (ano `uuuu`, 4 dígitos), fração truncada aos 6 primeiros dígitos e completada com zeros; sem offset, `Z`, `+00:00`, `-00:00` = UTC; outro offset → `AUTH_TIMESTAMP_NOT_UTC`; data/hora inexistente ou outro formato → `AUTH_TIMESTAMP_INVALID`; ausente, nulo ou só espaços → `AUTH_TIMESTAMP_MISSING` (AC-3..AC-6, AC-20, AC-21). Devolva um resultado que T-05 consiga usar sem exceção (valor ou `FraudRejectionRule`). Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-05",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Leitura do JSON com decimais exatos (BigDecimal, sem double) só neste leitor — não altere o ObjectMapper global (D-3, D-4). Avalie na ordem do UC-1 e pare na primeira `FraudRejectionRule` violada; a chave do evento é sempre `<cartão como recebido>|<timestamp como recebido>`, inclusive na rejeição. Campos como recebidos pelo texto do valor JSON; textos de tamanho fixo completados e nulos conforme D-6; nome do comerciante até 22 sem completar; valores half-up com sinal decidido no valor recebido e comparação nos arredondados (D-3, atenção a -0.004 e zero); conta e cliente (D-7); modo de entrada (D-8); Y/N por comparação exata, sem trim nem caixa (D-9); a data de relato do evento é ignorada. `NormalizedFraudEventDto` deve carregar todos os campos que T-06 grava nas 24 colunas. Rode `python -m adlc tests api`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "`register(String)` nunca lança exceção. Rejeição → exatamente um A006 com a mensagem da regra, o campo em `error_code_1` e a chave do evento, sem tocar em `authorization_fraud` (BR-12). Sucesso → `insert` com `fraud_report_date = LocalDate.now(clock)` usando o bean `Clock` injetado. `duplicateKey` → `updateFraudIndicator` só de `auth_fraud` e `fraud_report_date` (BR-13, D-10; cobre a corrida de AC-29). Outra falha na inserção ou na atualização → exatamente um D001 com \"FRAUD RECORD INSERT FAILED\" ou \"FRAUD RECORD UPDATE FAILED\", SQLState e código do banco em error_code_1/2 e a chave (BR-15, D-11). O serviço não deve abrir transação que envolva a porta (as transações próprias da porta precisam confirmar isoladas). Rode `python -m adlc tests api` e faça passar `AuthorizationFraudRecordAcceptanceTest`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-07",
+        "agent": "backend",
+        "wave": 5,
+        "instruction": "`JmsFraudEventListener` com contêiner próprio sobre a `ConnectionFactory`, fila de `authorization.fraud-event-queue` (padrão `AUTH.FRAUD.EVENT` em `AuthorizationProperties` e `application.properties`), AUTO_ACKNOWLEDGE, sem sessão transacionada nem reentrega; `TextMessage` ou `BytesMessage` lido em UTF-8 e entregue a `AuthorizationFraudService.register`. Ative só com `authorization.receiver-enabled=true`, como `JmsRequestQueueConnector`, para que `ApplicationDefaultContextTest` suba sem broker sem mudança. Não altere propriedades existentes. Rode `python -m adlc tests api` e confirme que os testes da 001–003 passam."
+      }
+    ],
+    "cost_usd": 0.127
+  }
+]
