@@ -14,6 +14,41 @@
           "incremental": false
         }
       ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "info",
+          "title": "O teste de AC-12 percorre os registros com ORDER BY explícito, não pelo índice",
+          "problem": "O helper indexOrder usa \"ORDER BY card_number ASC, auth_timestamp DESC\". Com isso, a ordem verificada é a da consulta SQL, e não prova sozinha que o índice tem essa ordem. O teste de AC-14 completa a verificação, porque confere no INFORMATION_SCHEMA que o índice é CARD_NUMBER ASC, AUTH_TIMESTAMP DESC. Juntos, os dois testes sustentam o critério.",
+          "evidence": "api/src/test/java/com/example/demo/authorization/FraudRecordStructureAcceptanceTest.java:1091-1095; assertXauthfrdUniqueStructure em :860-889",
+          "fix": "Nenhuma correção obrigatória. Se quiserem, AC-12 pode exercitar diretamente a operação search-fraud-records ou o método do repositório, para ligar a ordem à leitura que a consulta faz.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-04T21:37:26+00:00",
+          "commit": "0916fb6aa4a11fb3b4851fe1389a1fea3d00310c",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
     }
   },
   "version": 1
