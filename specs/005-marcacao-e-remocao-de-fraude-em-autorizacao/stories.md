@@ -38,7 +38,7 @@ Como Gestão de fraude, quero reportar a fraude (ação F) de uma autorização,
 
 - Cartão fictício 9999000011112222, timestamp 2026-03-15 14:30:05.123000, conta 12345678901, cliente 123456789, sem registro prévio [AC-1]
 - Registro existente com indicador N, data de relato 2026-03-15, valor 150,00 e comerciante LOJA A [AC-3]
-- Data do sistema fixada em 2026-03-20 [assumption, to be approved: Os testes fixam a data corrente do sistema em 2026-03-20 (if false: A data de relato não poderia ser verificada de forma estável; basis: Os critérios AC-1 e AC-3 esperam data de relato 2026-03-20)]
+- Data do sistema fixada em 2026-03-20 [assumption, approved: Os testes fixam a data corrente do sistema em 2026-03-20 (if false: A data de relato não poderia ser verificada de forma estável; basis: Os critérios AC-1 e AC-3 esperam data de relato 2026-03-20)]
 
 ### Depends on
 

@@ -1,0 +1,121 @@
+# Contratos de 005-marcacao-e-remocao-de-fraude-em-autorizacao
+# A funcionalidade expõe uma operação HTTP síncrona (API-1) chamada só pela Gestão de fraude (EXT-1), autenticada
+# pelo provedor de identidade corporativo (token JWT) e com a permissão própria da operação (escopo fraud-marking).
+# Não publica nem consome eventos e não chama outro sistema. Grava a tabela existente authorization_fraud (ENT-1,
+# migração V3 da 004, sem mudança de esquema) e, só nas falhas de sistema, a tabela existente error_log (ENT-2,
+# migração V2, sem mudança de esquema).
+#
+# Leitura tolerante (plano, D-4): o corpo é lido como JSON com decimais exatos; os tipos abaixo são os canônicos que o
+# chamador deve enviar. Um valor de outro tipo não é recusado pelo esquema, e sim pelas regras da spec, com status "F"
+# e a mensagem "INVALID INPUT: <regra violada>" (HTTP 422). A resposta devolve em "request" o objeto JSON recebido,
+# exatamente como chegou (BR-8), mesmo quando um valor não segue o tipo canônico.
+format: contracts-1
+database: postgresql
+
+apis:
+  - id: API-1
+    title: "Marcação e remoção de fraude em autorização (COPAUS2C)"
+    direction: exposed
+    realizes: [UC-1, US-1, US-2, US-3, US-4]
+    operations:
+      - id: mark-authorization-fraud
+        method: POST
+        path: /api/fraud-markings
+        summary: "Reporta (F) ou remove (R) a fraude de uma autorização: cria o Registro de fraude ou, se já existe para o mesmo cartão e timestamp, atualiza só o indicador e a data de relato; responde na mesma chamada com status, mensagem e os dados recebidos."
+        realizes: [AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18]
+        request: FraudMarkingRequest
+        responses: {"201": FraudMarkingResponse, "200": FraudMarkingResponse, "422": FraudMarkingResponse, "500": FraudMarkingResponse, "401": Error, "403": Error}
+        errors:
+          - {code: invalid_input, status: 422, when: "A ação, o indicador de fraude da autorização sem ação, o cartão, a data ou a hora originais, a conta, o cliente ou outro dado da autorização é inválido (BR-1, BR-3, BR-5, BR-10); nada é gravado e nada vai ao Registro de erro; mensagem INVALID INPUT: <regra violada>."}
+          - {code: insert_failed, status: 500, when: "A criação do Registro de fraude falha por motivo técnico diferente de já existir registro para a chave (BR-9); nada é gravado; um erro crítico no Registro de erro; mensagem SYSTEM ERROR DB2 CODE <código>, STATE <estado>."}
+          - {code: update_failed, status: 500, when: "A atualização do Registro de fraude existente falha por motivo técnico (BR-9); o registro não muda; um erro crítico no Registro de erro; mensagem UPDT ERROR DB2 CODE <código>, STATE <estado>."}
+          - {code: unauthenticated, status: 401, when: "O chamador não está autenticado pelo provedor de identidade corporativo: sem token, token inválido ou expirado (BR-13); o pedido não é lido e nada é gravado."}
+          - {code: forbidden, status: 403, when: "O chamador está autenticado mas não tem a permissão própria da marcação e remoção de fraude (BR-13); o pedido não é lido e nada é gravado."}
+
+events: []
+
+shapes:
+  FraudMarkingRequest:
+    fields:
+      - {name: action, type: string, enum: ["F", "R"], description: "Ação do pedido: F reporta a fraude e R remove (BR-1). Ausente, nula, vazia ou só de espaços = não informada: vale o indicador auth_fraud. Outro valor, inclusive minúsculo, recusa o pedido."}
+      - {name: card_number, type: string, required: true, min_length: 16, max_length: 16, entity: ENT-1.CARDNUM, description: "Exatamente 16 caracteres; ausente ou com outro tamanho recusa o pedido (BR-10)."}
+      - {name: auth_orig_date, type: string, required: true, pattern: "^[0-9]{6}$", description: "Data original da autorização AAMMDD, texto de 6 dígitos de uma data existente; o ano é completado com o século corrente (BR-3). Com a hora, compõe AUTHTS."}
+      - {name: auth_orig_time, type: string, required: true, pattern: "^[0-9]{9}$", description: "Hora original da autorização HHMMSSmmm, texto de 9 dígitos de uma hora existente, em UTC; os milissegundos são completados com zeros até microssegundos (BR-3). Com a data, compõe AUTHTS."}
+      - {name: auth_type, type: string, entity: ENT-1.AUTHTYPE, description: "Completado com espaços ou truncado em 4 caracteres; nulo vira quatro espaços (regra da 004)."}
+      - {name: card_expiry_date, type: string, entity: ENT-1.CARDEXPIRYDATE, description: "Completado ou truncado em 4 caracteres; nulo continua nulo (regra da 004)."}
+      - {name: message_type, type: string, entity: ENT-1.MESSAGETYPE, description: "Gravado como recebido (regra da 004)."}
+      - {name: message_source, type: string, entity: ENT-1.MESSAGESOURCE, description: "Gravado como recebido (regra da 004)."}
+      - {name: processing_code, type: string, entity: ENT-1.PROCESSINGCODE, description: "Gravado como recebido (regra da 004)."}
+      - {name: merchant_category_code, type: string, entity: ENT-1.MERCHANTCATEGORYCODE, description: "MCC; gravado como recebido (regra da 004)."}
+      - {name: acquirer_country_code, type: string, entity: ENT-1.ACQRCOUNTRYCODE, description: "Completado ou truncado em 3 caracteres; nulo continua nulo (regra da 004)."}
+      - {name: pos_entry_mode, type: integer, minimum: -32768, maximum: 32767, entity: ENT-1.POSENTRYMODE, description: "Inteiro de -32768 a 32767 (também como texto de inteiro); fora da faixa ou não numérico recusa o pedido (regra da 004)."}
+      - {name: merchant_id, type: string, entity: ENT-1.MERCHANTID, description: "Completado ou truncado em 15 caracteres; nulo vira quinze espaços (regra da 004)."}
+      - {name: merchant_name, type: string, entity: ENT-1.MERCHANTNAME, description: "Gravado com os 22 primeiros caracteres, sem completar (regra da 004); a resposta o devolve inteiro, como recebido (AC-8)."}
+      - {name: merchant_city, type: string, entity: ENT-1.MERCHANTCITY, description: "Gravado como recebido (regra da 004)."}
+      - {name: merchant_state, type: string, entity: ENT-1.MERCHANTSTATE, description: "Gravado como recebido (regra da 004)."}
+      - {name: merchant_zip, type: string, entity: ENT-1.MERCHANTZIP, description: "Completado ou truncado em 9 caracteres; nulo vira nove espaços (regra da 004)."}
+      - {name: transaction_id, type: string, required: true, min_length: 1, entity: ENT-1.TRANSACTIONID, description: "Obrigatório; ausente, nulo ou vazio recusa o pedido; completado ou truncado em 15 caracteres (regra da 004)."}
+      - {name: transaction_amount, type: number, required: true, entity: ENT-1.TRANSACTIONAMT, description: "Decimal exato, arredondado half-up para o centavo; negativo, não numérico ou zero recusa o pedido (regra da 004)."}
+      - {name: approved_amount, type: number, required: true, entity: ENT-1.APPROVEDAMT, description: "Decimal exato, arredondado half-up para o centavo; zero é aceito; ausente, negativo, não numérico ou maior que o valor da transação recusa o pedido (regra da 004)."}
+      - {name: auth_response_code, type: string, entity: ENT-1.AUTHRESPCODE, description: "Gravado como recebido (regra da 004)."}
+      - {name: match_status, type: string, description: "Status de correspondência da autorização (P, D, E, M, Y...): gravado como Y pelos valores Y da regra da 004 e como N para qualquer outro, inclusive P, D, E e M (BR-11). Vira MATCHSTATUS."}
+      - {name: auth_fraud, type: string, description: "Indicador de fraude da autorização, F ou R; só usado quando a ação não é informada (BR-1). Vira AUTHFRAUD como Y (F) ou N (R) pela ação efetiva (BR-2)."}
+      - {name: account_id, type: number, required: true, minimum: 0, maximum: 99999999999, entity: ENT-1.ACCTID, description: "Conta: número inteiro não negativo ou texto só de dígitos, de valor até 99999999999; ausente, não numérico, com parte decimal, negativo ou acima disso recusa o pedido (BR-5)."}
+      - {name: customer_id, type: number, required: true, minimum: 0, maximum: 999999999, entity: ENT-1.CUSTID, description: "Cliente: número inteiro não negativo ou texto só de dígitos, de valor até 999999999; ausente, não numérico, com parte decimal, negativo ou acima disso recusa o pedido (BR-5)."}
+  FraudMarkingResponse:
+    fields:
+      - {name: status, type: string, required: true, enum: ["S", "F"], description: "S quando o registro foi criado ou atualizado; F em qualquer outro caso (BR-8)."}
+      - {name: message, type: string, required: true, description: "ADD SUCCESS, UPDT SUCCESS, SYSTEM ERROR DB2 CODE <código>, STATE <estado>, UPDT ERROR DB2 CODE <código>, STATE <estado> ou INVALID INPUT: <regra violada> (NFR-2). O código tem 6 posições, com sinal e zeros à esquerda (-911 = -00911; zero = +00000); o estado tem 5 caracteres."}
+      - {name: error_code, type: string, enum: ["invalid_input", "insert_failed", "update_failed"], description: "Só quando status é F: o código técnico da falha."}
+      - {name: request, type: object, shape: FraudMarkingRequest, description: "O objeto JSON recebido, exatamente como chegou, sem as normalizações do registro (BR-8, AC-8); ausente quando o corpo não é um objeto JSON."}
+  Error:
+    fields:
+      - {name: status, type: string, required: true, enum: ["F"], description: "Sempre F: o pedido foi recusado."}
+      - {name: code, type: string, required: true, enum: ["unauthenticated", "forbidden"]}
+      - {name: message, type: string, description: "UNAUTHENTICATED CALLER ou CALLER WITHOUT FRAUD MARKING PERMISSION."}
+
+stores:
+  - entity: ENT-1
+    table: authorization_fraud
+    source: api/src/main/resources/db/migration/V3__Create_authorization_fraud_table.sql
+    columns:
+      - {name: card_number, type: "char(16)", primary_key: true, attribute: CARDNUM}
+      - {name: auth_timestamp, type: "timestamp(6)", primary_key: true, attribute: AUTHTS}
+      - {name: auth_type, type: "char(4)", nullable: false, attribute: AUTHTYPE}
+      - {name: card_expiry_date, type: "char(4)", nullable: true, attribute: CARDEXPIRYDATE}
+      - {name: message_type, type: "varchar(500)", nullable: true, attribute: MESSAGETYPE}
+      - {name: message_source, type: "varchar(500)", nullable: true, attribute: MESSAGESOURCE}
+      - {name: processing_code, type: "varchar(500)", nullable: true, attribute: PROCESSINGCODE}
+      - {name: merchant_category_code, type: "varchar(500)", nullable: true, attribute: MERCHANTCATEGORYCODE}
+      - {name: acquirer_country_code, type: "char(3)", nullable: true, attribute: ACQRCOUNTRYCODE}
+      - {name: pos_entry_mode, type: smallint, nullable: true, attribute: POSENTRYMODE}
+      - {name: merchant_id, type: "char(15)", nullable: false, attribute: MERCHANTID}
+      - {name: merchant_name, type: "varchar(22)", nullable: true, attribute: MERCHANTNAME}
+      - {name: merchant_city, type: "varchar(500)", nullable: true, attribute: MERCHANTCITY}
+      - {name: merchant_state, type: "varchar(500)", nullable: true, attribute: MERCHANTSTATE}
+      - {name: merchant_zip, type: "char(9)", nullable: false, attribute: MERCHANTZIP}
+      - {name: transaction_id, type: "char(15)", nullable: false, attribute: TRANSACTIONID}
+      - {name: transaction_amount, type: "numeric(12,2)", nullable: false, attribute: TRANSACTIONAMT}
+      - {name: approved_amount, type: "numeric(12,2)", nullable: false, attribute: APPROVEDAMT}
+      - {name: auth_response_code, type: "varchar(500)", nullable: true, attribute: AUTHRESPCODE}
+      - {name: match_status, type: "char(1)", nullable: false, attribute: MATCHSTATUS}
+      - {name: auth_fraud, type: "char(1)", nullable: false, attribute: AUTHFRAUD}
+      - {name: fraud_report_date, type: date, nullable: false, attribute: FRAUDRPTDATE}
+      - {name: account_id, type: bigint, nullable: false, attribute: ACCTID}
+      - {name: customer_id, type: bigint, nullable: false, attribute: CUSTID}
+  - entity: ENT-2
+    table: error_log
+    source: api/src/main/resources/db/migration/V2__Create_error_log_table.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: log_date, type: date, nullable: false, attribute: data}
+      - {name: log_time, type: "char(9)", nullable: false, attribute: hora}
+      - {name: program_id, type: "varchar(8)", nullable: false}
+      - {name: transaction_id, type: "varchar(4)", nullable: false}
+      - {name: location_code, type: "char(4)", nullable: false, attribute: "código de localização"}
+      - {name: level, type: "varchar(8)", nullable: false, attribute: "nível"}
+      - {name: subsystem, type: "varchar(4)", nullable: false}
+      - {name: error_code_1, type: "varchar(100)", nullable: true}
+      - {name: error_code_2, type: "varchar(100)", nullable: true}
+      - {name: message, type: "varchar(50)", nullable: false, attribute: mensagem}
+      - {name: event_key, type: "varchar(500)", nullable: true, attribute: "chave do evento"}
