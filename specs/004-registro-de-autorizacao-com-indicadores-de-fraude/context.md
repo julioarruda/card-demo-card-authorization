@@ -701,13 +701,183 @@ Files:
 ## Files the tasks touch
 
 ### api/src/test/java/com/example/demo/authorization/AuthorizationFraudRecordAcceptanceTest.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationFraudStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.authorization.support;
+
+import com.example.demo.entity.AuthorizationFraud;
+import com.example.demo.service.AuthorizationFraudStore;
+import com.example.demo.service.FraudRecordWriteException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Objects;
+
+/**
+ * Substituto da porta {@link AuthorizationFraudStore} (gravação do Registro de fraude) para os testes de aceitação
+ * da feature 004-registro-de-autorizacao-com-indicadores-de-fraude (D-14).
+ *
+ * <p>Sem roteiro, delega ao adaptador real ({@code JpaAuthorizationFraudStore}), para a gravação usar o banco de
+ * verdade. Com roteiro:
+ * <ul>
+ *   <li>{@link #failNextInsert()}: a próxima inserção falha por motivo técnico, sem chegar ao banco (AC-7);
+ *   <li>{@link #failNextUpdate()}: a próxima atualização falha por motivo técnico, sem chegar ao banco (AC-7);
+ *   <li>{@link #insertBeforeNextInsert(AuthorizationFraud)}: logo antes da próxima inserção, grava de verdade outro
+ *       registro, simulando o evento concorrente da mesma chave que acabou de inserir; a inserção do evento então
+ *       falha por chave duplicada, como no banco (AC-29, NFR-4).
+ * </ul>
+ * A falha simulada tem SQLState {@link #SIMULATED_SQL_STATE}, diferente de 23505 (chave duplicada), e código do banco
+ * {@link #SIMULATED_DATABASE_CODE}. Os roteiros valem uma vez e são limpos por {@link #reset()}.
+ */
+public class FakeAuthorizationFraudStore implements AuthorizationFraudStore {
+
+    /** SQLState da falha técnica simulada (falha de conexão), diferente de 23505. */
+    public static final String SIMULATED_SQL_STATE = "08006";
+
+    /** Código do banco da falha técnica simulada. */
+    public static final String SIMULATED_DATABASE_CODE = "90067";
+
+    private final AuthorizationFraudStore delegate;
+
+    private volatile boolean failNextInsert;
+    private volatile boolean failNextUpdate;
+    private volatile AuthorizationFraud competingRecord;
+
+    public FakeAuthorizationFraudStore(AuthorizationFraudStore delegate) {
+        this.delegate = Objects.requireNonNull(delegate, "delegate");
+    }
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public void insert(AuthorizationFraud record) {
+        AuthorizationFraud competing = competingRecord;
+        competingRecord = null;
+        if (competing != null) {
+            // O evento concorrente da mesma chave grava primeiro; a inserção abaixo bate na chave duplicada.
+            delegate.insert(competing);
+        }
+        if (failNextInsert) {
+            failNextInsert = false;
+            throw simulatedFailure("Falha técnica simulada na inserção do Registro de fraude");
+        }
+        delegate.insert(record);
+    }
+
+    @Override
+    public void updateFraudIndicator(String cardNumber, LocalDateTime authTimestamp, String authFraud,
+            LocalDate fraudReportDate) {
+        if (failNextUpdate) {
+            failNextUpdate = false;
+            throw simulatedFailure("Falha técnica simulada na atualização do Registro de fraude");
+        }
+        delegate.updateFraudIndicator(cardNumber, authTimestamp, authFraud, fraudReportDate);
+    }
+
+    // --------------------------------------------------------------- roteiro
+
+    /** A próxima inserção falha por motivo técnico (SQLState diferente de 23505), sem gravar nada. */
+    public void failNextInsert() {
+        failNextInsert = true;
+    }
+
+    /** A próxima atualização falha por motivo técnico (SQLState diferente de 23505), sem alterar nada. */
+    public void failNextUpdate() {
+        failNextUpdate = true;
+    }
+
+    /**
+     * Logo antes da próxima inserção, grava o registro dado (com a mesma chave do evento), simulando a corrida de
+     * dois eventos da mesma chave; a inserção do evento falha por chave duplicada.
+     */
+    public void insertBeforeNextInsert(AuthorizationFraud record) {
+        competingRecord = Objects.requireNonNull(record, "record");
+    }
+
+    /** Limpa todos os roteiros pendentes; chamado antes de cada teste. */
+    public void reset() {
+        failNextInsert = false;
+        failNextUpdate = false;
+        competingRecord = null;
+    }
+
+    private static FraudRecordWriteException simulatedFailure(String message) {
+        return new FraudRecordWriteException(message, SIMULATED_SQL_STATE, SIMULATED_DATABASE_CODE, false);
+    }
+}
+```
 
 ### api/src/test/java/com/example/demo/authorization/support/MutableClock.java
-(does not exist yet: it will be created)
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.authorization.support;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.Objects;
+
+/**
+ * Relógio fixável em uma data para os testes de aceitação da feature
+ * 004-registro-de-autorizacao-com-indicadores-de-fraude (D-12).
+ *
+ * <p>Declarado como {@code @Primary}, substitui o bean {@code Clock} do sistema, de modo que
+ * {@code LocalDate.now(clock)} devolve a data fixada e os testes controlam a data de relato do Registro de fraude
+ * (AC-18, AC-29, AC-30). O instante é sempre o meio-dia da data fixada no fuso do relógio, longe da meia-noite,
+ * para a data não mudar por diferença de fuso. A data inicial é {@link #DEFAULT_DATE}.
+ */
+public class MutableClock extends Clock {
+
+    /** Data inicial e a data de {@link #reset()}: 2026-03-15, a "data corrente do sistema" de AC-1 e AC-18. */
+    public static final LocalDate DEFAULT_DATE = LocalDate.of(2026, 3, 15);
+
+    private final ZoneId zone;
+    private volatile LocalDate date;
+
+    public MutableClock() {
+        this(ZoneId.systemDefault());
+    }
+
+    private MutableClock(ZoneId zone) {
+        this.zone = Objects.requireNonNull(zone, "zone");
+        this.date = DEFAULT_DATE;
+    }
+
+    /** Fixa a data corrente do sistema. */
+    public void setDate(LocalDate newDate) {
+        this.date = Objects.requireNonNull(newDate, "newDate");
+    }
+
+    /** A data fixada no momento. */
+    public LocalDate date() {
+        return date;
+    }
+
+    /** Volta à data inicial ({@link #DEFAULT_DATE}); chamado antes de cada teste. */
+    public void reset() {
+        this.date = DEFAULT_DATE;
+    }
+
+    @Override
+    public ZoneId getZone() {
+        return zone;
+    }
+
+    @Override
+    public Clock withZone(ZoneId newZone) {
+        return Clock.fixed(instant(), newZone);
+    }
+
+    @Override
+    public Instant instant() {
+        return date.atTime(LocalTime.NOON).atZone(zone).toInstant();
+    }
+}
+```
 
 ### api/src/main/resources/db/migration/V3__Create_authorization_fraud_table.sql
 ```python
@@ -1281,173 +1451,10 @@ public enum ErrorSubsystem {
 ```
 
 ### api/src/main/java/com/example/demo/service/ErrorLogService.java
-```python
-package com.example.demo.service;
-
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
-
-import com.example.demo.entity.ErrorLog;
-import com.example.demo.enums.ErrorLocation;
-import com.example.demo.repository.ErrorLogRepository;
-
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-
-/**
- * Grava o Registro de erro (ENT-7) em transacao propria, para o registro sobreviver ao rollback da
- * unidade de trabalho da solicitacao (D-5), e emite um log estruturado equivalente, sem o numero do
- * cartao em claro (no log, so os quatro ultimos caracteres da chave do evento aparecem).
- */
-@Service
-@RequiredArgsConstructor
-@Slf4j
-public class ErrorLogService {
-
-    public static final String PROGRAM_ID = "COPAUA0C";
-    public static final String TRANSACTION_ID = "CP00";
-
-    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HHmmssSSS");
-    private static final int MAX_CODE_LENGTH = 100;
-    private static final int MAX_EVENT_KEY_LENGTH = 500;
-    private static final int MAX_MESSAGE_LENGTH = 50;
-    private static final int VISIBLE_KEY_CHARS = 4;
-
-    private final ErrorLogRepository errorLogRepository;
-
-    /**
-     * Registra uma ocorrencia sem codigos de erro de fila.
-     */
-    public ErrorLog record(ErrorLocation location, String eventKey) {
-        return record(location, eventKey, null, null);
-    }
-
-    /**
-     * Registra uma ocorrencia do catalogo, com a chave do evento (numero do cartao ou ID da conta,
-     * como chegou; vazia se ausente) e os dois codigos de erro devolvidos pela fila, se houver.
-     */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public ErrorLog record(ErrorLocation location, String eventKey, String errorCode1, String errorCode2) {
-        return write(location, eventKey, location.getMessage(), errorCode1, errorCode2);
-    }
-
-    /**
-     * Registra uma ocorrencia do catalogo com a mensagem informada no lugar da mensagem do
-     * catalogo (truncada em 50 caracteres), a chave do evento e os dois codigos de erro.
-     */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public ErrorLog record(ErrorLocation location, String eventKey, String message, String errorCode1,
-            String errorCode2) {
-        return write(location, eventKey, truncate(message, MAX_MESSAGE_LENGTH), errorCode1, errorCode2);
-    }
-
-    private ErrorLog write(ErrorLocation location, String eventKey, String message, String errorCode1,
-            String errorCode2) {
-        LocalDateTime now = LocalDateTime.now();
-
-        ErrorLog entry = new ErrorLog();
-        entry.setLogDate(now.toLocalDate());
-        entry.setLogTime(now.format(TIME_FORMAT));
-        entry.setProgramId(PROGRAM_ID);
-        entry.setTransactionId(TRANSACTION_ID);
-        entry.setLocationCode(location.getCode());
-        entry.setLevel(location.getLevel());
-        entry.setSubsystem(location.getSubsystem());
-        entry.setErrorCode1(truncate(errorCode1, MAX_CODE_LENGTH));
-        entry.setErrorCode2(truncate(errorCode2, MAX_CODE_LENGTH));
-        entry.setMessage(message);
-        entry.setEventKey(truncate(eventKey, MAX_EVENT_KEY_LENGTH));
-
-        ErrorLog saved = errorLogRepository.saveAndFlush(entry);
-        emit(saved);
-        return saved;
-    }
-
-    private void emit(ErrorLog entry) {
-        String line = "error_log program_id={} transaction_id={} location_code={} level={} subsystem={} "
-                + "error_code_1={} error_code_2={} message=\"{}\" event_key={}";
-        Object[] fields = {entry.getProgramId(), entry.getTransactionId(), entry.getLocationCode(),
-                entry.getLevel(), entry.getSubsystem(), entry.getErrorCode1(), entry.getErrorCode2(),
-                entry.getMessage(), mask(entry.getEventKey())};
-        switch (entry.getLevel()) {
-            case CRITICAL -> log.error(line, fields);
-            case WARNING -> log.warn(line, fields);
-        }
-    }
-
-    /**
-     * Esconde a chave do evento (pode ser o numero do cartao): mantem so os ultimos caracteres.
-     */
-    static String mask(String eventKey) {
-        if (eventKey == null || eventKey.isEmpty()) {
-            return "";
-        }
-        if (eventKey.length() <= VISIBLE_KEY_CHARS) {
-            return "*".repeat(eventKey.length());
-        }
-        int hidden = eventKey.length() - VISIBLE_KEY_CHARS;
-        return "*".repeat(hidden) + eventKey.substring(hidden);
-    }
-
-    private static String truncate(String value, int max) {
-        if (value == null || value.length() <= max) {
-            return value;
-        }
-        return value.substring(0, max);
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/FraudRejectionRule.java
-```python
-package com.example.demo.enums;
-
-/**
- * Regras de rejeicao de um evento de fraude, na ordem de avaliacao do UC-1: a primeira violada e a
- * registrada (BR-12). Cada regra traz o campo do evento e a mensagem (ate 50 caracteres) gravados no
- * aviso A006.
- */
-public enum FraudRejectionRule {
-
-    CARD_NUMBER_MISSING("card_number", "BR-2 CARD NUMBER MISSING"),
-    AUTH_TIMESTAMP_MISSING("auth_timestamp", "BR-2 AUTH TIMESTAMP MISSING"),
-    CARD_NUMBER_LENGTH("card_number", "BR-2 CARD NUMBER NOT 16 CHARACTERS"),
-    AUTH_TIMESTAMP_NOT_UTC("auth_timestamp", "BR-3 AUTH TIMESTAMP OFFSET NOT UTC"),
-    AUTH_TIMESTAMP_INVALID("auth_timestamp", "BR-3 AUTH TIMESTAMP INVALID DATE OR TIME"),
-    TRANSACTION_ID_MISSING("transaction_id", "BR-4 TRANSACTION ID MISSING"),
-    TRANSACTION_AMOUNT_INVALID("transaction_amount", "BR-7 TRANSACTION AMT NEGATIVE OR NOT NUMERIC"),
-    TRANSACTION_AMOUNT_ZERO("transaction_amount", "BR-7 TRANSACTION AMT ZERO"),
-    APPROVED_AMOUNT_INVALID("approved_amount", "BR-7 APPROVED AMT MISSING NEGATIVE OR NOT NUMERIC"),
-    APPROVED_AMOUNT_EXCEEDS("approved_amount", "BR-7 APPROVED AMT EXCEEDS TRANSACTION AMT"),
-    ACCOUNT_ID_MISSING("account_id", "BR-8 ACCOUNT ID MISSING OR WITHOUT DIGITS"),
-    ACCOUNT_ID_NEGATIVE("account_id", "BR-8 ACCOUNT ID NEGATIVE"),
-    ACCOUNT_ID_TOO_LARGE("account_id", "BR-8 ACCOUNT ID ABOVE 11 DIGITS"),
-    CUSTOMER_ID_MISSING("customer_id", "BR-8 CUSTOMER ID MISSING OR WITHOUT DIGITS"),
-    CUSTOMER_ID_NEGATIVE("customer_id", "BR-8 CUSTOMER ID NEGATIVE"),
-    CUSTOMER_ID_TOO_LARGE("customer_id", "BR-8 CUSTOMER ID ABOVE 9 DIGITS"),
-    POS_ENTRY_MODE_INVALID("pos_entry_mode", "BR-6 POS ENTRY MODE OUT OF RANGE OR NOT NUMERIC");
-
-    private final String field;
-    private final String message;
-
-    FraudRejectionRule(String field, String message) {
-        this.field = field;
-        this.message = message;
-    }
-
-    public String getField() {
-        return field;
-    }
-
-    public String getMessage() {
-        return message;
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/config/ClockConfig.java
 ```python
@@ -1473,7 +1480,7 @@ public class ClockConfig {
 ```
 
 ### api/src/main/java/com/example/demo/service/AuthTimestampParser.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/FraudEventNormalizer.java
 (does not exist yet: it will be created)
