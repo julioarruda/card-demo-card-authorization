@@ -635,6 +635,25 @@ This project modernizes the legacy domain Card Authorization (IMS/DB2/MQ). Each 
 | Account & Card Master Data (`account_and_card`) | CVACT01Y.cpy, CVACT02Y.cpy, CVACT03Y.cpy, CVCUS01Y.cpy | — |
 | Security & Navigation (`security_and_navigation`) | COSGN00C.cbl | — |
 
+## The plan's contracts
+
+`contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
+
+### API-1 Consulta dos Registros de fraude de um cartão, do mais recente para o mais antigo (we offer it)
+- `POST /api/fraud-records/search` (search-fraud-records): Devolve uma página de até 5 Registros de fraude do cartão informado, na ordem do índice único (timestamp mais recente primeiro); com after_auth_timestamp, continua a partir do registro imediatamente seguinte a esse timestamp, sem passar para outro cartão; só lê. Sends FraudRecordQueryRequest. Answers 200 FraudRecordPage, 422 Error, 401 Error, 403 Error. Errors: invalid_card_number 422, invalid_after_auth_timestamp 422, unauthenticated 401, forbidden 403. Serves AC-12, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24, AC-25.
+
+### Shapes
+
+- FraudRecordQueryRequest: card_number string (ENT-1.CARDNUM), after_auth_timestamp date-time? (ENT-1.AUTHTS)
+- FraudRecordPage: records array
+- FraudRecord: card_number string (ENT-1.CARDNUM), auth_timestamp date-time (ENT-1.AUTHTS), auth_type string (ENT-1.AUTHTYPE), card_expiry_date string? (ENT-1.CARDEXPIRYDATE), message_type string? (ENT-1.MESSAGETYPE), message_source string? (ENT-1.MESSAGESOURCE), auth_id_code string? (ENT-1.AUTHIDCODE), auth_response_code string? (ENT-1.AUTHRESPCODE), auth_response_reason string? (ENT-1.AUTHRESPREASON), processing_code string? (ENT-1.PROCESSINGCODE), transaction_amount number (ENT-1.TRANSACTIONAMT), approved_amount number (ENT-1.APPROVEDAMT), merchant_category_code string? (ENT-1.MERCHANTCATEGORYCODE), acquirer_country_code string? (ENT-1.ACQRCOUNTRYCODE), merchant_id string (ENT-1.MERCHANTID), merchant_name string? (ENT-1.MERCHANTNAME), merchant_city string? (ENT-1.MERCHANTCITY), merchant_state string? (ENT-1.MERCHANTSTATE), merchant_zip string (ENT-1.MERCHANTZIP), pos_entry_mode integer? (ENT-1.POSENTRYMODE), transaction_id string (ENT-1.TRANSACTIONID), match_status string (ENT-1.MATCHSTATUS), auth_fraud string (ENT-1.AUTHFRAUD), fraud_report_date date (ENT-1.FRAUDRPTDATE), account_id number (ENT-1.ACCTID), customer_id number (ENT-1.CUSTID)
+- FraudRecordOptionalInput: auth_id_code string? (ENT-1.AUTHIDCODE), auth_response_reason string? (ENT-1.AUTHRESPREASON)
+- Error: status string, code string, message string?
+
+### Tables (postgresql)
+
+- authorization_fraud (ENT-1, follows `api/src/main/resources/db/migration/V3__Create_authorization_fraud_table.sql`): card_number char(16) PK, auth_timestamp timestamp(6) PK, auth_type char(4) NOT NULL, card_expiry_date char(4), message_type varchar, message_source varchar, auth_id_code varchar (new), auth_response_code varchar, auth_response_reason varchar (new), processing_code varchar, transaction_amount numeric(12,2) NOT NULL, approved_amount numeric(12,2) NOT NULL, merchant_category_code varchar, acquirer_country_code char(3), merchant_id char(15) NOT NULL, merchant_name varchar(22), merchant_city varchar, merchant_state varchar, merchant_zip char(9) NOT NULL, pos_entry_mode smallint, transaction_id char(15) NOT NULL, match_status char(1) NOT NULL, auth_fraud char(1) NOT NULL, fraud_report_date date NOT NULL, account_id bigint NOT NULL, customer_id bigint NOT NULL
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
@@ -691,3 +710,723 @@ Criterion IDs (AC-n; CA-n in older specs) are per feature: each acceptance test 
 Fixtures:
 
 Files:
+
+## Files the tasks touch
+
+### api/src/test/java/com/example/demo/authorization/FraudRecordStructureAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/FraudRecordQueryAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/FraudRecordQueryJwtDecoder.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/EncryptedFraudRecordDatabase.java
+(does not exist yet: it will be created)
+
+### api/src/main/resources/db/migration/V4__Fraud_record_structure_and_xauthfrd_index.sql
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/entity/AuthorizationFraud.java
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.IdClass;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.sql.Types;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import lombok.ToString;
+import org.hibernate.annotations.JdbcTypeCode;
+
+/**
+ * Registro de fraude (ENT-1, tabela {@code authorization_fraud}): o evento de autorização já normalizado, um por
+ * número do cartão e timestamp da autorização (BR-1).
+ *
+ * <p>Depois de gravado, só o indicador de fraude e a data de relato mudam (BR-13, BR-14): todas as demais colunas
+ * são {@code updatable = false}. A gravação é só por {@code persist} (nunca {@code merge}/{@code save}, que
+ * regravaria o registro inteiro) e a atualização é a de {@code AuthorizationFraudRepository} pela chave exata (D-10).
+ * Igualdade e hash pela chave.
+ */
+@Entity
+@Table(name = "authorization_fraud")
+@IdClass(AuthorizationFraudId.class)
+@Getter
+@Setter
+@ToString
+@EqualsAndHashCode(onlyExplicitlyIncluded = true)
+@NoArgsConstructor
+@AllArgsConstructor
+public class AuthorizationFraud {
+
+    /** Número do cartão, 16 caracteres (BR-2); fora do {@code toString} para não aparecer em claro no log (D-13). */
+    @Id
+    @EqualsAndHashCode.Include
+    @ToString.Exclude
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "card_number", nullable = false, updatable = false, length = 16)
+    private String cardNumber;
+
+    /** Timestamp da autorização em UTC, sem fuso, com 6 dígitos de fração (BR-3). */
+    @Id
+    @EqualsAndHashCode.Include
+    @Column(name = "auth_timestamp", nullable = false, updatable = false)
+    private LocalDateTime authTimestamp;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "auth_type", nullable = false, updatable = false, length = 4)
+    private String authType;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "card_expiry_date", updatable = false, length = 4)
+    private String cardExpiryDate;
+
+    @Column(name = "message_type", updatable = false, length = 500)
+    private String messageType;
+
+    @Column(name = "message_source", updatable = false, length = 500)
+    private String messageSource;
+
+    @Column(name = "processing_code", updatable = false, length = 500)
+    private String processingCode;
+
+    @Column(name = "merchant_category_code", updatable = false, length = 500)
+    private String merchantCategoryCode;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "acquirer_country_code", updatable = false, length = 3)
+    private String acquirerCountryCode;
+
+    /** Modo de entrada no POS, de -32768 a 32767, como recebido (BR-6); opcional. */
+    @Column(name = "pos_entry_mode", updatable = false)
+    private Short posEntryMode;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "merchant_id", nullable = false, updatable = false, length = 15)
+    private String merchantId;
+
+    /** Até 22 caracteres, sem completar, com os espaços preservados (BR-5). */
+    @Column(name = "merchant_name", updatable = false, length = 22)
+    private String merchantName;
+
+    @Column(name = "merchant_city", updatable = false, length = 500)
+    private String merchantCity;
+
+    @Column(name = "merchant_state", updatable = false, length = 500)
+    private String merchantState;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "merchant_zip", nullable = false, updatable = false, length = 9)
+    private String merchantZip;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "transaction_id", nullable = false, updatable = false, length = 15)
+    private String transactionId;
+
+    @Column(name = "transaction_amount", nullable = false, updatable = false, precision = 12, scale = 2)
+    private BigDecimal transactionAmount;
+
+    @Column(name = "approved_amount", nullable = false, updatable = false, precision = 12, scale = 2)
+    private BigDecimal approvedAmount;
+
+    @Column(name = "auth_response_code", updatable = false, length = 500)
+    private String authResponseCode;
+
+    /** Status de correspondência, Y ou N (BR-10). */
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "match_status", nullable = false, updatable = false, length = 1)
+    private String matchStatus;
+
+    /** Indicador de fraude, Y ou N (BR-9); atualizável pela atualização de BR-13. */
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "auth_fraud", nullable = false, length = 1)
+    private String authFraud;
+
+    /** Data corrente do sistema na gravação (BR-11); atualizável pela atualização de BR-13. */
+    @Column(name = "fraud_report_date", nullable = false)
+    private LocalDate fraudReportDate;
+
+    @Column(name = "account_id", nullable = false, updatable = false)
+    private Long accountId;
+
+    @Column(name = "customer_id", nullable = false, updatable = false)
+    private Long customerId;
+}
+```
+
+### api/src/main/java/com/example/demo/dto/NormalizedFraudEventDto.java
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.ToString;
+
+/**
+ * Evento de autorização com indicadores de fraude (EVT-1) já normalizado e validado, pronto para gravar no Registro
+ * de fraude (ENT-1, tabela {@code authorization_fraud}).
+ *
+ * <p>Traz os 23 campos que vêm do evento, já nos valores das colunas: textos de tamanho fixo completados ou truncados
+ * (BR-4), nome do comerciante até 22 caracteres (BR-5), campos sem regra como recebidos (BR-6), valores com 2 casas
+ * (BR-7), conta e cliente inteiros (BR-8) e indicadores Y ou N (BR-9, BR-10). A 24ª coluna, {@code fraud_report_date},
+ * não vem do evento: é a data corrente do sistema, dada pelo {@code Clock} na gravação (BR-11, D-12).
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class NormalizedFraudEventDto {
+
+    /** Número do cartão como recebido, 16 caracteres (BR-2); fora do {@code toString} (D-13). */
+    @ToString.Exclude
+    private String cardNumber;
+
+    /** Timestamp da autorização em UTC, sem fuso, com resolução de microssegundos (BR-3). */
+    private LocalDateTime authTimestamp;
+
+    /** Tipo de autorização, 4 caracteres; nulo vira 4 espaços (BR-4). */
+    private String authType;
+
+    /** Validade do cartão, 4 caracteres; nula continua nula (BR-4, D-6). */
+    private String cardExpiryDate;
+
+    /** Tipo da mensagem, como recebido (BR-6). */
+    private String messageType;
+
+    /** Origem da mensagem, como recebida (BR-6). */
+    private String messageSource;
+
+    /** Código de processamento, como recebido (BR-6). */
+    private String processingCode;
+
+    /** MCC, como recebido (BR-6). */
+    private String merchantCategoryCode;
+
+    /** Código do país adquirente, 3 caracteres; nulo continua nulo (BR-4, D-6). */
+    private String acquirerCountryCode;
+
+    /** Modo de entrada no POS, de -32768 a 32767, como recebido; nulo quando ausente, nulo ou vazio (BR-6, D-8). */
+    private Short posEntryMode;
+
+    /** ID do comerciante, 15 caracteres; nulo vira 15 espaços (BR-4). */
+    private String merchantId;
+
+    /** Nome do comerciante, até 22 caracteres, sem completar e com os espaços preservados; nulo continua nulo (BR-5). */
+    private String merchantName;
+
+    /** Cidade do comerciante, como recebida (BR-6). */
+    private String merchantCity;
+
+    /** Estado do comerciante, como recebido (BR-6). */
+    private String merchantState;
+
+    /** CEP do comerciante, 9 caracteres; nulo vira 9 espaços (BR-4). */
+    private String merchantZip;
+
+    /** ID da transação, 15 caracteres (BR-4). */
+    private String transactionId;
+
+    /** Valor da transação, maior que zero, com 2 casas (half-up, BR-7). */
+    private BigDecimal transactionAmount;
+
+    /** Valor aprovado, de zero até o valor da transação, com 2 casas (half-up, BR-7). */
+    private BigDecimal approvedAmount;
+
+    /** Código de resposta da autorização, como recebido (BR-6). */
+    private String authResponseCode;
+
+    /** Status de correspondência, "Y" ou "N" (BR-10). */
+    private String matchStatus;
+
+    /** Indicador de fraude, "Y" ou "N" (BR-9). */
+    private String authFraud;
+
+    /** Conta, de 0 a 99999999999 (BR-8). */
+    private Long accountId;
+
+    /** Cliente, de 0 a 999999999 (BR-8). */
+    private Long customerId;
+}
+```
+
+### api/src/main/java/com/example/demo/service/AuthorizationDataNormalizer.java
+```python
+// Feature: 005-marcacao-e-remocao-de-fraude-em-autorizacao
+package com.example.demo.service;
+
+import com.example.demo.dto.NormalizedFraudEventDto;
+import com.example.demo.enums.FraudRejectionRule;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.springframework.stereotype.Component;
+
+/**
+ * Regras da funcionalidade 004 para os demais dados de uma autorização, extraídas de {@link FraudEventNormalizer} sem
+ * mudar o comportamento (D-10 da 005): ID da transação, valores, modo de entrada, textos de tamanho fixo, nome do
+ * comerciante até 22 caracteres, campos como recebidos e status de correspondência.
+ *
+ * <p>Cada grupo de regras é um método público que devolve o valor normalizado ou a {@link FraudRejectionRule} da 004
+ * violada ({@link Checked}). Quem chama decide a ordem de avaliação e traduz a regra, se precisar: o normalizador do
+ * evento da 004 os chama na sua ordem (ID da transação, valores, conta e cliente, modo de entrada) e usa a regra como
+ * está; o validador da marcação de fraude da 005 os chama depois das suas próprias regras e traduz a regra para a sua.
+ *
+ * <p>O JSON é lido por um leitor próprio, com decimais exatos ({@code BigDecimal}/{@code BigInteger}, sem ponto
+ * flutuante e sem descartar zeros à direita); o {@code ObjectMapper} da aplicação não muda. O valor de um campo "como
+ * recebido" é o texto do valor JSON: texto sem {@code trim}; número ou booleano pelo seu texto.
+ *
+ * <p>O componente é puro: não usa o relógio, não toca no banco e nunca lança por conteúdo do corpo.
+ */
+@Component
+public class AuthorizationDataNormalizer {
+
+    /** Leitor exato: decimais sem ponto flutuante e sem remover zeros à direita (D-3 da 004, D-4 da 005). */
+    private static final ObjectMapper EXACT_READER = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .configure(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES, false)
+            .build();
+
+    private static final int AUTH_TYPE_LENGTH = 4;
+    private static final int CARD_EXPIRY_DATE_LENGTH = 4;
+    private static final int ACQUIRER_COUNTRY_CODE_LENGTH = 3;
+    private static final int MERCHANT_ID_LENGTH = 15;
+    private static final int MERCHANT_NAME_MAX_LENGTH = 22;
+    private static final int MERCHANT_ZIP_LENGTH = 9;
+    private static final int TRANSACTION_ID_LENGTH = 15;
+
+    private static final int AMOUNT_SCALE = 2;
+    private static final BigDecimal ZERO_AMOUNT = BigDecimal.ZERO.setScale(AMOUNT_SCALE);
+    /** Abaixo de meio centavo, o valor arredondado é zero. */
+    private static final BigDecimal HALF_CENT = new BigDecimal("0.005");
+    /**
+     * Valores com mais dígitos inteiros que isto não cabem em {@code numeric(12,2)} e não são reescalados (evita
+     * expandir um expoente enorme); a gravação os recusa como falha técnica (plano da 004, Risks).
+     */
+    private static final int MAX_AMOUNT_INTEGER_DIGITS = 100;
+
+    private static final BigInteger MIN_POS_ENTRY_MODE = BigInteger.valueOf(Short.MIN_VALUE);
+    private static final BigInteger MAX_POS_ENTRY_MODE = BigInteger.valueOf(Short.MAX_VALUE);
+    private static final Pattern INTEGER_TEXT = Pattern.compile("^[+-]?[0-9]+$");
+
+    private static final String YES = "Y";
+    private static final String NO = "N";
+    /** Valores do status de correspondência que viram "Y", por comparação exata (BR-10 e D-9 da 004). */
+    private static final Set<String> MATCH_STATUS_YES =
+            Set.of("Y", "y", "Match", "MATCH", "TRUE", "true", "1", "yes");
+
+    // ------------------------------------------------------------------ leitura do JSON (D-4 da 004)
+
+    /**
+     * O objeto JSON do corpo, lido com o leitor exato.
+     *
+     * @param body corpo como chegou
+     * @return o objeto; vazio quando o corpo é nulo, não é JSON válido ou não é um objeto JSON
+     */
+    public Optional<ObjectNode> readObject(String body) {
+        if (body == null) {
+            return Optional.empty();
+        }
+        try {
+            JsonNode node = EXACT_READER.readTree(body);
+            return node != null && node.isObject() ? Optional.of((ObjectNode) node) : Optional.empty();
+        } catch (JsonProcessingException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** Um objeto JSON vazio do leitor exato (o corpo que não é objeto JSON, no caminho por evento da 004). */
+    public ObjectNode emptyObject() {
+        return EXACT_READER.createObjectNode();
+    }
+
+    /** O texto do valor JSON do campo, como recebido; nulo quando o campo falta ou é {@code null}. */
+    public static String received(JsonNode request, String field) {
+        JsonNode node = request.get(field);
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return null;
+        }
+        if (node.isNumber()) {
+            return node.isIntegralNumber() ? node.bigIntegerValue().toString() : node.decimalValue().toString();
+        }
+        return received(node);
+    }
+
+    /**
+     * O texto de um valor JSON que não é número: texto como recebido; booleano pelo seu texto; objeto ou lista pelo seu
+     * JSON.
+     */
+    public static String received(JsonNode node) {
+        if (node.isTextual()) {
+            return node.textValue();
+        }
+        return node.isValueNode() ? node.asText() : node.toString();
+    }
+
+    /** Quantidade de caracteres (code points) do texto, como as regras de tamanho da 004 contam. */
+    public static int characters(String value) {
+        return value.codePointCount(0, value.length());
+    }
+
+    // ------------------------------------------------------------------ ID da transação (BR-4 da 004)
+
+    /**
+     * ID da transação: presente e não em branco; completado com espaços ou truncado em 15 caracteres.
+     *
+     * @return o ID com 15 caracteres ou {@link FraudRejectionRule#TRANSACTION_ID_MISSING}
+     */
+    public Checked<String> transactionId(JsonNode request) {
+        String transactionId = received(request, "transaction_id");
+        if (transactionId == null || transactionId.isBlank()) {
+            return Checked.rejected(FraudRejectionRule.TRANSACTION_ID_MISSING);
+        }
+        return Checked.valid(fixed(transactionId, TRANSACTION_ID_LENGTH));
+    }
+
+    // ------------------------------------------------------------------ valores (BR-7 e D-3 da 004)
+
+    /**
+     * Valor da transação e valor aprovado, nessa ordem: número JSON ou texto numérico, não negativo, arredondado
+     * half-up para 2 casas; a transação maior que zero; o aprovado até o valor da transação.
+     *
+     * @return os dois valores ou a primeira regra violada, na ordem {@link FraudRejectionRule#TRANSACTION_AMOUNT_INVALID},
+     *         {@link FraudRejectionRule#TRANSACTION_AMOUNT_ZERO}, {@link FraudRejectionRule#APPROVED_AMOUNT_INVALID},
+     *         {@link FraudRejectionRule#APPROVED_AMOUNT_EXCEEDS}
+     */
+    public Checked<Amounts> amounts(JsonNode request) {
+        BigDecimal transactionReceived = decimal(request.get("transaction_amount"));
+        if (transactionReceived == null || transactionReceived.signum() < 0) {
+            return Checked.rejected(FraudRejectionRule.TRANSACTION_AMOUNT_INVALID);
+        }
+        BigDecimal transactionAmount = roundToCent(transactionReceived);
+        if (transactionAmount.signum() == 0) {
+            return Checked.rejected(FraudRejectionRule.TRANSACTION_AMOUNT_ZERO);
+        }
+
+        BigDecimal approvedReceived = decimal(request.get("approved_amount"));
+        if (approvedReceived == null || approvedReceived.signum() < 0) {
+            return Checked.rejected(FraudRejectionRule.APPROVED_AMOUNT_INVALID);
+        }
+        BigDecimal approvedAmount = roundToCent(approvedReceived);
+        if (approvedAmount.compareTo(transactionAmount) > 0) {
+            return Checked.rejected(FraudRejectionRule.APPROVED_AMOUNT_EXCEEDS);
+        }
+        return Checked.valid(new Amounts(transactionAmount, approvedAmount));
+    }
+
+    /** O valor exato do número JSON ou do texto numérico; nulo quando ausente, nulo ou não numérico. */
+    private static BigDecimal decimal(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return null;
+        }
+        if (node.isNumber()) {
+            return node.isIntegralNumber() ? new BigDecimal(node.bigIntegerValue()) : node.decimalValue();
+        }
+        if (node.isTextual()) {
+            try {
+                return new BigDecimal(node.textValue());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** Arredonda half-up para o centavo um valor não negativo. */
+    private static BigDecimal roundToCent(BigDecimal value) {
+        if (value.compareTo(HALF_CENT) < 0) {
+            return ZERO_AMOUNT;
+        }
+        if (value.precision() - value.scale() > MAX_AMOUNT_INTEGER_DIGITS) {
+            return value;
+        }
+        return value.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
+    }
+
+    // ------------------------------------------------------------------ modo de entrada (BR-6 e D-8 da 004)
+
+    /**
+     * Modo de entrada no POS: inteiro JSON ou texto de inteiro de -32768 a 32767, como recebido; ausente, nulo ou vazio
+     * é nulo (válido).
+     *
+     * @return o modo (possivelmente nulo) ou {@link FraudRejectionRule#POS_ENTRY_MODE_INVALID} quando fora da faixa,
+     *         com parte decimal ou outro valor
+     */
+    public Checked<Short> posEntryMode(JsonNode request) {
+        JsonNode node = request.get("pos_entry_mode");
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return Checked.valid(null);
+        }
+        BigInteger value;
+        if (node.isIntegralNumber()) {
+            value = node.bigIntegerValue();
+        } else if (node.isTextual()) {
+            String text = node.textValue();
+            if (text.isBlank()) {
+                return Checked.valid(null);
+            }
+            if (!INTEGER_TEXT.matcher(text).matches()) {
+                return Checked.rejected(FraudRejectionRule.POS_ENTRY_MODE_INVALID);
+            }
+            value = new BigInteger(text);
+        } else {
+            return Checked.rejected(FraudRejectionRule.POS_ENTRY_MODE_INVALID);
+        }
+        if (value.compareTo(MIN_POS_ENTRY_MODE) < 0 || value.compareTo(MAX_POS_ENTRY_MODE) > 0) {
+            return Checked.rejected(FraudRejectionRule.POS_ENTRY_MODE_INVALID);
+        }
+        return Checked.valid(value.shortValueExact());
+    }
+
+    // ------------------------------------------------------------------ textos e status (BR-4, BR-5, BR-6, BR-10 da 004)
+
+    /**
+     * Preenche no {@code builder} os textos da autorização, que nunca rejeitam: tipo de autorização, validade do cartão,
+     * país adquirente, ID e CEP do comerciante em tamanho fixo (BR-4); nome do comerciante truncado em 22 caracteres
+     * (BR-5); tipo e origem da mensagem, código de processamento, MCC, cidade e estado do comerciante e código de
+     * resposta como recebidos (BR-6). Não preenche cartão, timestamp, ID da transação, valores, modo de entrada, status
+     * de correspondência, indicador de fraude, conta nem cliente.
+     *
+     * @return o mesmo {@code builder}
+     */
+    public NormalizedFraudEventDto.NormalizedFraudEventDtoBuilder texts(JsonNode request,
+            NormalizedFraudEventDto.NormalizedFraudEventDtoBuilder builder) {
+        return builder
+                .authType(fixed(nullToEmpty(received(request, "auth_type")), AUTH_TYPE_LENGTH))
+                .cardExpiryDate(fixedOrNull(received(request, "card_expiry_date"), CARD_EXPIRY_DATE_LENGTH))
+                .messageType(received(request, "message_type"))
+                .messageSource(received(request, "message_source"))
+                .processingCode(received(request, "processing_code"))
+                .merchantCategoryCode(received(request, "merchant_category_code"))
+                .acquirerCountryCode(fixedOrNull(received(request, "acquirer_country_code"),
+                        ACQUIRER_COUNTRY_CODE_LENGTH))
+                .merchantId(fixed(nullToEmpty(received(request, "merchant_id")), MERCHANT_ID_LENGTH))
+                .merchantName(truncateOrNull(received(request, "merchant_name"), MERCHANT_NAME_MAX_LENGTH))
+                .merchantCity(received(request, "merchant_city"))
+                .merchantState(received(request, "merchant_state"))
+                .merchantZip(fixed(nullToEmpty(received(request, "merchant_zip")), MERCHANT_ZIP_LENGTH))
+                .authResponseCode(received(request, "auth_response_code"));
+    }
+
+    /**
+     * Status de correspondência: "Y" quando o texto recebido é um de Y, y, Match, MATCH, TRUE, true, 1 ou yes, por
+     * comparação exata; qualquer outro, inclusive ausente ou nulo, é "N" (BR-10 e D-9 da 004; BR-11 e D-11 da 005).
+     */
+    public String matchStatus(JsonNode request) {
+        return indicator(received(request, "match_status"), MATCH_STATUS_YES);
+    }
+
+    /** "Y" quando o texto recebido está na lista, por comparação exata, sem {@code trim} nem caixa; senão "N". */
+    public static String indicator(String value, Set<String> yes) {
+        return value != null && yes.contains(value) ? YES : NO;
+    }
+
+    /** Completa com espaços à direita ou trunca, contando caracteres (BR-4 da 004). */
+    private static String fixed(String value, int length) {
+        int count = characters(value);
+        if (count >= length) {
+            return value.substring(0, value.offsetByCodePoints(0, length));
+        }
+        return value + " ".repeat(length - count);
+    }
+
+    /** Como {@link #fixed}, mas nulo continua nulo (opcionais, D-6 da 004). */
+    private static String fixedOrNull(String value, int length) {
+        return value == null ? null : fixed(value, length);
+    }
+
+    /** Trunca nos primeiros caracteres, sem completar; nulo continua nulo (BR-5 da 004). */
+    private static String truncateOrNull(String value, int maxLength) {
+        if (value == null || characters(value) <= maxLength) {
+            return value;
+        }
+        return value.substring(0, value.offsetByCodePoints(0, maxLength));
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    // ------------------------------------------------------------------ resultados
+
+    /** Valor da transação e valor aprovado, com 2 casas. */
+    public record Amounts(BigDecimal transactionAmount, BigDecimal approvedAmount) {
+    }
+
+    /**
+     * Valor normalizado de um grupo de regras ou a regra da 004 que ele viola; quando a regra é nula, o valor vale
+     * (e pode ser nulo num campo opcional).
+     *
+     * @param value     o valor normalizado; nulo quando rejeitado
+     * @param rejection a regra violada; nula quando válido
+     */
+    public record Checked<T>(T value, FraudRejectionRule rejection) {
+
+        public static <T> Checked<T> valid(T value) {
+            return new Checked<>(value, null);
+        }
+
+        public static <T> Checked<T> rejected(FraudRejectionRule rejection) {
+            return new Checked<>(null, rejection);
+        }
+
+        public boolean isValid() {
+            return rejection == null;
+        }
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/AuthorizationFraudService.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/resources/application.properties
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/java/com/example/demo/repository/AuthorizationFraudRepository.java
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.repository;
+
+import com.example.demo.entity.AuthorizationFraud;
+import com.example.demo.entity.AuthorizationFraudId;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
+
+/**
+ * Acesso ao Registro de fraude (ENT-1).
+ *
+ * <p>Estende só {@link Repository}, não {@code JpaRepository}: o registro não pode ser gravado por {@code save}, que
+ * mescla o registro inteiro (D-10, BR-13). A inserção é feita com {@code persist} por
+ * {@link JpaAuthorizationFraudStore}; aqui fica apenas a atualização do indicador de fraude e da data de relato.
+ */
+public interface AuthorizationFraudRepository extends Repository<AuthorizationFraud, AuthorizationFraudId> {
+
+    /**
+     * Atualiza só {@code auth_fraud} e {@code fraud_report_date} do registro da chave exata (cartão e timestamp),
+     * sem tocar nas demais colunas (BR-13, BR-14). Exige uma transação ativa.
+     *
+     * @return o número de linhas afetadas (0 se a chave não existe)
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE AuthorizationFraud f SET f.authFraud = :authFraud, f.fraudReportDate = :fraudReportDate"
+            + " WHERE f.cardNumber = :cardNumber AND f.authTimestamp = :authTimestamp")
+    int updateFraudIndicator(@Param("cardNumber") String cardNumber,
+            @Param("authTimestamp") LocalDateTime authTimestamp, @Param("authFraud") String authFraud,
+            @Param("fraudReportDate") LocalDate fraudReportDate);
+}
+```
+
+### api/src/main/java/com/example/demo/config/SecurityConfig.java
+```python
+package com.example.demo.config;
+
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
+
+@Configuration
+public class SecurityConfig {
+
+    /** Path of the operation mark-authorization-fraud (feature 005). */
+    static final String FRAUD_MARKING_PATH = "/api/fraud-markings";
+
+    /** The caller's own permission for the operation: the scope "fraud-marking" of the corporate identity provider. */
+    static final String FRAUD_MARKING_SCOPE = "fraud-marking";
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        AuthenticationEntryPoint unauthenticated = (request, response, exception) ->
+                writeFailure(response, HttpStatus.UNAUTHORIZED, "unauthenticated", "UNAUTHENTICATED CALLER");
+        AccessDeniedHandler forbidden = (request, response, exception) ->
+                writeFailure(response, HttpStatus.FORBIDDEN, "forbidden", "CALLER WITHOUT FRAUD MARKING PERMISSION");
+
+        http.csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers(FRAUD_MARKING_PATH).hasAuthority("SCOPE_" + FRAUD_MARKING_SCOPE)
+                .anyRequest().permitAll()
+            )
+            .oauth2ResourceServer(oauth2 -> oauth2
+                .jwt(Customizer.withDefaults())
+                .authenticationEntryPoint(unauthenticated)
+                .accessDeniedHandler(forbidden)
+            )
+            .exceptionHandling(handling -> handling
+                .authenticationEntryPoint(unauthenticated)
+                .accessDeniedHandler(forbidden)
+            );
+
+        return http.build();
+    }
+
+    /** Writes the failure body {"status":"F","code":...,"message":...} as JSON. Fixed texts: nothing to escape. */
+    private static void writeFailure(HttpServletResponse response, HttpStatus status, String code, String message)
+            throws IOException {
+        response.setStatus(status.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.getWriter().write("{\"status\":\"F\",\"code\":\"" + code + "\",\"message\":\"" + message + "\"}");
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/FraudRecordQueryService.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/FraudRecordDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/FraudRecordPageDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/FraudRecordQueryErrorDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/FraudRecordQueryRejection.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/controller/FraudRecordQueryController.java
+(does not exist yet: it will be created)

@@ -7,7 +7,7 @@ Tarefas pequenas, na ordem de execução. `[P]` = pode rodar em paralelo com a a
 Marque `[x]` quando concluída. Todas as tarefas são do componente `api`; o componente `web` não é afetado.
 Não há pré-requisito P-n: a spec não tem "Supersedes" e não contradiz elemento de outra funcionalidade (ver "Impacto em funcionalidades entregues" no plano). Toda tarefa que muda algo usado pela 004 ou pela 005 roda, nela mesma, os testes dessas funcionalidades.
 
-- [ ] **T-01** Escrever os testes de aceitação de AC-1 a AC-25 (os de AC-13, AC-14, AC-16, AC-17 e AC-19 a AC-25 devem falhar). São dois arquivos próprios, cada um com `// Feature: 006-estrutura-e-indice-dos-registros-de-fraude` na primeira linha e o slug no Javadoc da classe:
+- [x] **T-01** Escrever os testes de aceitação de AC-1 a AC-25 (os de AC-13, AC-14, AC-16, AC-17 e AC-19 a AC-25 devem falhar). São dois arquivos próprios, cada um com `// Feature: 006-estrutura-e-indice-dos-registros-de-fraude` na primeira linha e o slug no Javadoc da classe:
   - `FraudRecordStructureAcceptanceTest` (AC-1 a AC-18): tabela `authorization_fraud`, índice `pk_authorization_fraud_xauthfrd` e fluxos 004/005.
   - `FraudRecordQueryAcceptanceTest` (AC-19 a AC-25): operação `search-fraud-records` (`POST /api/fraud-records/search`) por MockMvc, com a cadeia de segurança real.
 
