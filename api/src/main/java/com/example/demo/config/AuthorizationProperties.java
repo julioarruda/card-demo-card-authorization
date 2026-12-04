@@ -41,6 +41,12 @@ public class AuthorizationProperties {
     /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
     private String triggerData = "";
 
+    /**
+     * Nome da fila de eventos de autorização com indicadores de fraude (EVT-1, feature 004, D-2), lida pelo
+     * {@code JmsFraudEventListener}; padrão AUTH.FRAUD.EVENT.
+     */
+    private String fraudEventQueue = "AUTH.FRAUD.EVENT";
+
     /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
     private boolean receiverEnabled = false;
 }
