@@ -34,7 +34,7 @@ Como Gestão de fraude, quero que cada evento de autorização válido gere um �
 - Cartão fictício 9999000011112222 sem Registro de fraude para 2026-03-15 14:30:05.123456; evento válido com valor 150,00, aprovado 150,00, conta 12345678901, cliente 123456789, ID da transação TX0000000000001 [AC-1]
 - Registro existente de AC-1 para testar o timestamp um microssegundo depois [AC-2]
 - Eventos com timestamp em ISO com ms, com 7 dígitos, sem fração e Unix em microssegundos (1773585005123456) [AC-6]
-- Um meio de forçar falha técnica na gravação (armazenamento indisponível simulado) [assumption, to be approved: Os testes simulam a falha de gravação com um armazenamento substituto que falha. (if false: AC-7 não poderia ser verificado automaticamente.; basis: AC-7 exige falha técnica de gravação, que não ocorre naturalmente em teste.)]
+- Um meio de forçar falha técnica na gravação (armazenamento indisponível simulado) [assumption, approved: Os testes simulam a falha de gravação com um armazenamento substituto que falha. (if false: AC-7 não poderia ser verificado automaticamente.; basis: AC-7 exige falha técnica de gravação, que não ocorre naturalmente em teste.)]
 
 ### Depends on
 

@@ -1,0 +1,97 @@
+# Contratos de 004-registro-de-autorizacao-com-indicadores-de-fraude
+# A funcionalidade não expõe API HTTP e não consome API de parceiro. Consome um evento (EVT-1) entregue pelos
+# Processadores de pagamento, adquirentes e bandeiras (EXT-1) numa fila própria, sem resposta ao remetente (DEC-0142).
+# Grava a tabela nova authorization_fraud (ENT-1, migração V3) e a tabela existente error_log (ENT-2, migração V2).
+#
+# Leitura tolerante (plano, D-4): os campos do evento têm aqui o tipo canônico que o produtor deve enviar; o leitor
+# também aceita as representações que a spec cita (conta, cliente e valores como texto, modo de entrada como texto,
+# timestamp como número Unix em microssegundos) e as normaliza ou rejeita pelas regras da spec. Os campos que chegam
+# em forma livre e só viram o atributo depois da normalização (timestamp, indicador de fraude, status de
+# correspondência) não nomeiam o atributo: o atributo é a coluna da tabela.
+format: contracts-1
+database: postgresql
+
+apis: []
+
+events:
+  - id: EVT-1
+    title: "Evento de autorização com indicadores de fraude recebido"
+    direction: consumed
+    counterparty: EXT-1
+    channel: "Fila de eventos de autorização para o Registro de fraude (propriedade authorization.fraud-event-queue, padrão AUTH.FRAUD.EVENT)"
+    trigger: "Um sistema a montante entrega um evento de autorização de cartão: um objeto JSON em UTF-8 com os campos abaixo, já com os indicadores dos motores externos; nada é devolvido ao remetente."
+    payload: FraudAuthorizationEvent
+    realizes: [UC-1, US-1, US-2, US-3, US-4, AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24, AC-25, AC-26, AC-27, AC-28, AC-29, AC-30, AC-31, AC-32, AC-33, AC-34]
+
+shapes:
+  FraudAuthorizationEvent:
+    fields:
+      - {name: card_number, type: string, required: true, min_length: 16, max_length: 16, entity: ENT-1.CARDNUM, description: "Texto de exatamente 16 caracteres; ausente, nulo ou com outro tamanho rejeita o evento (BR-2)."}
+      - {name: auth_timestamp, type: string, required: true, description: "Timestamp da autorização em UTC: texto ISO 8601 (separador T ou espaço; fração de segundo opcional; sem deslocamento, Z ou +00:00) ou número inteiro Unix em microssegundos. Deslocamento diferente de UTC ou data/hora inexistente rejeita o evento (BR-3). Vira AUTHTS."}
+      - {name: auth_type, type: string, entity: ENT-1.AUTHTYPE, description: "Completado com espaços à direita ou truncado em 4 caracteres; nulo vira quatro espaços (BR-4)."}
+      - {name: card_expiry_date, type: string, entity: ENT-1.CARDEXPIRYDATE, description: "MMYY sem validação de conteúdo; completado ou truncado em 4 caracteres (BR-4, BR-6)."}
+      - {name: message_type, type: string, entity: ENT-1.MESSAGETYPE, description: "Registrado como recebido (BR-6)."}
+      - {name: message_source, type: string, entity: ENT-1.MESSAGESOURCE, description: "Registrado como recebido (BR-6)."}
+      - {name: processing_code, type: string, entity: ENT-1.PROCESSINGCODE, description: "Registrado como recebido (BR-6)."}
+      - {name: merchant_category_code, type: string, entity: ENT-1.MERCHANTCATEGORYCODE, description: "MCC; registrado como recebido (BR-6)."}
+      - {name: acquirer_country_code, type: string, entity: ENT-1.ACQRCOUNTRYCODE, description: "Sem verificação ISO 3166-1; completado ou truncado em 3 caracteres (BR-4, BR-6)."}
+      - {name: pos_entry_mode, type: integer, minimum: -32768, maximum: 32767, entity: ENT-1.POSENTRYMODE, description: "Inteiro de -32768 a 32767, registrado como recebido; fora da faixa ou não numérico rejeita o evento; o texto de um inteiro também é aceito (BR-6)."}
+      - {name: merchant_id, type: string, entity: ENT-1.MERCHANTID, description: "Completado ou truncado em 15 caracteres; nulo vira quinze espaços (BR-4)."}
+      - {name: merchant_name, type: string, entity: ENT-1.MERCHANTNAME, description: "Truncado nos 22 primeiros caracteres, sem completar e com os espaços preservados (BR-5)."}
+      - {name: merchant_city, type: string, entity: ENT-1.MERCHANTCITY, description: "Registrado como recebido (BR-6)."}
+      - {name: merchant_state, type: string, entity: ENT-1.MERCHANTSTATE, description: "Registrado como recebido, sem correlação com o país (BR-6)."}
+      - {name: merchant_zip, type: string, entity: ENT-1.MERCHANTZIP, description: "Completado ou truncado em 9 caracteres, sem validação de formato; nulo vira nove espaços (BR-4)."}
+      - {name: transaction_id, type: string, required: true, min_length: 1, entity: ENT-1.TRANSACTIONID, description: "Obrigatório; ausente, nulo ou vazio rejeita o evento; completado ou truncado em 15 caracteres (BR-4)."}
+      - {name: transaction_amount, type: number, required: true, entity: ENT-1.TRANSACTIONAMT, description: "Decimal exato, arredondado half-up para o centavo; negativo, não numérico ou zero rejeita o evento; o texto de um número também é aceito (BR-7)."}
+      - {name: approved_amount, type: number, required: true, entity: ENT-1.APPROVEDAMT, description: "Decimal exato, arredondado half-up para o centavo; zero é aceito; ausente, negativo, não numérico ou maior que o valor da transação já arredondado rejeita o evento; o texto de um número também é aceito (BR-7)."}
+      - {name: auth_response_code, type: string, entity: ENT-1.AUTHRESPCODE, description: "Registrado como recebido (BR-6)."}
+      - {name: match_status, type: string, description: "Valor livre do motor externo de verificação: Y, y, Match, MATCH, TRUE, true, 1 ou yes viram Y; qualquer outro valor, nulo ou ausente vira N (BR-10). Vira MATCHSTATUS."}
+      - {name: auth_fraud, type: string, description: "Valor livre do motor externo de fraude: Y, y, Flagged, FRAUD, true, TRUE, 1, yes ou F viram Y; qualquer outro valor, inclusive R, nulo ou ausente, vira N (BR-9). Vira AUTHFRAUD."}
+      - {name: fraud_report_date, type: string, description: "Ignorado e não validado: a data de relato é sempre a data do sistema (BR-11)."}
+      - {name: account_id, type: number, required: true, minimum: 0, maximum: 99999999999, entity: ENT-1.ACCTID, description: "Inteiro de até 11 dígitos; a parte decimal é descartada em direção a zero; como texto, o ponto decimal e o sinal são interpretados e depois os demais caracteres não numéricos são removidos; ausente, sem dígitos, negativo ou acima de 99999999999 rejeita o evento (BR-8)."}
+      - {name: customer_id, type: number, required: true, minimum: 0, maximum: 999999999, entity: ENT-1.CUSTID, description: "Inteiro de até 9 dígitos, com a mesma limpeza da conta; ausente, sem dígitos, negativo ou acima de 999999999 rejeita o evento (BR-8)."}
+
+stores:
+  - entity: ENT-1
+    table: authorization_fraud
+    columns:
+      - {name: card_number, type: "char(16)", primary_key: true, attribute: CARDNUM}
+      - {name: auth_timestamp, type: "timestamp(6)", primary_key: true, attribute: AUTHTS}
+      - {name: auth_type, type: "char(4)", nullable: false, attribute: AUTHTYPE}
+      - {name: card_expiry_date, type: "char(4)", nullable: true, attribute: CARDEXPIRYDATE}
+      - {name: message_type, type: "varchar(500)", nullable: true, attribute: MESSAGETYPE}
+      - {name: message_source, type: "varchar(500)", nullable: true, attribute: MESSAGESOURCE}
+      - {name: processing_code, type: "varchar(500)", nullable: true, attribute: PROCESSINGCODE}
+      - {name: merchant_category_code, type: "varchar(500)", nullable: true, attribute: MERCHANTCATEGORYCODE}
+      - {name: acquirer_country_code, type: "char(3)", nullable: true, attribute: ACQRCOUNTRYCODE}
+      - {name: pos_entry_mode, type: smallint, nullable: true, attribute: POSENTRYMODE}
+      - {name: merchant_id, type: "char(15)", nullable: false, attribute: MERCHANTID}
+      - {name: merchant_name, type: "varchar(22)", nullable: true, attribute: MERCHANTNAME}
+      - {name: merchant_city, type: "varchar(500)", nullable: true, attribute: MERCHANTCITY}
+      - {name: merchant_state, type: "varchar(500)", nullable: true, attribute: MERCHANTSTATE}
+      - {name: merchant_zip, type: "char(9)", nullable: false, attribute: MERCHANTZIP}
+      - {name: transaction_id, type: "char(15)", nullable: false, attribute: TRANSACTIONID}
+      - {name: transaction_amount, type: "numeric(12,2)", nullable: false, attribute: TRANSACTIONAMT}
+      - {name: approved_amount, type: "numeric(12,2)", nullable: false, attribute: APPROVEDAMT}
+      - {name: auth_response_code, type: "varchar(500)", nullable: true, attribute: AUTHRESPCODE}
+      - {name: match_status, type: "char(1)", nullable: false, attribute: MATCHSTATUS}
+      - {name: auth_fraud, type: "char(1)", nullable: false, attribute: AUTHFRAUD}
+      - {name: fraud_report_date, type: date, nullable: false, attribute: FRAUDRPTDATE}
+      - {name: account_id, type: bigint, nullable: false, attribute: ACCTID}
+      - {name: customer_id, type: bigint, nullable: false, attribute: CUSTID}
+  - entity: ENT-2
+    table: error_log
+    source: api/src/main/resources/db/migration/V2__Create_error_log_table.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: log_date, type: date, nullable: false, attribute: data}
+      - {name: log_time, type: "char(9)", nullable: false, attribute: hora}
+      - {name: program_id, type: "varchar(8)", nullable: false}
+      - {name: transaction_id, type: "varchar(4)", nullable: false}
+      - {name: location_code, type: "char(4)", nullable: false, attribute: "código de localização"}
+      - {name: level, type: "varchar(8)", nullable: false, attribute: "nível"}
+      - {name: subsystem, type: "varchar(4)", nullable: false}
+      - {name: error_code_1, type: "varchar(100)", nullable: true}
+      - {name: error_code_2, type: "varchar(100)", nullable: true}
+      - {name: message, type: "varchar(50)", nullable: false, attribute: mensagem}
+      - {name: event_key, type: "varchar(500)", nullable: true, attribute: "chave do evento"}
