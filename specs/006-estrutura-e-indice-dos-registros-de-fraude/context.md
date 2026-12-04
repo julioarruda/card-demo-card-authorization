@@ -1340,19 +1340,83 @@ public interface AuthorizationFraudRepository extends Repository<AuthorizationFr
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/FraudRecordQueryService.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/dto/FraudRecordDto.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/dto/FraudRecordPageDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 006-estrutura-e-indice-dos-registros-de-fraude
+package com.example.demo.dto;
+
+import java.util.List;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Uma página da consulta dos Registros de fraude ({@code FraudRecordPage} de API-1): {@code {"records": [...]}}, com
+ * de 0 a 5 registros do cartão, do timestamp mais recente para o mais antigo. A lista vazia é o fim dos resultados ou
+ * um cartão sem registros (BR-11); nunca é nula.
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class FraudRecordPageDto {
+
+    /** Os registros da página, na ordem do índice {@code pk_authorization_fraud_xauthfrd}. */
+    private List<FraudRecordDto> records;
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/FraudRecordQueryErrorDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 006-estrutura-e-indice-dos-registros-de-fraude
+package com.example.demo.dto;
+
+import com.example.demo.enums.FraudRecordQueryRejection;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Recusa da consulta dos Registros de fraude ({@code Error} de API-1): {@code {"status":"F","code":...,"message":...}},
+ * a mesma forma do {@code Error} da 005 e do corpo que a cadeia de segurança escreve no 401 e no 403. Nunca traz
+ * {@code records} nem o número do cartão.
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@JsonPropertyOrder({"status", "code", "message"})
+public class FraudRecordQueryErrorDto {
+
+    /** Status de toda recusa: a consulta foi recusada. */
+    public static final String FAILED = "F";
+
+    /** Sempre "F". */
+    private String status;
+
+    /** {@code invalid_card_number} ou {@code invalid_after_auth_timestamp}. */
+    private String code;
+
+    /** A mensagem da recusa (contracts.yaml, {@code Error.message}). */
+    private String message;
+
+    /** O corpo da recusa dada. */
+    public static FraudRecordQueryErrorDto of(FraudRecordQueryRejection rejection) {
+        return new FraudRecordQueryErrorDto(FAILED, rejection.getCode(), rejection.getMessage());
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/enums/FraudRecordQueryRejection.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/controller/FraudRecordQueryController.java
 (does not exist yet: it will be created)
