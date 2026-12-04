@@ -1,0 +1,1 @@
+A tabela de fraude guarda, por autorização, os dados do cartão, da transação, do estabelecimento e do ponto de venda, além dos indicadores de correspondência e de fraude. Um índice único por cartão (crescente) e timestamp (decrescente) impede duplicidades e mostra a autorização mais recente primeiro. O esquema, os domínios F e R e o nome do índice devem ser preservados.
