@@ -631,6 +631,23 @@ This project modernizes the legacy domain Card Authorization (IMS/DB2/MQ). Each 
 | Account & Card Master Data (`account_and_card`) | CVACT01Y.cpy, CVACT02Y.cpy, CVACT03Y.cpy, CVCUS01Y.cpy | — |
 | Security & Navigation (`security_and_navigation`) | COSGN00C.cbl | — |
 
+## The plan's contracts
+
+`contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
+
+### Shapes
+
+- FraudAuthorizationEvent: card_number string (ENT-1.CARDNUM), auth_timestamp string, auth_type string? (ENT-1.AUTHTYPE), card_expiry_date string? (ENT-1.CARDEXPIRYDATE), message_type string? (ENT-1.MESSAGETYPE), message_source string? (ENT-1.MESSAGESOURCE), processing_code string? (ENT-1.PROCESSINGCODE), merchant_category_code string? (ENT-1.MERCHANTCATEGORYCODE), acquirer_country_code string? (ENT-1.ACQRCOUNTRYCODE), pos_entry_mode integer? (ENT-1.POSENTRYMODE), merchant_id string? (ENT-1.MERCHANTID), merchant_name string? (ENT-1.MERCHANTNAME), merchant_city string? (ENT-1.MERCHANTCITY), merchant_state string? (ENT-1.MERCHANTSTATE), merchant_zip string? (ENT-1.MERCHANTZIP), transaction_id string (ENT-1.TRANSACTIONID), transaction_amount number (ENT-1.TRANSACTIONAMT), approved_amount number (ENT-1.APPROVEDAMT), auth_response_code string? (ENT-1.AUTHRESPCODE), match_status string?, auth_fraud string?, fraud_report_date string?, account_id number (ENT-1.ACCTID), customer_id number (ENT-1.CUSTID)
+
+### Tables (postgresql)
+
+- authorization_fraud (ENT-1): card_number char(16) PK, auth_timestamp timestamp(6) PK, auth_type char(4) NOT NULL, card_expiry_date char(4), message_type varchar(500), message_source varchar(500), processing_code varchar(500), merchant_category_code varchar(500), acquirer_country_code char(3), pos_entry_mode smallint, merchant_id char(15) NOT NULL, merchant_name varchar(22), merchant_city varchar(500), merchant_state varchar(500), merchant_zip char(9) NOT NULL, transaction_id char(15) NOT NULL, transaction_amount numeric(12,2) NOT NULL, approved_amount numeric(12,2) NOT NULL, auth_response_code varchar(500), match_status char(1) NOT NULL, auth_fraud char(1) NOT NULL, fraud_report_date date NOT NULL, account_id bigint NOT NULL, customer_id bigint NOT NULL
+- error_log (ENT-2, follows `api/src/main/resources/db/migration/V2__Create_error_log_table.sql`): id bigint PK, log_date date NOT NULL, log_time char(9) NOT NULL, program_id varchar(8) NOT NULL, transaction_id varchar(4) NOT NULL, location_code char(4) NOT NULL, level varchar(8) NOT NULL, subsystem varchar(4) NOT NULL, error_code_1 varchar(100), error_code_2 varchar(100), message varchar(50) NOT NULL, event_key varchar(500)
+
+### Events
+
+- EVT-1 Evento de autorização com indicadores de fraude recebido: consumed on Fila de eventos de autorização para o Registro de fraude (propriedade authorization.fraud-event-queue, padrão AUTH.FRAUD.EVENT), payload FraudAuthorizationEvent
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
@@ -680,3 +697,424 @@ Criterion IDs (AC-n; CA-n in older specs) are per feature: each acceptance test 
 Fixtures:
 
 Files:
+
+## Files the tasks touch
+
+### api/src/test/java/com/example/demo/authorization/AuthorizationFraudRecordAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationFraudStore.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/MutableClock.java
+(does not exist yet: it will be created)
+
+### api/src/main/resources/db/migration/V3__Create_authorization_fraud_table.sql
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/entity/AuthorizationFraud.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/entity/AuthorizationFraudId.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/repository/AuthorizationFraudRepository.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthorizationFraudStore.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/FraudRecordWriteException.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/repository/JpaAuthorizationFraudStore.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/ErrorLocation.java
+```python
+package com.example.demo.enums;
+
+import static com.example.demo.enums.ErrorLevel.CRITICAL;
+import static com.example.demo.enums.ErrorLevel.WARNING;
+import static com.example.demo.enums.ErrorSubsystem.APP;
+import static com.example.demo.enums.ErrorSubsystem.CICS;
+import static com.example.demo.enums.ErrorSubsystem.IMS;
+import static com.example.demo.enums.ErrorSubsystem.MQ;
+
+/**
+ * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
+ * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
+ */
+public enum ErrorLocation {
+
+    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
+    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
+    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
+    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
+    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
+
+    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
+    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
+    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
+    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
+
+    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
+    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
+    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
+    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
+    I005("I005", "IMS TERM FAILED", WARNING, IMS),
+
+    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
+    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
+    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
+    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ);
+
+    private final String code;
+    private final String message;
+    private final ErrorLevel level;
+    private final ErrorSubsystem subsystem;
+
+    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
+        this.code = code;
+        this.message = message;
+        this.level = level;
+        this.subsystem = subsystem;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public ErrorLevel getLevel() {
+        return level;
+    }
+
+    public ErrorSubsystem getSubsystem() {
+        return subsystem;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/enums/ErrorSubsystem.java
+```python
+package com.example.demo.enums;
+
+/**
+ * Subsistema de origem de um registro de erro, como no legado.
+ */
+public enum ErrorSubsystem {
+
+    APP("Application"),
+    CICS("CICS"),
+    IMS("IMS"),
+    MQ("MQ");
+
+    private final String displayName;
+
+    ErrorSubsystem(String displayName) {
+        this.displayName = displayName;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/ErrorLogService.java
+```python
+package com.example.demo.service;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.example.demo.entity.ErrorLog;
+import com.example.demo.enums.ErrorLocation;
+import com.example.demo.repository.ErrorLogRepository;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * Grava o Registro de erro (ENT-7) em transacao propria, para o registro sobreviver ao rollback da
+ * unidade de trabalho da solicitacao (D-5), e emite um log estruturado equivalente, sem o numero do
+ * cartao em claro (no log, so os quatro ultimos caracteres da chave do evento aparecem).
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class ErrorLogService {
+
+    public static final String PROGRAM_ID = "COPAUA0C";
+    public static final String TRANSACTION_ID = "CP00";
+
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HHmmssSSS");
+    private static final int MAX_CODE_LENGTH = 100;
+    private static final int MAX_EVENT_KEY_LENGTH = 500;
+    private static final int VISIBLE_KEY_CHARS = 4;
+
+    private final ErrorLogRepository errorLogRepository;
+
+    /**
+     * Registra uma ocorrencia sem codigos de erro de fila.
+     */
+    public ErrorLog record(ErrorLocation location, String eventKey) {
+        return record(location, eventKey, null, null);
+    }
+
+    /**
+     * Registra uma ocorrencia do catalogo, com a chave do evento (numero do cartao ou ID da conta,
+     * como chegou; vazia se ausente) e os dois codigos de erro devolvidos pela fila, se houver.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ErrorLog record(ErrorLocation location, String eventKey, String errorCode1, String errorCode2) {
+        LocalDateTime now = LocalDateTime.now();
+
+        ErrorLog entry = new ErrorLog();
+        entry.setLogDate(now.toLocalDate());
+        entry.setLogTime(now.format(TIME_FORMAT));
+        entry.setProgramId(PROGRAM_ID);
+        entry.setTransactionId(TRANSACTION_ID);
+        entry.setLocationCode(location.getCode());
+        entry.setLevel(location.getLevel());
+        entry.setSubsystem(location.getSubsystem());
+        entry.setErrorCode1(truncate(errorCode1, MAX_CODE_LENGTH));
+        entry.setErrorCode2(truncate(errorCode2, MAX_CODE_LENGTH));
+        entry.setMessage(location.getMessage());
+        entry.setEventKey(truncate(eventKey, MAX_EVENT_KEY_LENGTH));
+
+        ErrorLog saved = errorLogRepository.saveAndFlush(entry);
+        emit(saved);
+        return saved;
+    }
+
+    private void emit(ErrorLog entry) {
+        String line = "error_log program_id={} transaction_id={} location_code={} level={} subsystem={} "
+                + "error_code_1={} error_code_2={} message=\"{}\" event_key={}";
+        Object[] fields = {entry.getProgramId(), entry.getTransactionId(), entry.getLocationCode(),
+                entry.getLevel(), entry.getSubsystem(), entry.getErrorCode1(), entry.getErrorCode2(),
+                entry.getMessage(), mask(entry.getEventKey())};
+        switch (entry.getLevel()) {
+            case CRITICAL -> log.error(line, fields);
+            case WARNING -> log.warn(line, fields);
+        }
+    }
+
+    /**
+     * Esconde a chave do evento (pode ser o numero do cartao): mantem so os ultimos caracteres.
+     */
+    static String mask(String eventKey) {
+        if (eventKey == null || eventKey.isEmpty()) {
+            return "";
+        }
+        if (eventKey.length() <= VISIBLE_KEY_CHARS) {
+            return "*".repeat(eventKey.length());
+        }
+        int hidden = eventKey.length() - VISIBLE_KEY_CHARS;
+        return "*".repeat(hidden) + eventKey.substring(hidden);
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null || value.length() <= max) {
+            return value;
+        }
+        return value.substring(0, max);
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/enums/FraudRejectionRule.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/config/ClockConfig.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthTimestampParser.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/FraudEventNormalizer.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/NormalizedFraudEventDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthorizationFraudService.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/messaging/JmsFraudEventListener.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.config;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/**
+ * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
+ *
+ * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
+ * faltar por completo.
+ */
+@Data
+@Component
+@ConfigurationProperties(prefix = "authorization")
+public class AuthorizationProperties {
+
+    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
+    private long lockWaitMs = 10_000L;
+
+    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
+    private long replyValidityMs = 50_000L;
+
+    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
+    private int acceptedSize = 500;
+
+    /**
+     * Nome da fila de requisição monitorada pelo gatilho (EXT-1, D-4): o lançador verifica, sem consumir, se há
+     * solicitações nela e, havendo, inicia um ciclo com essa fila no gatilho. O ciclo só usa a fila do gatilho,
+     * nunca esta propriedade (AC-8).
+     */
+    private String requestQueue = "AUTH.REQUEST";
+
+    /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
+    private int maxConcurrentCycles = 1;
+
+    /** Intervalo, em ms, entre as verificações do gatilho (D-4); padrão 1 000. */
+    private long triggerCheckIntervalMs = 1_000L;
+
+    /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
+    private String triggerData = "";
+
+    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
+    private boolean receiverEnabled = false;
+}
+```
+
+### api/src/main/resources/application.properties
+```python
+spring.application.name=demo
+
+# =================================================================
+# DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your PostgreSQL database
+# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
+# spring.datasource.username=postgres
+# spring.datasource.password=adminadmin
+# spring.datasource.driver-class-name=org.postgresql.Driver
+
+# =================================================================
+# H2 DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your H2 database
+spring.datasource.url=jdbc:h2:mem:testdb
+spring.datasource.driver-class-name=org.h2.Driver
+spring.h2.console.enabled=true
+
+# =================================================================
+# JPA/HIBERNATE CONFIGURATION
+# =================================================================
+# Hibernate ddl auto (validate in production, create-drop for dev/test)
+spring.jpa.hibernate.ddl-auto=validate
+# Show SQL statements in logs (set to false in production)
+spring.jpa.show-sql=true
+# Format SQL statements for better readability
+spring.jpa.properties.hibernate.format_sql=true
+# PostgreSQL dialect
+# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
+# Database platform
+# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
+
+# =================================================================
+# FLYWAY CONFIGURATION
+# =================================================================
+# Flyway migration locations
+spring.flyway.locations=classpath:db/migration
+# Create flyway_schema_history table if it doesn't exist
+spring.flyway.baseline-on-migrate=true
+# Enable flyway
+spring.flyway.enabled=true
+
+# =================================================================
+# LOGGING CONFIGURATION
+# =================================================================
+# Root logging level
+logging.level.root=INFO
+# Application specific logging
+logging.level.com.example.demo=DEBUG
+# Hibernate SQL logging
+logging.level.org.hibernate.SQL=DEBUG
+logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
+
+# =================================================================
+# SERVER CONFIGURATION
+# =================================================================
+# Server port (default is 8080)
+server.port=8080
+# Context path (optional, adds prefix to all endpoints)
+# server.servlet.context-path=/api
+
+# =================================================================
+# ACTUATOR CONFIGURATION
+# =================================================================
+# Enable all actuator endpoints
+management.endpoints.web.exposure.include=*
+# Actuator base path
+management.endpoints.web.base-path=/actuator
+# Show detailed health information
+management.endpoint.health.show-details=always
+
+# =================================================================
+# DEVELOPMENT CONFIGURATION (remove in production)
+# =================================================================
+# Enable DevTools
+spring.devtools.restart.enabled=true
+# Live reload
+spring.devtools.livereload.enabled=true
+
+# =================================================================
+# SWAGGER CONFIGURATION
+# =================================================================
+springdoc.api-docs.path=/api-docs
+springdoc.swagger-ui.path=/swagger-ui.html
+springdoc.swagger-ui.enabled=true
+springdoc.show-actuator=false
+
+# =================================================================
+# AUTHORIZATION CONFIGURATION (feature 001)
+# =================================================================
+# Time to wait for the pending authorization summary when another processing holds the lock (ms)
+authorization.lock-wait-ms=10000
+# Validity of the reply message on the reply queue; replies are non-persistent (ms)
+authorization.reply-validity-ms=50000
+# Accepted size of an inbound request, in characters
+authorization.accepted-size=500
+# Name of the request queue monitored by the trigger (feature 002): when it has requests, a cycle is started
+authorization.request-queue=AUTH.REQUEST
+# The cycle launcher and the JMS adapters do not start on their own unless enabled
+authorization.receiver-enabled=false
+
+# =================================================================
+# AUTHORIZATION CYCLE CONFIGURATION (feature 002)
+# =================================================================
+# Maximum number of cycles running at the same time on the monitored queue
+authorization.max-concurrent-cycles=1
+# Interval between the trigger checks of the monitored queue (ms)
+authorization.trigger-check-interval-ms=1000
+# Trigger data carried to the cycle (no other use); empty by default
+authorization.trigger-data=
+```
