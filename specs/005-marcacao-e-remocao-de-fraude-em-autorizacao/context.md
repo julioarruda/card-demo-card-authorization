@@ -624,6 +624,24 @@ This project modernizes the legacy domain Card Authorization (IMS/DB2/MQ). Each 
 | Account & Card Master Data (`account_and_card`) | CVACT01Y.cpy, CVACT02Y.cpy, CVACT03Y.cpy, CVCUS01Y.cpy | — |
 | Security & Navigation (`security_and_navigation`) | COSGN00C.cbl | — |
 
+## The plan's contracts
+
+`contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
+
+### API-1 Marcação e remoção de fraude em autorização (COPAUS2C) (we offer it)
+- `POST /api/fraud-markings` (mark-authorization-fraud): Reporta (F) ou remove (R) a fraude de uma autorização: cria o Registro de fraude ou, se já existe para o mesmo cartão e timestamp, atualiza só o indicador e a data de relato; responde na mesma chamada com status, mensagem e os dados recebidos. Sends FraudMarkingRequest. Answers 201 FraudMarkingResponse, 200 FraudMarkingResponse, 422 FraudMarkingResponse, 500 FraudMarkingResponse, 401 Error, 403 Error. Errors: invalid_input 422, insert_failed 500, update_failed 500, unauthenticated 401, forbidden 403. Serves AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18.
+
+### Shapes
+
+- FraudMarkingRequest: action string?, card_number string (ENT-1.CARDNUM), auth_orig_date string, auth_orig_time string, auth_type string? (ENT-1.AUTHTYPE), card_expiry_date string? (ENT-1.CARDEXPIRYDATE), message_type string? (ENT-1.MESSAGETYPE), message_source string? (ENT-1.MESSAGESOURCE), processing_code string? (ENT-1.PROCESSINGCODE), merchant_category_code string? (ENT-1.MERCHANTCATEGORYCODE), acquirer_country_code string? (ENT-1.ACQRCOUNTRYCODE), pos_entry_mode integer? (ENT-1.POSENTRYMODE), merchant_id string? (ENT-1.MERCHANTID), merchant_name string? (ENT-1.MERCHANTNAME), merchant_city string? (ENT-1.MERCHANTCITY), merchant_state string? (ENT-1.MERCHANTSTATE), merchant_zip string? (ENT-1.MERCHANTZIP), transaction_id string (ENT-1.TRANSACTIONID), transaction_amount number (ENT-1.TRANSACTIONAMT), approved_amount number (ENT-1.APPROVEDAMT), auth_response_code string? (ENT-1.AUTHRESPCODE), match_status string?, auth_fraud string?, account_id number (ENT-1.ACCTID), customer_id number (ENT-1.CUSTID)
+- FraudMarkingResponse: status string, message string, error_code string?, request object?
+- Error: status string, code string, message string?
+
+### Tables (postgresql)
+
+- authorization_fraud (ENT-1, follows `api/src/main/resources/db/migration/V3__Create_authorization_fraud_table.sql`): card_number char(16) PK, auth_timestamp timestamp(6) PK, auth_type char(4) NOT NULL, card_expiry_date char(4), message_type varchar(500), message_source varchar(500), processing_code varchar(500), merchant_category_code varchar(500), acquirer_country_code char(3), pos_entry_mode smallint, merchant_id char(15) NOT NULL, merchant_name varchar(22), merchant_city varchar(500), merchant_state varchar(500), merchant_zip char(9) NOT NULL, transaction_id char(15) NOT NULL, transaction_amount numeric(12,2) NOT NULL, approved_amount numeric(12,2) NOT NULL, auth_response_code varchar(500), match_status char(1) NOT NULL, auth_fraud char(1) NOT NULL, fraud_report_date date NOT NULL, account_id bigint NOT NULL, customer_id bigint NOT NULL
+- error_log (ENT-2, follows `api/src/main/resources/db/migration/V2__Create_error_log_table.sql`): id bigint PK, log_date date NOT NULL, log_time char(9) NOT NULL, program_id varchar(8) NOT NULL, transaction_id varchar(4) NOT NULL, location_code char(4) NOT NULL, level varchar(8) NOT NULL, subsystem varchar(4) NOT NULL, error_code_1 varchar(100), error_code_2 varchar(100), message varchar(50) NOT NULL, event_key varchar(500)
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
@@ -679,3 +697,710 @@ Criterion IDs (AC-n; CA-n in older specs) are per feature: each acceptance test 
 Fixtures:
 
 Files:
+
+## Files the tasks touch
+
+### api/src/test/java/com/example/demo/authorization/FraudMarkingAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/ScriptedFraudMarkingStore.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/StubJwtDecoder.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthorizationDataNormalizer.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/FraudEventNormalizer.java
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.service;
+
+import com.example.demo.dto.NormalizedFraudEventDto;
+import com.example.demo.enums.FraudRejectionRule;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.springframework.stereotype.Component;
+
+/**
+ * Lê, normaliza e valida o evento de autorização com indicadores de fraude (EVT-1, {@code FraudAuthorizationEvent}),
+ * sem tocar no banco (BR-2 a BR-10, NFR-3).
+ *
+ * <p>Avalia na ordem do UC-1 e para na primeira {@link FraudRejectionRule} violada (BR-12): cartão e timestamp
+ * presentes, cartão com 16 caracteres, timestamp ({@link AuthTimestampParser}), ID da transação, valores, conta,
+ * cliente e modo de entrada. O resultado traz sempre a chave do evento, {@code <cartão como recebido>|<timestamp como
+ * recebido>} (ausente ou nulo é vazio; corpo que não é objeto JSON dá {@code "|"}).
+ *
+ * <p>O JSON é lido por um leitor próprio, com decimais exatos ({@code BigDecimal}/{@code BigInteger}, sem ponto
+ * flutuante e sem descartar zeros à direita); o {@code ObjectMapper} da aplicação não muda (D-3, D-4). O valor de um
+ * campo "como recebido" é o texto do valor JSON: texto sem {@code trim}; número ou booleano pelo seu texto (D-4).
+ * A data de relato do evento ({@code fraud_report_date}) não é lida (BR-11).
+ *
+ * <p>O normalizador é puro: não usa o relógio e nunca lança por conteúdo do corpo.
+ */
+@Component
+public class FraudEventNormalizer {
+
+    /** Leitor só deste evento: decimais exatos, sem ponto flutuante (D-3). */
+    private static final ObjectMapper EVENT_READER = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .configure(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES, false)
+            .build();
+
+    private static final String KEY_SEPARATOR = "|";
+
+    private static final int CARD_NUMBER_LENGTH = 16;
+    private static final int AUTH_TYPE_LENGTH = 4;
+    private static final int CARD_EXPIRY_DATE_LENGTH = 4;
+    private static final int ACQUIRER_COUNTRY_CODE_LENGTH = 3;
+    private static final int MERCHANT_ID_LENGTH = 15;
+    private static final int MERCHANT_NAME_MAX_LENGTH = 22;
+    private static final int MERCHANT_ZIP_LENGTH = 9;
+    private static final int TRANSACTION_ID_LENGTH = 15;
+
+    private static final int AMOUNT_SCALE = 2;
+    private static final BigDecimal ZERO_AMOUNT = BigDecimal.ZERO.setScale(AMOUNT_SCALE);
+    /** Abaixo de meio centavo, o valor arredondado é zero. */
+    private static final BigDecimal HALF_CENT = new BigDecimal("0.005");
+    /**
+     * Valores com mais dígitos inteiros que isto não cabem em {@code numeric(12,2)} e não são reescalados (evita
+     * expandir um expoente enorme); a gravação os recusa como falha técnica (plano, Risks).
+     */
+    private static final int MAX_AMOUNT_INTEGER_DIGITS = 100;
+
+    private static final BigInteger MAX_ACCOUNT_ID = new BigInteger("99999999999");
+    private static final BigInteger MAX_CUSTOMER_ID = new BigInteger("999999999");
+
+    private static final BigInteger MIN_POS_ENTRY_MODE = BigInteger.valueOf(Short.MIN_VALUE);
+    private static final BigInteger MAX_POS_ENTRY_MODE = BigInteger.valueOf(Short.MAX_VALUE);
+    private static final Pattern INTEGER_TEXT = Pattern.compile("^[+-]?[0-9]+$");
+
+    private static final String YES = "Y";
+    private static final String NO = "N";
+    /** Valores do indicador de fraude que viram "Y", por comparação exata (BR-9, D-9). */
+    private static final Set<String> AUTH_FRAUD_YES =
+            Set.of("Y", "y", "Flagged", "FRAUD", "true", "TRUE", "1", "yes", "F");
+    /** Valores do status de correspondência que viram "Y", por comparação exata (BR-10, D-9). */
+    private static final Set<String> MATCH_STATUS_YES =
+            Set.of("Y", "y", "Match", "MATCH", "TRUE", "true", "1", "yes");
+
+    private final AuthTimestampParser timestampParser;
+
+    public FraudEventNormalizer(AuthTimestampParser timestampParser) {
+        this.timestampParser = timestampParser;
+    }
+
+    /**
+     * Normaliza e valida um evento.
+     *
+     * @param body corpo do evento, como chegou; nulo ou que não é um objeto JSON é um evento sem cartão e sem
+     *             timestamp (D-4)
+     * @return o evento normalizado ou a primeira regra violada, sempre com a chave do evento
+     */
+    public Result normalize(String body) {
+        JsonNode event = readObject(body);
+
+        String cardNumber = received(event, "card_number");
+        String authTimestamp = received(event, "auth_timestamp");
+        String eventKey = nullToEmpty(cardNumber) + KEY_SEPARATOR + nullToEmpty(authTimestamp);
+
+        // UC-1, passo 2: cartão e timestamp presentes, cartão com 16 caracteres (BR-2)
+        if (cardNumber == null) {
+            return Result.rejected(eventKey, FraudRejectionRule.CARD_NUMBER_MISSING);
+        }
+        if (authTimestamp == null || authTimestamp.isBlank()) {
+            return Result.rejected(eventKey, FraudRejectionRule.AUTH_TIMESTAMP_MISSING);
+        }
+        if (characters(cardNumber) != CARD_NUMBER_LENGTH) {
+            return Result.rejected(eventKey, FraudRejectionRule.CARD_NUMBER_LENGTH);
+        }
+
+        // UC-1, passo 3: timestamp em UTC com 6 dígitos de fração (BR-3)
+        AuthTimestampParser.Result timestamp = timestampParser.parse(authTimestamp);
+        if (!timestamp.isValid()) {
+            return Result.rejected(eventKey, timestamp.rejection());
+        }
+
+        // UC-1, passo 5, na ordem de FraudRejectionRule
+        String transactionId = received(event, "transaction_id");
+        if (transactionId == null || transactionId.isBlank()) {
+            return Result.rejected(eventKey, FraudRejectionRule.TRANSACTION_ID_MISSING);
+        }
+
+        BigDecimal transactionReceived = decimal(event.get("transaction_amount"));
+        if (transactionReceived == null || transactionReceived.signum() < 0) {
+            return Result.rejected(eventKey, FraudRejectionRule.TRANSACTION_AMOUNT_INVALID);
+        }
+        BigDecimal transactionAmount = roundToCent(transactionReceived);
+        if (transactionAmount.signum() == 0) {
+            return Result.rejected(eventKey, FraudRejectionRule.TRANSACTION_AMOUNT_ZERO);
+        }
+
+        BigDecimal approvedReceived = decimal(event.get("approved_amount"));
+        if (approvedReceived == null || approvedReceived.signum() < 0) {
+            return Result.rejected(eventKey, FraudRejectionRule.APPROVED_AMOUNT_INVALID);
+        }
+        BigDecimal approvedAmount = roundToCent(approvedReceived);
+        if (approvedAmount.compareTo(transactionAmount) > 0) {
+            return Result.rejected(eventKey, FraudRejectionRule.APPROVED_AMOUNT_EXCEEDS);
+        }
+
+        Parsed<Long> accountId = identifier(event.get("account_id"), MAX_ACCOUNT_ID,
+                FraudRejectionRule.ACCOUNT_ID_MISSING, FraudRejectionRule.ACCOUNT_ID_NEGATIVE,
+                FraudRejectionRule.ACCOUNT_ID_TOO_LARGE);
+        if (accountId.rejection() != null) {
+            return Result.rejected(eventKey, accountId.rejection());
+        }
+
+        Parsed<Long> customerId = identifier(event.get("customer_id"), MAX_CUSTOMER_ID,
+                FraudRejectionRule.CUSTOMER_ID_MISSING, FraudRejectionRule.CUSTOMER_ID_NEGATIVE,
+                FraudRejectionRule.CUSTOMER_ID_TOO_LARGE);
+        if (customerId.rejection() != null) {
+            return Result.rejected(eventKey, customerId.rejection());
+        }
+
+        Parsed<Short> posEntryMode = posEntryMode(event.get("pos_entry_mode"));
+        if (posEntryMode.rejection() != null) {
+            return Result.rejected(eventKey, posEntryMode.rejection());
+        }
+
+        // UC-1, passo 4: textos, indicadores e campos como recebidos (nenhum deles rejeita)
+        NormalizedFraudEventDto normalized = NormalizedFraudEventDto.builder()
+                .cardNumber(cardNumber)
+                .authTimestamp(timestamp.value())
+                .authType(fixed(nullToEmpty(received(event, "auth_type")), AUTH_TYPE_LENGTH))
+                .cardExpiryDate(fixedOrNull(received(event, "card_expiry_date"), CARD_EXPIRY_DATE_LENGTH))
+                .messageType(received(event, "message_type"))
+                .messageSource(received(event, "message_source"))
+                .processingCode(received(event, "processing_code"))
+                .merchantCategoryCode(received(event, "merchant_category_code"))
+                .acquirerCountryCode(fixedOrNull(received(event, "acquirer_country_code"),
+                        ACQUIRER_COUNTRY_CODE_LENGTH))
+                .posEntryMode(posEntryMode.value())
+                .merchantId(fixed(nullToEmpty(received(event, "merchant_id")), MERCHANT_ID_LENGTH))
+                .merchantName(truncateOrNull(received(event, "merchant_name"), MERCHANT_NAME_MAX_LENGTH))
+                .merchantCity(received(event, "merchant_city"))
+                .merchantState(received(event, "merchant_state"))
+                .merchantZip(fixed(nullToEmpty(received(event, "merchant_zip")), MERCHANT_ZIP_LENGTH))
+                .transactionId(fixed(transactionId, TRANSACTION_ID_LENGTH))
+                .transactionAmount(transactionAmount)
+                .approvedAmount(approvedAmount)
+                .authResponseCode(received(event, "auth_response_code"))
+                .matchStatus(indicator(received(event, "match_status"), MATCH_STATUS_YES))
+                .authFraud(indicator(received(event, "auth_fraud"), AUTH_FRAUD_YES))
+                .accountId(accountId.value())
+                .customerId(customerId.value())
+                .build();
+        return Result.valid(eventKey, normalized);
+    }
+
+    // ------------------------------------------------------------------ leitura do JSON (D-4)
+
+    /** O objeto JSON do corpo; qualquer outro corpo (nulo, inválido, não objeto) vira um objeto vazio. */
+    private static JsonNode readObject(String body) {
+        if (body == null) {
+            return EVENT_READER.createObjectNode();
+        }
+        try {
+            JsonNode node = EVENT_READER.readTree(body);
+            return node != null && node.isObject() ? node : EVENT_READER.createObjectNode();
+        } catch (JsonProcessingException e) {
+            return EVENT_READER.createObjectNode();
+        }
+    }
+
+    /** O texto do valor JSON do campo, como recebido; nulo quando o campo falta ou é {@code null}. */
+    private static String received(JsonNode event, String field) {
+        JsonNode node = event.get(field);
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return null;
+        }
+        if (node.isTextual()) {
+            return node.textValue();
+        }
+        if (node.isNumber()) {
+            return node.isIntegralNumber() ? node.bigIntegerValue().toString() : node.decimalValue().toString();
+        }
+        if (node.isValueNode()) {
+            return node.asText();
+        }
+        return node.toString();
+    }
+
+    // ------------------------------------------------------------------ valores (BR-7, D-3)
+
+    /** O valor exato do número JSON ou do texto numérico; nulo quando ausente, nulo ou não numérico. */
+    private static BigDecimal decimal(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return null;
+        }
+        if (node.isNumber()) {
+            return node.isIntegralNumber() ? new BigDecimal(node.bigIntegerValue()) : node.decimalValue();
+        }
+        if (node.isTextual()) {
+            try {
+                return new BigDecimal(node.textValue());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** Arredonda half-up para o centavo um valor não negativo. */
+    private static BigDecimal roundToCent(BigDecimal value) {
+        if (value.compareTo(HALF_CENT) < 0) {
+            return ZERO_AMOUNT;
+        }
+        if (value.precision() - value.scale() > MAX_AMOUNT_INTEGER_DIGITS) {
+            return value;
+        }
+        return value.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
+    }
+
+    // ------------------------------------------------------------------ conta e cliente (BR-8, D-7)
+
+    /**
+     * Conta ou cliente: número JSON com a parte decimal descartada (sinal negativo rejeita); texto com um "-" antes do
+     * primeiro dígito rejeita, é cortado no primeiro ponto e dele ficam só os dígitos; o limite é sobre o valor.
+     */
+    private static Parsed<Long> identifier(JsonNode node, BigInteger max, FraudRejectionRule missing,
+            FraudRejectionRule negative, FraudRejectionRule tooLarge) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return Parsed.rejected(missing);
+        }
+        BigInteger value;
+        if (node.isNumber()) {
+            BigDecimal number = node.isIntegralNumber() ? new BigDecimal(node.bigIntegerValue()) : node.decimalValue();
+            if (number.signum() < 0) {
+                return Parsed.rejected(negative);
+            }
+            if (number.compareTo(new BigDecimal(max).add(BigDecimal.ONE)) >= 0) {
+                return Parsed.rejected(tooLarge);
+            }
+            value = number.compareTo(BigDecimal.ONE) < 0 ? BigInteger.ZERO : number.setScale(0, RoundingMode.DOWN)
+                    .toBigIntegerExact();
+        } else {
+            String text = received(node);
+            int firstDigit = firstDigit(text);
+            if (firstDigit < 0) {
+                return Parsed.rejected(missing);
+            }
+            if (text.substring(0, firstDigit).indexOf('-') >= 0) {
+                return Parsed.rejected(negative);
+            }
+            int point = text.indexOf('.');
+            String digits = digitsOnly(point < 0 ? text : text.substring(0, point));
+            if (digits.isEmpty()) {
+                return Parsed.rejected(missing);
+            }
+            value = new BigInteger(digits);
+        }
+        if (value.compareTo(max) > 0) {
+            return Parsed.rejected(tooLarge);
+        }
+        return Parsed.valid(value.longValueExact());
+    }
+
+    /** O texto de um valor JSON que não é número (texto como recebido; booleano, objeto ou lista pelo seu texto). */
+    private static String received(JsonNode node) {
+        if (node.isTextual()) {
+            return node.textValue();
+        }
+        return node.isValueNode() ? node.asText() : node.toString();
+    }
+
+    private static int firstDigit(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (isAsciiDigit(text.charAt(i))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static String digitsOnly(String text) {
+        StringBuilder digits = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (isAsciiDigit(c)) {
+                digits.append(c);
+            }
+        }
+        return digits.toString();
+    }
+
+    private static boolean isAsciiDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    // ------------------------------------------------------------------ modo de entrada (BR-6, D-8)
+
+    /**
+     * Inteiro JSON ou texto de inteiro de -32768 a 32767, como recebido; ausente, nulo ou vazio é nulo; fora da faixa,
+     * com parte decimal ou outro valor rejeita.
+     */
+    private static Parsed<Short> posEntryMode(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return Parsed.valid(null);
+        }
+        BigInteger value;
+        if (node.isIntegralNumber()) {
+            value = node.bigIntegerValue();
+        } else if (node.isTextual()) {
+            String text = node.textValue();
+            if (text.isBlank()) {
+                return Parsed.valid(null);
+            }
+            if (!INTEGER_TEXT.matcher(text).matches()) {
+                return Parsed.rejected(FraudRejectionRule.POS_ENTRY_MODE_INVALID);
+            }
+            value = new BigInteger(text);
+        } else {
+            return Parsed.rejected(FraudRejectionRule.POS_ENTRY_MODE_INVALID);
+        }
+        if (value.compareTo(MIN_POS_ENTRY_MODE) < 0 || value.compareTo(MAX_POS_ENTRY_MODE) > 0) {
+            return Parsed.rejected(FraudRejectionRule.POS_ENTRY_MODE_INVALID);
+        }
+        return Parsed.valid(value.shortValueExact());
+    }
+
+    // ------------------------------------------------------------------ textos e indicadores (BR-4, BR-5, BR-9, BR-10)
+
+    /** Completa com espaços à direita ou trunca, contando caracteres (BR-4). */
+    private static String fixed(String value, int length) {
+        int count = characters(value);
+        if (count >= length) {
+            return value.substring(0, value.offsetByCodePoints(0, length));
+        }
+        return value + " ".repeat(length - count);
+    }
+
+    /** Como {@link #fixed}, mas nulo continua nulo (opcionais, D-6). */
+    private static String fixedOrNull(String value, int length) {
+        return value == null ? null : fixed(value, length);
+    }
+
+    /** Trunca nos primeiros caracteres, sem completar; nulo continua nulo (BR-5). */
+    private static String truncateOrNull(String value, int maxLength) {
+        if (value == null || characters(value) <= maxLength) {
+            return value;
+        }
+        return value.substring(0, value.offsetByCodePoints(0, maxLength));
+    }
+
+    /** "Y" quando o texto recebido está na lista, por comparação exata, sem {@code trim} nem caixa; senão "N" (D-9). */
+    private static String indicator(String value, Set<String> yes) {
+        return value != null && yes.contains(value) ? YES : NO;
+    }
+
+    private static int characters(String value) {
+        return value.codePointCount(0, value.length());
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    /** Valor lido de um campo ou a regra que ele viola; exatamente um dos dois vale, exceto o opcional nulo. */
+    private record Parsed<T>(T value, FraudRejectionRule rejection) {
+
+        static <T> Parsed<T> valid(T value) {
+            return new Parsed<>(value, null);
+        }
+
+        static <T> Parsed<T> rejected(FraudRejectionRule rejection) {
+            return new Parsed<>(null, rejection);
+        }
+    }
+
+    /**
+     * Resultado da normalização: o evento normalizado ou a primeira regra violada (exatamente um dos dois é não nulo),
+     * sempre com a chave do evento.
+     *
+     * @param eventKey  {@code <cartão como recebido>|<timestamp como recebido>}, nunca nula
+     * @param event     o evento normalizado; nulo quando rejeitado
+     * @param rejection a primeira regra violada; nula quando válido
+     */
+    public record Result(String eventKey, NormalizedFraudEventDto event, FraudRejectionRule rejection) {
+
+        public static Result valid(String eventKey, NormalizedFraudEventDto event) {
+            return new Result(eventKey, event, null);
+        }
+
+        public static Result rejected(String eventKey, FraudRejectionRule rejection) {
+            return new Result(eventKey, null, rejection);
+        }
+
+        public boolean isValid() {
+            return rejection == null;
+        }
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/AuthorizationFraudService.java
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.service;
+
+import java.time.Clock;
+import java.time.LocalDate;
+
+import org.springframework.stereotype.Service;
+
+import com.example.demo.dto.NormalizedFraudEventDto;
+import com.example.demo.entity.AuthorizationFraud;
+import com.example.demo.enums.ErrorLocation;
+import com.example.demo.enums.FraudRejectionRule;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * Registra um evento de autorização com indicadores de fraude (EVT-1) no Registro de fraude (ENT-1).
+ *
+ * <p>Um evento, uma unidade: o {@link FraudEventNormalizer} normaliza e valida sem tocar no banco; na primeira regra
+ * violada, grava um único aviso A006 com a mensagem da regra, o campo em {@code error_code_1} e a chave do evento, e
+ * termina sem tocar em {@code authorization_fraud} (BR-12). Sem rejeição, insere o registro inteiro pela porta
+ * {@link AuthorizationFraudStore}, com a data de relato do {@link Clock} (BR-11, D-12); se a chave já existe
+ * (inclusive quando outro evento da mesma chave acabou de inserir), atualiza só o indicador de fraude e a data de
+ * relato (BR-13, D-10). Qualquer outra falha na inserção ou na atualização grava um único erro crítico D001 com
+ * "FRAUD RECORD INSERT FAILED" ou "FRAUD RECORD UPDATE FAILED", o SQLState e o código do banco (BR-15, D-11).
+ *
+ * <p>O serviço não abre transação: cada operação da porta confirma ou desfaz na sua própria transação, e o Registro
+ * de erro é gravado na transação própria de {@link ErrorLogService}. Nenhuma exceção sai de {@link #register(String)}:
+ * o adaptador da fila não reentrega o evento (D-2, D-11). O número do cartão nunca aparece em claro no log (D-13).
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AuthorizationFraudService {
+
+    static final String INSERT_FAILED_MESSAGE = "FRAUD RECORD INSERT FAILED";
+    static final String UPDATE_FAILED_MESSAGE = "FRAUD RECORD UPDATE FAILED";
+
+    private final FraudEventNormalizer normalizer;
+    private final AuthorizationFraudStore fraudStore;
+    private final ErrorLogService errorLogService;
+    private final Clock clock;
+
+    /**
+     * Registra um evento, como chegou da fila.
+     *
+     * @param body corpo JSON do evento ({@code FraudAuthorizationEvent}); nulo ou inválido é rejeitado (D-4)
+     */
+    public void register(String body) {
+        String eventKey = "";
+        try {
+            FraudEventNormalizer.Result result = normalizer.normalize(body);
+            eventKey = result.eventKey();
+            if (!result.isValid()) {
+                reject(eventKey, result.rejection());
+                return;
+            }
+            write(eventKey, result.event());
+        } catch (RuntimeException e) {
+            // Nunca deveria acontecer (o normalizador não lança e as falhas de gravação já viram D001); o evento não
+            // é reentregue. Só a classe da falha vai ao log: a mensagem pode trazer o número do cartão.
+            log.error("fraud_event_unexpected_failure event_key={} exception={}", ErrorLogService.mask(eventKey),
+                    e.getClass().getName());
+        }
+    }
+
+    /** BR-12: um único aviso A006, com a mensagem da regra e o campo violado; nada é gravado no Registro de fraude. */
+    private void reject(String eventKey, FraudRejectionRule rule) {
+        recordError(ErrorLocation.A006, eventKey, rule.getMessage(), rule.getField(), null);
+    }
+
+    /** Inserção; chave duplicada vira a atualização de BR-13; outra falha vira D001 (D-10, D-11). */
+    private void write(String eventKey, NormalizedFraudEventDto event) {
+        LocalDate fraudReportDate = LocalDate.now(clock);
+        try {
+            fraudStore.insert(toRecord(event, fraudReportDate));
+            return;
+        } catch (FraudRecordWriteException e) {
+            if (!e.isDuplicateKey()) {
+                writeFailed(eventKey, INSERT_FAILED_MESSAGE, e.getSqlState(), e.getDatabaseCode());
+                return;
+            }
+        } catch (RuntimeException e) {
+            writeFailed(eventKey, INSERT_FAILED_MESSAGE, FraudRecordWriteException.NO_SQL_STATE,
+                    e.getClass().getName());
+            return;
+        }
+        update(eventKey, event, fraudReportDate);
+    }
+
+    /** BR-13: só o indicador de fraude e a data de relato do registro da chave exata. */
+    private void update(String eventKey, NormalizedFraudEventDto event, LocalDate fraudReportDate) {
+        try {
+            fraudStore.updateFraudIndicator(event.getCardNumber(), event.getAuthTimestamp(), event.getAuthFraud(),
+                    fraudReportDate);
+        } catch (FraudRecordWriteException e) {
+            writeFailed(eventKey, UPDATE_FAILED_MESSAGE, e.getSqlState(), e.getDatabaseCode());
+        } catch (RuntimeException e) {
+            writeFailed(eventKey, UPDATE_FAILED_MESSAGE, FraudRecordWriteException.NO_SQL_STATE,
+                    e.getClass().getName());
+        }
+    }
+
+    /** BR-15: um único erro crítico D001, com SQLState e código do banco. */
+    private void writeFailed(String eventKey, String message, String sqlState, String databaseCode) {
+        recordError(ErrorLocation.D001, eventKey, message, sqlState, databaseCode);
+    }
+
+    /** Grava o Registro de erro; se a própria gravação falha, só o log fica (a exceção não sai do serviço). */
+    private void recordError(ErrorLocation location, String eventKey, String message, String errorCode1,
+            String errorCode2) {
+        try {
+            errorLogService.record(location, eventKey, message, errorCode1, errorCode2);
+        } catch (RuntimeException e) {
+            log.error("error_log_write_failed location_code={} message=\"{}\" event_key={} exception={}",
+                    location.getCode(), message, ErrorLogService.mask(eventKey), e.getClass().getName());
+        }
+    }
+
+    /** O registro inteiro, com as 23 colunas do evento normalizado e a data de relato do sistema (BR-11). */
+    private static AuthorizationFraud toRecord(NormalizedFraudEventDto event, LocalDate fraudReportDate) {
+        AuthorizationFraud record = new AuthorizationFraud();
+        record.setCardNumber(event.getCardNumber());
+        record.setAuthTimestamp(event.getAuthTimestamp());
+        record.setAuthType(event.getAuthType());
+        record.setCardExpiryDate(event.getCardExpiryDate());
+        record.setMessageType(event.getMessageType());
+        record.setMessageSource(event.getMessageSource());
+        record.setProcessingCode(event.getProcessingCode());
+        record.setMerchantCategoryCode(event.getMerchantCategoryCode());
+        record.setAcquirerCountryCode(event.getAcquirerCountryCode());
+        record.setPosEntryMode(event.getPosEntryMode());
+        record.setMerchantId(event.getMerchantId());
+        record.setMerchantName(event.getMerchantName());
+        record.setMerchantCity(event.getMerchantCity());
+        record.setMerchantState(event.getMerchantState());
+        record.setMerchantZip(event.getMerchantZip());
+        record.setTransactionId(event.getTransactionId());
+        record.setTransactionAmount(event.getTransactionAmount());
+        record.setApprovedAmount(event.getApprovedAmount());
+        record.setAuthResponseCode(event.getAuthResponseCode());
+        record.setMatchStatus(event.getMatchStatus());
+        record.setAuthFraud(event.getAuthFraud());
+        record.setFraudReportDate(fraudReportDate);
+        record.setAccountId(event.getAccountId());
+        record.setCustomerId(event.getCustomerId());
+        return record;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/enums/FraudMarkingRejectionRule.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/FraudMarkingOutcome.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/ErrorLocation.java
+```python
+package com.example.demo.enums;
+
+import static com.example.demo.enums.ErrorLevel.CRITICAL;
+import static com.example.demo.enums.ErrorLevel.WARNING;
+import static com.example.demo.enums.ErrorSubsystem.APP;
+import static com.example.demo.enums.ErrorSubsystem.CICS;
+import static com.example.demo.enums.ErrorSubsystem.DB;
+import static com.example.demo.enums.ErrorSubsystem.IMS;
+import static com.example.demo.enums.ErrorSubsystem.MQ;
+
+/**
+ * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
+ * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
+ */
+public enum ErrorLocation {
+
+    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
+    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
+    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
+    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
+    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
+    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
+
+    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
+    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
+    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
+    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
+
+    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
+
+    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
+    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
+    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
+    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
+    I005("I005", "IMS TERM FAILED", WARNING, IMS),
+
+    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
+    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
+    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
+    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ);
+
+    private final String code;
+    private final String message;
+    private final ErrorLevel level;
+    private final ErrorSubsystem subsystem;
+
+    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
+        this.code = code;
+        this.message = message;
+        this.level = level;
+        this.subsystem = subsystem;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public ErrorLevel getLevel() {
+        return level;
+    }
+
+    public ErrorSubsystem getSubsystem() {
+        return subsystem;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/FraudMarkingRequestValidator.java
+(does not exist yet: it will be created)
+
+### api/pom.xml
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/java/com/example/demo/config/SecurityConfig.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/resources/application.properties
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/java/com/example/demo/service/FraudMarkingService.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/FraudMarkingResponseDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/controller/FraudMarkingController.java
+(does not exist yet: it will be created)
