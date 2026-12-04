@@ -1,11 +1,16 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "005-marcacao-e-remocao-de-fraude-em-autorizacao",
-  "graph_commit": "fc99289240f99f38f0722bba8a845a72dffb9284af5f07ad902e624fd1cb18a7",
+  "graph_commit": "e8e70f2bef0fbce45f4f0fbf5a124ffd5c70d4cf252b609dc7cd945a63d8333c",
   "documents": {
     "answers.md": "9887f196c8e39539f3f919a957a1044285bc314598a1e8ccee87557bdea8ada2",
     "request.md": "7be80af1fe6f98b4fe5e361e93c5554a6b81139d624c7863bf6743293f62bd84",
     "spec.md": "5e4414a9c694d650ee741bf821f19d9e9e0324c745646f095be90b708ab387ba"
   },
-  "approvals": []
+  "approvals": [
+    [
+      "spec",
+      "2c84ccd1b5b59bc8f5a5ef2ffe464e9b84818841d298d129f3208bd5deb2d5df"
+    ]
+  ]
 }
