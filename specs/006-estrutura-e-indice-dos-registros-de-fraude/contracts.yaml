@@ -1,0 +1,119 @@
+# Contratos de 006-estrutura-e-indice-dos-registros-de-fraude
+# A funcionalidade expõe uma operação HTTP síncrona de leitura (API-1), chamada só pelo sistema de Gestão de fraude
+# (EXT-1), autenticado pelo provedor de identidade corporativo (token JWT) e com a permissão própria da consulta (escopo
+# fraud-record-query). O número do cartão vai no corpo do POST, nunca na URL (dado pessoal, NFR-3). Não publica nem
+# consome eventos e não chama outro sistema.
+#
+# Muda a tabela existente authorization_fraud (ENT-1, criada pela migração V3 da 004) numa migração nova,
+# api/src/main/resources/db/migration/V4__Fraud_record_structure_and_xauthfrd_index.sql:
+#   - acrescenta auth_id_code e auth_response_reason (new: true), opcionais e sem limite de tamanho (DEC-0152, DEC-0157);
+#   - message_type, message_source, processing_code, merchant_category_code, merchant_city, merchant_state e
+#     auth_response_code passam de varchar(500) a varchar sem limite (BR-2, DEC-0151);
+#   - a chave (card_number, auth_timestamp) deixa de ser a constraint PRIMARY KEY e passa a ser imposta pelo índice
+#     único pk_authorization_fraud_xauthfrd (card_number ASC, auth_timestamp DESC), com o mesmo nome atual (DEC-0153):
+#     nem o PostgreSQL nem o H2 aceitam ordem DESC numa constraint PRIMARY KEY. As duas colunas continuam NOT NULL;
+#     primary_key abaixo marca essa chave lógica;
+#   - cada coluna, a tabela e o índice recebem um COMMENT com o nome do legado (mapeamento documentado, DEC-0150).
+# Os dois campos novos também passam a ser aceitos, opcionais, no evento FraudAuthorizationEvent da 004 (EVT-1 da 004)
+# e no pedido FraudMarkingRequest da 005 (API-1 da 005): ver a forma FraudRecordOptionalInput.
+format: contracts-1
+database: postgresql
+
+apis:
+  - id: API-1
+    title: "Consulta dos Registros de fraude de um cartão, do mais recente para o mais antigo"
+    direction: exposed
+    realizes: [UC-2, US-5]
+    operations:
+      - id: search-fraud-records
+        method: POST
+        path: /api/fraud-records/search
+        summary: "Devolve uma página de até 5 Registros de fraude do cartão informado, na ordem do índice único (timestamp mais recente primeiro); com after_auth_timestamp, continua a partir do registro imediatamente seguinte a esse timestamp, sem passar para outro cartão; só lê."
+        realizes: [AC-12, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24, AC-25]
+        request: FraudRecordQueryRequest
+        responses: {"200": FraudRecordPage, "422": Error, "401": Error, "403": Error}
+        errors:
+          - {code: invalid_card_number, status: 422, when: "O número do cartão está ausente (inclusive corpo vazio ou que não é objeto JSON) ou não tem exatamente 16 caracteres (BR-11); nenhum registro é devolvido."}
+          - {code: invalid_after_auth_timestamp, status: 422, when: "A continuação traz um after_auth_timestamp que não é um timestamp UTC no formato AAAA-MM-DDTHH:MM:SS.ffffffZ, com 6 dígitos de fração; nenhum registro é devolvido."}
+          - {code: unauthenticated, status: 401, when: "O chamador não está autenticado pelo provedor de identidade corporativo: sem token, token inválido ou expirado (BR-12); o pedido não é lido e nenhum registro é devolvido."}
+          - {code: forbidden, status: 403, when: "O chamador está autenticado mas não tem a permissão própria da consulta, como um analista da área de Gestão de fraude (BR-12); o pedido não é lido e nenhum registro é devolvido."}
+
+events: []
+
+shapes:
+  FraudRecordQueryRequest:
+    fields:
+      - {name: card_number, type: string, required: true, min_length: 16, max_length: 16, entity: ENT-1.CARDNUM, description: "Exatamente 16 caracteres, comparados como estão, sem remoção de espaços nem preenchimento (BR-4, BR-11)."}
+      - {name: after_auth_timestamp, type: date-time, entity: ENT-1.AUTHTS, description: "Só na continuação: o auth_timestamp do último registro recebido, exatamente como veio na resposta (UTC, 6 dígitos de fração, sufixo Z). Ausente ou nulo: primeira página."}
+  FraudRecordPage:
+    fields:
+      - {name: records, type: array, shape: FraudRecord, required: true, description: "De 0 a 5 registros do cartão, do timestamp mais recente para o mais antigo; vazio quando o cartão não tem registros ou quando a continuação passou do último registro (fim dos resultados)."}
+  FraudRecord:
+    fields:
+      - {name: card_number, type: string, required: true, min_length: 16, max_length: 16, entity: ENT-1.CARDNUM, description: "Os 16 caracteres como gravados."}
+      - {name: auth_timestamp, type: date-time, required: true, entity: ENT-1.AUTHTS, description: "UTC, sempre com 6 dígitos de fração e sufixo Z (ex.: 2026-03-14T09:00:00.000000Z); é o valor a enviar em after_auth_timestamp."}
+      - {name: auth_type, type: string, required: true, max_length: 4, entity: ENT-1.AUTHTYPE}
+      - {name: card_expiry_date, type: string, max_length: 4, entity: ENT-1.CARDEXPIRYDATE}
+      - {name: message_type, type: string, entity: ENT-1.MESSAGETYPE, description: "Sem limite de tamanho (divergência aceita, DEC-0151)."}
+      - {name: message_source, type: string, entity: ENT-1.MESSAGESOURCE, description: "Sem limite de tamanho (DEC-0151)."}
+      - {name: auth_id_code, type: string, entity: ENT-1.AUTHIDCODE, description: "Opcional, sem limite de tamanho (DEC-0152, DEC-0157); nulo quando a origem não o enviou."}
+      - {name: auth_response_code, type: string, entity: ENT-1.AUTHRESPCODE, description: "Sem limite de tamanho (DEC-0151)."}
+      - {name: auth_response_reason, type: string, entity: ENT-1.AUTHRESPREASON, description: "Opcional, sem limite de tamanho (DEC-0152, DEC-0157); nulo quando a origem não o enviou."}
+      - {name: processing_code, type: string, entity: ENT-1.PROCESSINGCODE, description: "Sem limite de tamanho (DEC-0151)."}
+      - {name: transaction_amount, type: number, required: true, entity: ENT-1.TRANSACTIONAMT, description: "Decimal exato com 2 casas."}
+      - {name: approved_amount, type: number, required: true, entity: ENT-1.APPROVEDAMT, description: "Decimal exato com 2 casas; pode diferir do valor da transação (aprovação parcial)."}
+      - {name: merchant_category_code, type: string, entity: ENT-1.MERCHANTCATEGORYCODE, description: "MCC; sem limite de tamanho (DEC-0151)."}
+      - {name: acquirer_country_code, type: string, max_length: 3, entity: ENT-1.ACQRCOUNTRYCODE}
+      - {name: merchant_id, type: string, required: true, max_length: 15, entity: ENT-1.MERCHANTID}
+      - {name: merchant_name, type: string, max_length: 22, entity: ENT-1.MERCHANTNAME}
+      - {name: merchant_city, type: string, entity: ENT-1.MERCHANTCITY, description: "Sem limite de tamanho (DEC-0151)."}
+      - {name: merchant_state, type: string, entity: ENT-1.MERCHANTSTATE, description: "Sem limite de tamanho (DEC-0151)."}
+      - {name: merchant_zip, type: string, required: true, max_length: 9, entity: ENT-1.MERCHANTZIP}
+      - {name: pos_entry_mode, type: integer, minimum: -32768, maximum: 32767, entity: ENT-1.POSENTRYMODE}
+      - {name: transaction_id, type: string, required: true, max_length: 15, entity: ENT-1.TRANSACTIONID}
+      - {name: match_status, type: string, required: true, enum: ["Y", "N"], entity: ENT-1.MATCHSTATUS}
+      - {name: auth_fraud, type: string, required: true, enum: ["Y", "N"], entity: ENT-1.AUTHFRAUD, description: "Y = F (fraude confirmada) e N = R (fraude removida), pelo mapeamento decidido (DEC-0039, DEC-0156)."}
+      - {name: fraud_report_date, type: date, required: true, entity: ENT-1.FRAUDRPTDATE}
+      - {name: account_id, type: number, required: true, minimum: 0, maximum: 99999999999, entity: ENT-1.ACCTID, description: "Inteiro de até 11 dígitos."}
+      - {name: customer_id, type: number, required: true, minimum: 0, maximum: 999999999, entity: ENT-1.CUSTID, description: "Inteiro de até 9 dígitos."}
+  FraudRecordOptionalInput:
+    fields:
+      - {name: auth_id_code, type: string, entity: ENT-1.AUTHIDCODE, description: "Campo opcional acrescentado ao FraudAuthorizationEvent (004) e ao FraudMarkingRequest (005): gravado inteiro, como recebido, sem truncar nem recusar pelo tamanho; ausente ou nulo grava vazio (BR-10)."}
+      - {name: auth_response_reason, type: string, entity: ENT-1.AUTHRESPREASON, description: "Campo opcional acrescentado ao FraudAuthorizationEvent (004) e ao FraudMarkingRequest (005): gravado inteiro, como recebido, sem truncar nem recusar pelo tamanho; ausente ou nulo grava vazio (BR-10)."}
+  Error:
+    fields:
+      - {name: status, type: string, required: true, enum: ["F"], description: "Sempre F: a consulta foi recusada."}
+      - {name: code, type: string, required: true, enum: ["invalid_card_number", "invalid_after_auth_timestamp", "unauthenticated", "forbidden"]}
+      - {name: message, type: string, description: "CARD NUMBER MUST HAVE 16 CHARACTERS, AFTER AUTH TIMESTAMP NOT A VALID UTC TIMESTAMP, UNAUTHENTICATED CALLER ou CALLER WITHOUT FRAUD RECORD QUERY PERMISSION."}
+
+stores:
+  - entity: ENT-1
+    table: authorization_fraud
+    source: api/src/main/resources/db/migration/V3__Create_authorization_fraud_table.sql
+    columns:
+      - {name: card_number, type: "char(16)", primary_key: true, attribute: CARDNUM}
+      - {name: auth_timestamp, type: "timestamp(6)", primary_key: true, attribute: AUTHTS}
+      - {name: auth_type, type: "char(4)", nullable: false, attribute: AUTHTYPE}
+      - {name: card_expiry_date, type: "char(4)", nullable: true, attribute: CARDEXPIRYDATE}
+      - {name: message_type, type: varchar, nullable: true, attribute: MESSAGETYPE}
+      - {name: message_source, type: varchar, nullable: true, attribute: MESSAGESOURCE}
+      - {name: auth_id_code, type: varchar, nullable: true, new: true, attribute: AUTHIDCODE}
+      - {name: auth_response_code, type: varchar, nullable: true, attribute: AUTHRESPCODE}
+      - {name: auth_response_reason, type: varchar, nullable: true, new: true, attribute: AUTHRESPREASON}
+      - {name: processing_code, type: varchar, nullable: true, attribute: PROCESSINGCODE}
+      - {name: transaction_amount, type: "numeric(12,2)", nullable: false, attribute: TRANSACTIONAMT}
+      - {name: approved_amount, type: "numeric(12,2)", nullable: false, attribute: APPROVEDAMT}
+      - {name: merchant_category_code, type: varchar, nullable: true, attribute: MERCHANTCATEGORYCODE}
+      - {name: acquirer_country_code, type: "char(3)", nullable: true, attribute: ACQRCOUNTRYCODE}
+      - {name: merchant_id, type: "char(15)", nullable: false, attribute: MERCHANTID}
+      - {name: merchant_name, type: "varchar(22)", nullable: true, attribute: MERCHANTNAME}
+      - {name: merchant_city, type: varchar, nullable: true, attribute: MERCHANTCITY}
+      - {name: merchant_state, type: varchar, nullable: true, attribute: MERCHANTSTATE}
+      - {name: merchant_zip, type: "char(9)", nullable: false, attribute: MERCHANTZIP}
+      - {name: pos_entry_mode, type: smallint, nullable: true, attribute: POSENTRYMODE}
+      - {name: transaction_id, type: "char(15)", nullable: false, attribute: TRANSACTIONID}
+      - {name: match_status, type: "char(1)", nullable: false, attribute: MATCHSTATUS}
+      - {name: auth_fraud, type: "char(1)", nullable: false, attribute: AUTHFRAUD}
+      - {name: fraud_report_date, type: date, nullable: false, attribute: FRAUDRPTDATE}
+      - {name: account_id, type: bigint, nullable: false, attribute: ACCTID}
+      - {name: customer_id, type: bigint, nullable: false, attribute: CUSTID}

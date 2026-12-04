@@ -60,16 +60,24 @@ public class AuthorizationFraud {
     @Column(name = "card_expiry_date", updatable = false, length = 4)
     private String cardExpiryDate;
 
-    @Column(name = "message_type", updatable = false, length = 500)
+    @Column(name = "message_type", updatable = false)
     private String messageType;
 
-    @Column(name = "message_source", updatable = false, length = 500)
+    @Column(name = "message_source", updatable = false)
     private String messageSource;
 
-    @Column(name = "processing_code", updatable = false, length = 500)
+    /** Código de identificação da autorização (AUTHIDCODE), como recebido, sem limite de tamanho; opcional (BR-10). */
+    @Column(name = "auth_id_code", updatable = false)
+    private String authIdCode;
+
+    /** Motivo da resposta da autorização (AUTHRESPREASON), como recebido, sem limite de tamanho; opcional (BR-10). */
+    @Column(name = "auth_response_reason", updatable = false)
+    private String authResponseReason;
+
+    @Column(name = "processing_code", updatable = false)
     private String processingCode;
 
-    @Column(name = "merchant_category_code", updatable = false, length = 500)
+    @Column(name = "merchant_category_code", updatable = false)
     private String merchantCategoryCode;
 
     @JdbcTypeCode(Types.CHAR)
@@ -88,10 +96,10 @@ public class AuthorizationFraud {
     @Column(name = "merchant_name", updatable = false, length = 22)
     private String merchantName;
 
-    @Column(name = "merchant_city", updatable = false, length = 500)
+    @Column(name = "merchant_city", updatable = false)
     private String merchantCity;
 
-    @Column(name = "merchant_state", updatable = false, length = 500)
+    @Column(name = "merchant_state", updatable = false)
     private String merchantState;
 
     @JdbcTypeCode(Types.CHAR)
@@ -108,7 +116,7 @@ public class AuthorizationFraud {
     @Column(name = "approved_amount", nullable = false, updatable = false, precision = 12, scale = 2)
     private BigDecimal approvedAmount;
 
-    @Column(name = "auth_response_code", updatable = false, length = 500)
+    @Column(name = "auth_response_code", updatable = false)
     private String authResponseCode;
 
     /** Status de correspondência, Y ou N (BR-10). */

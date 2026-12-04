@@ -1,0 +1,66 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-04T20:30:59+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "145d79f6b3d8cc73",
+    "reason": "Montei a equipe com cinco ondas. Elas seguem as dependências do plano, sem paralelizar mais do que elas permitem. O T-09 ficou de fora porque não tem arquivos. - **Onda 1:** T-01 vai para o tester, que só escreve testes. - **Onda 2:** rodam juntas T-02 (migração V4, com o especialista de dados), T-04 (uma propriedade do Hibernate, com o especialista de back-end) e T-06 (segurança, também com back-end). Cada uma mexe em arquivos diferentes. - **Onda 3:** rodam juntas T-03 (entidade, normalizador e serviço, com back-end) e T-05 (consultas do repositório, com dados). - **Onda 4:** T-07 (serviço da consulta, com back-end). - **Onda 5:** T-08 (controller, com back-end). Sobre a classe de LLM: - `deep` no T-01, no T-02 e no T-07: são testes com H2 cifrado e JWT, uma migração que precisa rodar no H2 e no PostgreSQL, e regras estritas de validação e serialização das quais o T-08 depende. - `fast` no T-04, que muda só uma propriedade. - As demais tarefas usam a classe do próprio agente.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Escreva só os 4 arquivos da tarefa. Primeira linha de cada classe: `// Feature: 006-estrutura-e-indice-dos-registros-de-fraude`, e o slug também no Javadoc. Os testes precisam compilar antes da implementação (D-12): use só código que já existe (a entidade atual via `JpaAuthorizationFraudStore`, JDBC para `auth_id_code`/`auth_response_reason`, corpos JSON para `register`/`mark` e MockMvc para `POST /api/fraud-records/search`). Não referencie `FraudRecordQueryService`, os DTOs novos nem métodos novos do repositório. `FraudRecordQueryJwtDecoder` deve aceitar um token com o escopo `fraud-record-query`, um token de analista sem esse escopo (para o 403) e tratar qualquer outro como inválido (para o 401). Use a cadeia de segurança real. `EncryptedFraudRecordDatabase`: H2 em arquivo temporário com `CIPHER=AES`, migrado pelo Flyway a partir de `classpath:db/migration`, e apagado ao fim. Confira o 403 com o corpo exato `{\"status\":\"F\",\"code\":\"forbidden\",\"message\":\"CALLER WITHOUT FRAUD RECORD QUERY PERMISSION\"}`. Confira a página de 5 itens na ordem cardNumber ASC, authTimestamp DESC, o `auth_timestamp` com 6 dígitos e `Z`, os nulos escritos e os 422 `invalid_card_number` e `invalid_after_auth_timestamp`. Rode `python -m adlc tests api`: apenas AC-13, AC-14, AC-16, AC-17 e AC-19 a AC-25 podem falhar, e os testes de 001 a 005 continuam passando.",
+        "class": "deep"
+      },
+      {
+        "task": "T-02",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "Use uma sintaxe que rode igual no H2 (inclusive no arquivo com `CIPHER=AES`) e no PostgreSQL: `ALTER COLUMN ... SET DATA TYPE VARCHAR` sem tamanho e `ADD COLUMN` com as duas colunas anuláveis. Remova a constraint `pk_authorization_fraud_xauthfrd` antes de criar o índice único com o mesmo nome (card_number ASC, auth_timestamp DESC). A chave repetida deve continuar dando 23505. Coloque um `COMMENT ON COLUMN` por coluna, com o nome do legado exatamente como na tabela do plano (D-6), além de `COMMENT ON TABLE` e `COMMENT ON INDEX`. No cabeçalho, comente a feature, a troca da PK pelo índice e a reversão. Não altere V1–V3. Rode `python -m adlc tests api` e confirme que `AuthorizationFraudRecordAcceptanceTest` e `FraudMarkingAcceptanceTest` passam sem mudança.",
+        "class": "deep"
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Acrescente apenas `spring.jpa.properties.hibernate.type.java_time_use_direct_jdbc=true` em `application.properties`, sem mexer nas outras propriedades. A propriedade vale para todos os `LocalDateTime`. Rode a suíte inteira com `python -m adlc tests api`, inclusive `ApplicationDefaultContextTest`, e confirme que 001 a 005 continuam verdes.",
+        "class": "fast"
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Em `SecurityConfig`, só `/api/fraud-records/search` passa a exigir `SCOPE_fraud-record-query`. O 403 desse caminho responde com o corpo exato `{\"status\":\"F\",\"code\":\"forbidden\",\"message\":\"CALLER WITHOUT FRAUD RECORD QUERY PERMISSION\"}`. O 401 continua \"UNAUTHENTICATED CALLER\". A rota da 005, os outros caminhos e o 403 deles não mudam: o handler deve escolher a mensagem pelo caminho. Rode `python -m adlc tests api` e confirme que `FraudMarkingAcceptanceTest` e `ApplicationDefaultContextTest` passam sem mudança."
+      },
+      {
+        "task": "T-03",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Mapeie `authIdCode` (`auth_id_code`) e `authResponseReason` (`auth_response_reason`) com `updatable = false`. Tire o `length = 500` apenas dos sete campos agora sem limite, conforme a V4. Em `AuthorizationDataNormalizer.texts`, leia os dois campos com `received`, sem truncar nem recusar. Copie-os em `toRecord`. O update de um registro existente continua mudando só o indicador e a data, e nenhuma outra regra de 004/005 muda. O fluxo 004 e o 005 devem gravar os dois dados ao mesmo tempo (BR-10, NFR-2). Rode `python -m adlc tests api` e confirme que `AuthorizationFraudRecordAcceptanceTest` e `FraudMarkingAcceptanceTest` passam e que AC-16, AC-17 e AC-18 ficam verdes."
+      },
+      {
+        "task": "T-05",
+        "agent": "data",
+        "wave": 3,
+        "instruction": "Acrescente só as duas leituras, sem nenhum método de gravação (D-4). As duas ordenam por `cardNumber ASC, authTimestamp DESC` e devolvem no máximo 5 resultados, com `Pageable`/`Limit` ou `findTop5`. Primeira leitura: cartão exato. Continuação: cartão exato e `authTimestamp < :after`, com comparação estrita. O T-07 vai usar estas assinaturas: deixe-as claras e com o parâmetro `LocalDateTime`."
+      },
+      {
+        "task": "T-07",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "Reutilize o leitor exato de `AuthorizationDataNormalizer`. O cartão é um texto com exatamente 16 code points (`codePointCount`). Ausente, nulo, não texto, corpo vazio ou corpo que não é objeto → `INVALID_CARD_NUMBER`. `after_auth_timestamp` é opcional e segue o formato estrito `uuuu-MM-dd'T'HH:mm:ss.SSSSSS'Z'` com `ResolverStyle.STRICT`, para recusar datas inexistentes; o que não seguir o formato → `INVALID_AFTER_AUTH_TIMESTAMP`. Use `@Transactional(readOnly = true)` e `PAGE_SIZE = 5`. `FraudRecordDto` tem os 26 campos em snake_case, nulos incluídos (`@JsonInclude(ALWAYS)`), e `auth_timestamp` sempre com 6 dígitos e `Z`, conforme D-11. Os códigos de `FraudRecordQueryRejection` serão usados pelo controller do T-08: `invalid_card_number` e `invalid_after_auth_timestamp`, com as mensagens da spec. Nunca grave nada nem coloque o cartão no log.",
+        "class": "deep"
+      },
+      {
+        "task": "T-08",
+        "agent": "backend",
+        "wave": 5,
+        "instruction": "Use `@PostMapping(\"/api/fraud-records/search\")` com `@RequestBody(required = false) String` e delegue tudo a `FraudRecordQueryService`, sem validar no controller. Responda 200 com `FraudRecordPage` ou 422 com `Error`. Não trate 401/403: eles vêm da cadeia de segurança. Confira que corpo vazio e content-type JSON não geram 400 do Spring. Rode `python -m adlc tests api`: AC-19 a AC-25 devem passar, assim como todos os testes de 001 a 006."
+      }
+    ],
+    "cost_usd": 0.1229
+  }
+]

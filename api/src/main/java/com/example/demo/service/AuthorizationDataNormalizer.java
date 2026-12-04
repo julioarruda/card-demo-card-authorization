@@ -242,7 +242,8 @@ public class AuthorizationDataNormalizer {
      * Preenche no {@code builder} os textos da autorização, que nunca rejeitam: tipo de autorização, validade do cartão,
      * país adquirente, ID e CEP do comerciante em tamanho fixo (BR-4); nome do comerciante truncado em 22 caracteres
      * (BR-5); tipo e origem da mensagem, código de processamento, MCC, cidade e estado do comerciante e código de
-     * resposta como recebidos (BR-6). Não preenche cartão, timestamp, ID da transação, valores, modo de entrada, status
+     * resposta como recebidos (BR-6); código de identificação e motivo da resposta, opcionais, também como recebidos,
+     * sem truncar nem recusar (BR-10 da 006). Não preenche cartão, timestamp, ID da transação, valores, modo de entrada, status
      * de correspondência, indicador de fraude, conta nem cliente.
      *
      * @return o mesmo {@code builder}
@@ -254,6 +255,8 @@ public class AuthorizationDataNormalizer {
                 .cardExpiryDate(fixedOrNull(received(request, "card_expiry_date"), CARD_EXPIRY_DATE_LENGTH))
                 .messageType(received(request, "message_type"))
                 .messageSource(received(request, "message_source"))
+                .authIdCode(received(request, "auth_id_code"))
+                .authResponseReason(received(request, "auth_response_reason"))
                 .processingCode(received(request, "processing_code"))
                 .merchantCategoryCode(received(request, "merchant_category_code"))
                 .acquirerCountryCode(fixedOrNull(received(request, "acquirer_country_code"),

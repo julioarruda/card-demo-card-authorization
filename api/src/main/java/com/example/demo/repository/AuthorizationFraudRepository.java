@@ -5,6 +5,7 @@ import com.example.demo.entity.AuthorizationFraud;
 import com.example.demo.entity.AuthorizationFraudId;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -31,4 +32,17 @@ public interface AuthorizationFraudRepository extends Repository<AuthorizationFr
     int updateFraudIndicator(@Param("cardNumber") String cardNumber,
             @Param("authTimestamp") LocalDateTime authTimestamp, @Param("authFraud") String authFraud,
             @Param("fraudReportDate") LocalDate fraudReportDate);
+
+    /**
+     * Primeira página da consulta: até 5 registros do cartão exato, na ordem do índice
+     * {@code pk_authorization_fraud_xauthfrd} ({@code cardNumber ASC, authTimestamp DESC}). Só leitura (D-4).
+     */
+    List<AuthorizationFraud> findTop5ByCardNumberOrderByCardNumberAscAuthTimestampDesc(String cardNumber);
+
+    /**
+     * Continuação da consulta: até 5 registros do cartão exato com {@code authTimestamp} estritamente anterior a
+     * {@code after}, na ordem do índice ({@code cardNumber ASC, authTimestamp DESC}). Só leitura (D-4).
+     */
+    List<AuthorizationFraud> findTop5ByCardNumberAndAuthTimestampLessThanOrderByCardNumberAscAuthTimestampDesc(
+            String cardNumber, LocalDateTime after);
 }
