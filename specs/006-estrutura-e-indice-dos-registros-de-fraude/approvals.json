@@ -1,0 +1,21 @@
+{
+  "spec": {
+    "sha256": "41b3076fc82f3dfb6c025ca800675fb0602d0d97dd568f5f59f9efb718dc580e",
+    "by": "administrator",
+    "via": "sso",
+    "at": "2026-12-04T18:38:06+00:00",
+    "subject": "3816e004-9e2d-4e1c-93ae-5346ed961e3d",
+    "email": "administrator@gft.com"
+  },
+  "history": [
+    {
+      "gate": "spec",
+      "sha256": "41b3076fc82f3dfb6c025ca800675fb0602d0d97dd568f5f59f9efb718dc580e",
+      "by": "administrator",
+      "via": "sso",
+      "at": "2026-12-04T18:38:06+00:00",
+      "subject": "3816e004-9e2d-4e1c-93ae-5346ed961e3d",
+      "email": "administrator@gft.com"
+    }
+  ]
+}
