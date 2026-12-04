@@ -12,3 +12,9 @@ The human's decisions, recorded by the Cockpit. The clarify phase applies to the
 - **Q-6** [DEC-0154]: Consulta
 - **Q-7** [DEC-0155]: Opção A
 
+## Round of 2026-12-04T16:07:05+00:00 — answered by administrator (via cockpit)
+
+- **Q-8** [DEC-0157]: Opção d
+- **Q-9** [DEC-0159]: Opção a
+- **Q-10** [DEC-0158]: Opção b
+
