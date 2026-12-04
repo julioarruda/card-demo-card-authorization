@@ -22,7 +22,7 @@ Não há pré-requisito P-n: a spec não tem "Supersedes" e não contradiz eleme
   - `EncryptedFraudRecordDatabase`: H2 em arquivo temporário com `CIPHER=AES`, migrado pelo Flyway com `classpath:db/migration`, para AC-12 e AC-14.
 
   Os testes seguem a tabela "Test strategy" do plano — covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24, AC-25 — component: api — files: api/src/test/java/com/example/demo/authorization/FraudRecordStructureAcceptanceTest.java, api/src/test/java/com/example/demo/authorization/FraudRecordQueryAcceptanceTest.java, api/src/test/java/com/example/demo/authorization/support/FraudRecordQueryJwtDecoder.java, api/src/test/java/com/example/demo/authorization/support/EncryptedFraudRecordDatabase.java
-- [ ] **T-02** Criar a migração V4 da tabela `authorization_fraud` (store ENT-1 de `contracts.yaml`), com sintaxe aceita pelo H2 e pelo PostgreSQL:
+- [x] **T-02** Criar a migração V4 da tabela `authorization_fraud` (store ENT-1 de `contracts.yaml`), com sintaxe aceita pelo H2 e pelo PostgreSQL:
   - `ADD COLUMN auth_id_code VARCHAR` e `ADD COLUMN auth_response_reason VARCHAR`;
   - `ALTER COLUMN ... SET DATA TYPE VARCHAR` em `message_type`, `message_source`, `processing_code`, `merchant_category_code`, `merchant_city`, `merchant_state` e `auth_response_code`;
   - `DROP CONSTRAINT pk_authorization_fraud_xauthfrd` e `CREATE UNIQUE INDEX pk_authorization_fraud_xauthfrd ON authorization_fraud (card_number ASC, auth_timestamp DESC)` (D-2);
@@ -36,13 +36,13 @@ Não há pré-requisito P-n: a spec não tem "Supersedes" e não contradiz eleme
   - `AuthorizationFraudService.toRecord`: copia os dois atributos.
 
   A atualização de registro existente continua só do indicador e da data. Rodar, na mesma tarefa, `AuthorizationFraudRecordAcceptanceTest` (004) e `FraudMarkingAcceptanceTest` (005), que devem continuar passando sem mudança — covers: AC-16, AC-17, AC-18 — component: api — files: api/src/main/java/com/example/demo/entity/AuthorizationFraud.java, api/src/main/java/com/example/demo/dto/NormalizedFraudEventDto.java, api/src/main/java/com/example/demo/service/AuthorizationDataNormalizer.java, api/src/main/java/com/example/demo/service/AuthorizationFraudService.java — depends on: T-02
-- [ ] **T-04** [P] Ligar o *binding* direto de `java.time` no JDBC: `spring.jpa.properties.hibernate.type.java_time_use_direct_jdbc=true` em `application.properties` (D-8), para que AUTHTS nunca passe pelo fuso da JVM. Rodar a suíte inteira (001 a 005, inclusive `ApplicationDefaultContextTest`), porque a propriedade vale para todos os `LocalDateTime` — covers: AC-3 — component: api — files: api/src/main/resources/application.properties — depends on: T-01
+- [x] **T-04** [P] Ligar o *binding* direto de `java.time` no JDBC: `spring.jpa.properties.hibernate.type.java_time_use_direct_jdbc=true` em `application.properties` (D-8), para que AUTHTS nunca passe pelo fuso da JVM. Rodar a suíte inteira (001 a 005, inclusive `ApplicationDefaultContextTest`), porque a propriedade vale para todos os `LocalDateTime` — covers: AC-3 — component: api — files: api/src/main/resources/application.properties — depends on: T-01
 - [ ] **T-05** [P] Acrescentar a `AuthorizationFraudRepository` as duas leituras da consulta sobre a tabela `authorization_fraud`. Elas seguem a ordem do índice `pk_authorization_fraud_xauthfrd` (`ORDER BY cardNumber ASC, authTimestamp DESC`), com no máximo 5 resultados:
   - a primeira página: cartão exato;
   - a continuação: cartão exato e `authTimestamp < :after`.
 
   Nenhum método de gravação novo (D-4) — covers: AC-12, AC-19, AC-23, AC-24, AC-25 — component: api — files: api/src/main/java/com/example/demo/repository/AuthorizationFraudRepository.java — depends on: T-02
-- [ ] **T-06** [P] Proteger a operação `search-fraud-records` no `SecurityConfig` (D-9):
+- [x] **T-06** [P] Proteger a operação `search-fraud-records` no `SecurityConfig` (D-9):
   - `/api/fraud-records/search` exige `SCOPE_fraud-record-query`;
   - o 403 desse caminho sai com `{"status":"F","code":"forbidden","message":"CALLER WITHOUT FRAUD RECORD QUERY PERMISSION"}`;
   - o 401 continua "UNAUTHENTICATED CALLER";
