@@ -43,6 +43,12 @@ public class NormalizedFraudEventDto {
     /** Origem da mensagem, como recebida (BR-6). */
     private String messageSource;
 
+    /** Código de identificação da autorização, como recebido, sem limite; nulo quando ausente (BR-10 da 006). */
+    private String authIdCode;
+
+    /** Motivo da resposta da autorização, como recebido, sem limite; nulo quando ausente (BR-10 da 006). */
+    private String authResponseReason;
+
     /** Código de processamento, como recebido (BR-6). */
     private String processingCode;
 

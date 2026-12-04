@@ -944,7 +944,85 @@ public final class EncryptedFraudRecordDatabase implements AutoCloseable {
 ```
 
 ### api/src/main/resources/db/migration/V4__Fraud_record_structure_and_xauthfrd_index.sql
-(does not exist yet: it will be created)
+```python
+-- Feature: 006-estrutura-e-indice-dos-registros-de-fraude
+-- Estrutura final do Registro de fraude (ENT-1) e do seu índice único XAUTHFRD. Sintaxe aceita pelo H2 e pelo
+-- PostgreSQL. Nenhum dado é migrado nem apagado (NFR-1): os registros existentes ficam com os dois campos novos
+-- vazios (NULL) e mantêm todos os outros valores.
+--
+-- 1. auth_id_code e auth_response_reason (AUTHIDCODE e AUTHRESPREASON do legado) entram como opcionais e sem
+--    limite de tamanho (BR-2, BR-3, DEC-0152, DEC-0157).
+-- 2. Os sete campos gravados como recebidos deixam o varchar(500) técnico da 004 e passam a VARCHAR sem tamanho
+--    (BR-2, DEC-0151, D-3). Sem tamanho, o PostgreSQL não impõe limite e o H2 aceita até o máximo do banco; TEXT
+--    não é usado porque vira CLOB no H2 e o Hibernate (ddl-auto=validate) recusaria o String mapeado nele.
+-- 3. Troca da PK pelo índice (D-2, DEC-0153): a chave (card_number, auth_timestamp) deixa de ser a constraint
+--    PRIMARY KEY e passa a ser imposta pelo índice único com o mesmo nome atual, pk_authorization_fraud_xauthfrd,
+--    em (card_number ASC, auth_timestamp DESC), porque nem o H2 nem o PostgreSQL aceitam DESC numa constraint
+--    PRIMARY KEY. As duas colunas continuam NOT NULL (V3), o JPA continua com @IdClass e a chave repetida continua
+--    a falhar com o SQLState 23505 que a 004 e a 005 tratam. Nenhuma chave estrangeira referencia a tabela. No
+--    PostgreSQL, o Flyway roda esta migração numa única transação: a tabela nunca fica sem unicidade visível.
+-- 4. Mapeamento documentado do legado (AC-13, DEC-0150, D-6): COMMENT ON na tabela (AUTHFRDS), no índice
+--    (XAUTHFRD) e em cada coluna, com o nome do campo do legado. Os nomes físicos não mudam.
+--
+-- Reversão (manual; o Flyway deste projeto não tem undo), na ordem:
+--   DROP INDEX pk_authorization_fraud_xauthfrd;
+--   ALTER TABLE authorization_fraud ADD CONSTRAINT pk_authorization_fraud_xauthfrd
+--       PRIMARY KEY (card_number, auth_timestamp);
+--   ALTER TABLE authorization_fraud ALTER COLUMN <c> SET DATA TYPE VARCHAR(500); -- nos sete campos do item 2; falha
+--       se algum valor gravado depois desta migração tiver mais de 500 caracteres (precisa ser tratado antes);
+--   ALTER TABLE authorization_fraud DROP COLUMN auth_id_code;          -- perde os valores gravados nesses campos
+--   ALTER TABLE authorization_fraud DROP COLUMN auth_response_reason;
+--   COMMENT ON TABLE authorization_fraud IS NULL; -- e o mesmo em cada COMMENT ON COLUMN (o do índice sai com ele)
+--   DELETE FROM flyway_schema_history WHERE version = '4';
+
+-- 1. Campos novos, opcionais e sem limite de tamanho
+ALTER TABLE authorization_fraud ADD COLUMN auth_id_code VARCHAR;
+ALTER TABLE authorization_fraud ADD COLUMN auth_response_reason VARCHAR;
+
+-- 2. Campos gravados como recebidos, sem limite de tamanho (divergência aceita do legado)
+ALTER TABLE authorization_fraud ALTER COLUMN message_type SET DATA TYPE VARCHAR;
+ALTER TABLE authorization_fraud ALTER COLUMN message_source SET DATA TYPE VARCHAR;
+ALTER TABLE authorization_fraud ALTER COLUMN processing_code SET DATA TYPE VARCHAR;
+ALTER TABLE authorization_fraud ALTER COLUMN merchant_category_code SET DATA TYPE VARCHAR;
+ALTER TABLE authorization_fraud ALTER COLUMN merchant_city SET DATA TYPE VARCHAR;
+ALTER TABLE authorization_fraud ALTER COLUMN merchant_state SET DATA TYPE VARCHAR;
+ALTER TABLE authorization_fraud ALTER COLUMN auth_response_code SET DATA TYPE VARCHAR;
+
+-- 3. A PRIMARY KEY dá lugar ao índice único XAUTHFRD, com o timestamp em ordem decrescente (D-2)
+ALTER TABLE authorization_fraud DROP CONSTRAINT pk_authorization_fraud_xauthfrd;
+CREATE UNIQUE INDEX pk_authorization_fraud_xauthfrd ON authorization_fraud (card_number ASC, auth_timestamp DESC);
+
+-- 4. Mapeamento documentado dos nomes do legado (D-6)
+COMMENT ON TABLE authorization_fraud IS 'Legado: CARDDEMO.AUTHFRDS';
+COMMENT ON INDEX pk_authorization_fraud_xauthfrd IS 'Legado: CARDDEMO.XAUTHFRD';
+
+COMMENT ON COLUMN authorization_fraud.card_number IS 'Legado: CARDNUM';
+COMMENT ON COLUMN authorization_fraud.auth_timestamp IS 'Legado: AUTHTS';
+COMMENT ON COLUMN authorization_fraud.auth_type IS 'Legado: AUTHTYPE';
+COMMENT ON COLUMN authorization_fraud.card_expiry_date IS 'Legado: CARDEXPIRYDATE';
+COMMENT ON COLUMN authorization_fraud.message_type IS 'Legado: MESSAGETYPE';
+COMMENT ON COLUMN authorization_fraud.message_source IS 'Legado: MESSAGESOURCE';
+COMMENT ON COLUMN authorization_fraud.auth_id_code IS 'Legado: AUTHIDCODE';
+COMMENT ON COLUMN authorization_fraud.auth_response_code IS 'Legado: AUTHRESPCODE';
+COMMENT ON COLUMN authorization_fraud.auth_response_reason IS 'Legado: AUTHRESPREASON';
+COMMENT ON COLUMN authorization_fraud.processing_code IS 'Legado: PROCESSINGCODE';
+COMMENT ON COLUMN authorization_fraud.transaction_amount IS 'Legado: TRANSACTIONAMT';
+COMMENT ON COLUMN authorization_fraud.approved_amount IS 'Legado: APPROVEDAMT';
+COMMENT ON COLUMN authorization_fraud.merchant_category_code IS 'Legado: MERCHANTCATEGORYCODE (grafia física MERCHANTCATAGORYCODE)';
+COMMENT ON COLUMN authorization_fraud.acquirer_country_code IS 'Legado: ACQRCOUNTRYCODE';
+COMMENT ON COLUMN authorization_fraud.merchant_id IS 'Legado: MERCHANTID';
+COMMENT ON COLUMN authorization_fraud.merchant_name IS 'Legado: MERCHANTNAME';
+COMMENT ON COLUMN authorization_fraud.merchant_city IS 'Legado: MERCHANTCITY';
+COMMENT ON COLUMN authorization_fraud.merchant_state IS 'Legado: MERCHANTSTATE';
+COMMENT ON COLUMN authorization_fraud.merchant_zip IS 'Legado: MERCHANTZIP';
+COMMENT ON COLUMN authorization_fraud.pos_entry_mode IS 'Legado: POSENTRYMODE';
+COMMENT ON COLUMN authorization_fraud.transaction_id IS 'Legado: TRANSACTIONID';
+COMMENT ON COLUMN authorization_fraud.match_status IS 'Legado: MATCHSTATUS';
+COMMENT ON COLUMN authorization_fraud.auth_fraud IS 'Legado: AUTHFRAUD';
+COMMENT ON COLUMN authorization_fraud.fraud_report_date IS 'Legado: FRAUDRPTDATE';
+COMMENT ON COLUMN authorization_fraud.account_id IS 'Legado: ACCTID';
+COMMENT ON COLUMN authorization_fraud.customer_id IS 'Legado: CUSTID';
+```
 
 ### api/src/main/java/com/example/demo/entity/AuthorizationFraud.java
 ```python
@@ -1187,202 +1265,147 @@ public class NormalizedFraudEventDto {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/AuthorizationFraudService.java
-```python
-// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
-package com.example.demo.service;
-
-import java.time.Clock;
-import java.time.LocalDate;
-
-import org.springframework.stereotype.Service;
-
-import com.example.demo.dto.NormalizedFraudEventDto;
-import com.example.demo.entity.AuthorizationFraud;
-import com.example.demo.enums.ErrorLocation;
-import com.example.demo.enums.FraudRejectionRule;
-
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-
-/**
- * Registra um evento de autorização com indicadores de fraude (EVT-1) no Registro de fraude (ENT-1).
- *
- * <p>Um evento, uma unidade: o {@link FraudEventNormalizer} normaliza e valida sem tocar no banco; na primeira regra
- * violada, grava um único aviso A006 com a mensagem da regra, o campo em {@code error_code_1} e a chave do evento, e
- * termina sem tocar em {@code authorization_fraud} (BR-12). Sem rejeição, insere o registro inteiro pela porta
- * {@link AuthorizationFraudStore}, com a data de relato do {@link Clock} (BR-11, D-12); se a chave já existe
- * (inclusive quando outro evento da mesma chave acabou de inserir), atualiza só o indicador de fraude e a data de
- * relato (BR-13, D-10). Qualquer outra falha na inserção ou na atualização grava um único erro crítico D001 com
- * "FRAUD RECORD INSERT FAILED" ou "FRAUD RECORD UPDATE FAILED", o SQLState e o código do banco (BR-15, D-11).
- *
- * <p>O serviço não abre transação: cada operação da porta confirma ou desfaz na sua própria transação, e o Registro
- * de erro é gravado na transação própria de {@link ErrorLogService}. Nenhuma exceção sai de {@link #register(String)}:
- * o adaptador da fila não reentrega o evento (D-2, D-11). O número do cartão nunca aparece em claro no log (D-13).
- */
-@Service
-@RequiredArgsConstructor
-@Slf4j
-public class AuthorizationFraudService {
-
-    static final String INSERT_FAILED_MESSAGE = "FRAUD RECORD INSERT FAILED";
-    static final String UPDATE_FAILED_MESSAGE = "FRAUD RECORD UPDATE FAILED";
-
-    private final FraudEventNormalizer normalizer;
-    private final AuthorizationFraudStore fraudStore;
-    private final ErrorLogService errorLogService;
-    private final Clock clock;
-
-    /**
-     * Registra um evento, como chegou da fila.
-     *
-     * @param body corpo JSON do evento ({@code FraudAuthorizationEvent}); nulo ou inválido é rejeitado (D-4)
-     */
-    public void register(String body) {
-        String eventKey = "";
-        try {
-            FraudEventNormalizer.Result result = normalizer.normalize(body);
-            eventKey = result.eventKey();
-            if (!result.isValid()) {
-                reject(eventKey, result.rejection());
-                return;
-            }
-            write(eventKey, result.event());
-        } catch (RuntimeException e) {
-            // Nunca deveria acontecer (o normalizador não lança e as falhas de gravação já viram D001); o evento não
-            // é reentregue. Só a classe da falha vai ao log: a mensagem pode trazer o número do cartão.
-            log.error("fraud_event_unexpected_failure event_key={} exception={}", ErrorLogService.mask(eventKey),
-                    e.getClass().getName());
-        }
-    }
-
-    /** BR-12: um único aviso A006, com a mensagem da regra e o campo violado; nada é gravado no Registro de fraude. */
-    private void reject(String eventKey, FraudRejectionRule rule) {
-        recordError(ErrorLocation.A006, eventKey, rule.getMessage(), rule.getField(), null);
-    }
-
-    /** Inserção; chave duplicada vira a atualização de BR-13; outra falha vira D001 (D-10, D-11). */
-    private void write(String eventKey, NormalizedFraudEventDto event) {
-        LocalDate fraudReportDate = LocalDate.now(clock);
-        try {
-            fraudStore.insert(toRecord(event, fraudReportDate));
-            return;
-        } catch (FraudRecordWriteException e) {
-            if (!e.isDuplicateKey()) {
-                writeFailed(eventKey, INSERT_FAILED_MESSAGE, e.getSqlState(), e.getDatabaseCode());
-                return;
-            }
-        } catch (RuntimeException e) {
-            writeFailed(eventKey, INSERT_FAILED_MESSAGE, FraudRecordWriteException.NO_SQL_STATE,
-                    e.getClass().getName());
-            return;
-        }
-        update(eventKey, event, fraudReportDate);
-    }
-
-    /** BR-13: só o indicador de fraude e a data de relato do registro da chave exata. */
-    private void update(String eventKey, NormalizedFraudEventDto event, LocalDate fraudReportDate) {
-        try {
-            fraudStore.updateFraudIndicator(event.getCardNumber(), event.getAuthTimestamp(), event.getAuthFraud(),
-                    fraudReportDate);
-        } catch (FraudRecordWriteException e) {
-            writeFailed(eventKey, UPDATE_FAILED_MESSAGE, e.getSqlState(), e.getDatabaseCode());
-        } catch (RuntimeException e) {
-            writeFailed(eventKey, UPDATE_FAILED_MESSAGE, FraudRecordWriteException.NO_SQL_STATE,
-                    e.getClass().getName());
-        }
-    }
-
-    /** BR-15: um único erro crítico D001, com SQLState e código do banco. */
-    private void writeFailed(String eventKey, String message, String sqlState, String databaseCode) {
-        recordError(ErrorLocation.D001, eventKey, message, sqlState, databaseCode);
-    }
-
-    /** Grava o Registro de erro; se a própria gravação falha, só o log fica (a exceção não sai do serviço). */
-    private void recordError(ErrorLocation location, String eventKey, String message, String errorCode1,
-            String errorCode2) {
-        try {
-            errorLogService.record(location, eventKey, message, errorCode1, errorCode2);
-        } catch (RuntimeException e) {
-            log.error("error_log_write_failed location_code={} message=\"{}\" event_key={} exception={}",
-                    location.getCode(), message, ErrorLogService.mask(eventKey), e.getClass().getName());
-        }
-    }
-
-    /**
-     * O registro inteiro, com as 23 colunas do evento normalizado e a data de relato do sistema (BR-11). Visível no
-     * pacote para ser reaproveitado pela marcação de fraude da 005.
-     */
-    static AuthorizationFraud toRecord(NormalizedFraudEventDto event, LocalDate fraudReportDate) {
-        AuthorizationFraud record = new AuthorizationFraud();
-        record.setCardNumber(event.getCardNumber());
-        record.setAuthTimestamp(event.getAuthTimestamp());
-        record.setAuthType(event.getAuthType());
-        record.setCardExpiryDate(event.getCardExpiryDate());
-        record.setMessageType(event.getMessageType());
-        record.setMessageSource(event.getMessageSource());
-        record.setProcessingCode(event.getProcessingCode());
-        record.setMerchantCategoryCode(event.getMerchantCategoryCode());
-        record.setAcquirerCountryCode(event.getAcquirerCountryCode());
-        record.setPosEntryMode(event.getPosEntryMode());
-        record.setMerchantId(event.getMerchantId());
-        record.setMerchantName(event.getMerchantName());
-        record.setMerchantCity(event.getMerchantCity());
-        record.setMerchantState(event.getMerchantState());
-        record.setMerchantZip(event.getMerchantZip());
-        record.setTransactionId(event.getTransactionId());
-        record.setTransactionAmount(event.getTransactionAmount());
-        record.setApprovedAmount(event.getApprovedAmount());
-        record.setAuthResponseCode(event.getAuthResponseCode());
-        record.setMatchStatus(event.getMatchStatus());
-        record.setAuthFraud(event.getAuthFraud());
-        record.setFraudReportDate(fraudReportDate);
-        record.setAccountId(event.getAccountId());
-        record.setCustomerId(event.getCustomerId());
-        return record;
-    }
-}
-```
-
-### api/src/main/resources/application.properties
 (omitted: exceeds the context cap; read the file if you need it)
 
-### api/src/main/java/com/example/demo/repository/AuthorizationFraudRepository.java
+### api/src/main/resources/application.properties
 ```python
-// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
-package com.example.demo.repository;
+spring.application.name=demo
 
-import com.example.demo.entity.AuthorizationFraud;
-import com.example.demo.entity.AuthorizationFraudId;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.Repository;
-import org.springframework.data.repository.query.Param;
+# =================================================================
+# DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your PostgreSQL database
+# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
+# spring.datasource.username=postgres
+# spring.datasource.password=adminadmin
+# spring.datasource.driver-class-name=org.postgresql.Driver
 
-/**
- * Acesso ao Registro de fraude (ENT-1).
- *
- * <p>Estende só {@link Repository}, não {@code JpaRepository}: o registro não pode ser gravado por {@code save}, que
- * mescla o registro inteiro (D-10, BR-13). A inserção é feita com {@code persist} por
- * {@link JpaAuthorizationFraudStore}; aqui fica apenas a atualização do indicador de fraude e da data de relato.
- */
-public interface AuthorizationFraudRepository extends Repository<AuthorizationFraud, AuthorizationFraudId> {
+# =================================================================
+# H2 DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your H2 database
+spring.datasource.url=jdbc:h2:mem:testdb
+spring.datasource.driver-class-name=org.h2.Driver
+spring.h2.console.enabled=true
 
-    /**
-     * Atualiza só {@code auth_fraud} e {@code fraud_report_date} do registro da chave exata (cartão e timestamp),
-     * sem tocar nas demais colunas (BR-13, BR-14). Exige uma transação ativa.
-     *
-     * @return o número de linhas afetadas (0 se a chave não existe)
-     */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE AuthorizationFraud f SET f.authFraud = :authFraud, f.fraudReportDate = :fraudReportDate"
-            + " WHERE f.cardNumber = :cardNumber AND f.authTimestamp = :authTimestamp")
-    int updateFraudIndicator(@Param("cardNumber") String cardNumber,
-            @Param("authTimestamp") LocalDateTime authTimestamp, @Param("authFraud") String authFraud,
-            @Param("fraudReportDate") LocalDate fraudReportDate);
-}
+# =================================================================
+# JPA/HIBERNATE CONFIGURATION
+# =================================================================
+# Hibernate ddl auto (validate in production, create-drop for dev/test)
+spring.jpa.hibernate.ddl-auto=validate
+# Show SQL statements in logs (set to false in production)
+spring.jpa.show-sql=true
+# Format SQL statements for better readability
+spring.jpa.properties.hibernate.format_sql=true
+# PostgreSQL dialect
+# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
+# Database platform
+# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
+
+# =================================================================
+# FLYWAY CONFIGURATION
+# =================================================================
+# Flyway migration locations
+spring.flyway.locations=classpath:db/migration
+# Create flyway_schema_history table if it doesn't exist
+spring.flyway.baseline-on-migrate=true
+# Enable flyway
+spring.flyway.enabled=true
+
+# =================================================================
+# LOGGING CONFIGURATION
+# =================================================================
+# Root logging level
+logging.level.root=INFO
+# Application specific logging
+logging.level.com.example.demo=DEBUG
+# Hibernate SQL logging
+logging.level.org.hibernate.SQL=DEBUG
+logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
+
+# =================================================================
+# SERVER CONFIGURATION
+# =================================================================
+# Server port (default is 8080)
+server.port=8080
+# Context path (optional, adds prefix to all endpoints)
+# server.servlet.context-path=/api
+
+# =================================================================
+# ACTUATOR CONFIGURATION
+# =================================================================
+# Enable all actuator endpoints
+management.endpoints.web.exposure.include=*
+# Actuator base path
+management.endpoints.web.base-path=/actuator
+# Show detailed health information
+management.endpoint.health.show-details=always
+
+# =================================================================
+# DEVELOPMENT CONFIGURATION (remove in production)
+# =================================================================
+# Enable DevTools
+spring.devtools.restart.enabled=true
+# Live reload
+spring.devtools.livereload.enabled=true
+
+# =================================================================
+# SWAGGER CONFIGURATION
+# =================================================================
+springdoc.api-docs.path=/api-docs
+springdoc.swagger-ui.path=/swagger-ui.html
+springdoc.swagger-ui.enabled=true
+springdoc.show-actuator=false
+
+# =================================================================
+# AUTHORIZATION CONFIGURATION (feature 001)
+# =================================================================
+# Time to wait for the pending authorization summary when another processing holds the lock (ms)
+authorization.lock-wait-ms=10000
+# Validity of the reply message on the reply queue; replies are non-persistent (ms)
+authorization.reply-validity-ms=50000
+# Accepted size of an inbound request, in characters
+authorization.accepted-size=500
+# Name of the request queue monitored by the trigger (feature 002): when it has requests, a cycle is started
+authorization.request-queue=AUTH.REQUEST
+# The cycle launcher and the JMS adapters do not start on their own unless enabled
+authorization.receiver-enabled=false
+
+# =================================================================
+# AUTHORIZATION CYCLE CONFIGURATION (feature 002)
+# =================================================================
+# Maximum number of cycles running at the same time on the monitored queue
+authorization.max-concurrent-cycles=1
+# Interval between the trigger checks of the monitored queue (ms)
+authorization.trigger-check-interval-ms=1000
+# Trigger data carried to the cycle (no other use); empty by default
+authorization.trigger-data=
+
+# =================================================================
+# FRAUD EVENT CONFIGURATION (feature 004)
+# =================================================================
+# Name of the queue that receives the authorization events with fraud indicators (read only when the receiver is enabled)
+authorization.fraud-event-queue=AUTH.FRAUD.EVENT
+
+# =================================================================
+# FRAUD MARKING SECURITY CONFIGURATION (feature 005)
+# =================================================================
+# JWKS of the corporate identity provider that signs the tokens of POST /api/fraud-markings (scope fraud-marking).
+# The default does not resolve (".invalid" TLD): the decoder is lazy, so the context starts without network;
+# set FRAUD_MARKING_JWK_SET_URI in the deployment.
+spring.security.oauth2.resourceserver.jwt.jwk-set-uri=${FRAUD_MARKING_JWK_SET_URI:https://identity-provider.invalid/.well-known/jwks.json}
+
+# =================================================================
+# FRAUD RECORD STRUCTURE CONFIGURATION (feature 006)
+# =================================================================
+# Bind java.time values directly on JDBC, so AUTHTS never goes through the JVM time zone (applies to every LocalDateTime)
+spring.jpa.properties.hibernate.type.java_time_use_direct_jdbc=true
 ```
+
+### api/src/main/java/com/example/demo/repository/AuthorizationFraudRepository.java
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/config/SecurityConfig.java
 (omitted: exceeds the context cap; read the file if you need it)

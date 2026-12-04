@@ -130,6 +130,8 @@ public class AuthorizationFraudService {
         record.setCardExpiryDate(event.getCardExpiryDate());
         record.setMessageType(event.getMessageType());
         record.setMessageSource(event.getMessageSource());
+        record.setAuthIdCode(event.getAuthIdCode());
+        record.setAuthResponseReason(event.getAuthResponseReason());
         record.setProcessingCode(event.getProcessingCode());
         record.setMerchantCategoryCode(event.getMerchantCategoryCode());
         record.setAcquirerCountryCode(event.getAcquirerCountryCode());
