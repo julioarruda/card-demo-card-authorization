@@ -29,7 +29,7 @@ Não há pré-requisito P-n: a spec não tem "Supersedes" e não contradiz eleme
   - `COMMENT ON TABLE`, `COMMENT ON INDEX` e um `COMMENT ON COLUMN` por coluna, com o nome do legado da tabela "Estrutura final e mapeamento do legado" do plano (D-6).
 
   No cabeçalho, comentar a feature, a troca da PK pelo índice e a reversão. Rodar, na mesma tarefa, `AuthorizationFraudRecordAcceptanceTest` (004) e `FraudMarkingAcceptanceTest` (005), que devem continuar passando sem mudança (a chave repetida continua a dar 23505) — covers: AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-16, AC-18 — component: api — files: api/src/main/resources/db/migration/V4__Fraud_record_structure_and_xauthfrd_index.sql — depends on: T-01
-- [ ] **T-03** Gravar os dois dados opcionais pelos fluxos 004 e 005 ao mesmo tempo (BR-10, NFR-2), sem mudar nenhuma outra regra. As mudanças são:
+- [x] **T-03** Gravar os dois dados opcionais pelos fluxos 004 e 005 ao mesmo tempo (BR-10, NFR-2), sem mudar nenhuma outra regra. As mudanças são:
   - `AuthorizationFraud`: atributos `authIdCode` (`auth_id_code`) e `authResponseReason` (`auth_response_reason`), `updatable = false`; sai o `length = 500` dos sete campos sem limite.
   - `NormalizedFraudEventDto`: os mesmos dois atributos.
   - `AuthorizationDataNormalizer.texts`: lê `auth_id_code` e `auth_response_reason` com `received`, sem truncar nem recusar.
@@ -37,7 +37,7 @@ Não há pré-requisito P-n: a spec não tem "Supersedes" e não contradiz eleme
 
   A atualização de registro existente continua só do indicador e da data. Rodar, na mesma tarefa, `AuthorizationFraudRecordAcceptanceTest` (004) e `FraudMarkingAcceptanceTest` (005), que devem continuar passando sem mudança — covers: AC-16, AC-17, AC-18 — component: api — files: api/src/main/java/com/example/demo/entity/AuthorizationFraud.java, api/src/main/java/com/example/demo/dto/NormalizedFraudEventDto.java, api/src/main/java/com/example/demo/service/AuthorizationDataNormalizer.java, api/src/main/java/com/example/demo/service/AuthorizationFraudService.java — depends on: T-02
 - [x] **T-04** [P] Ligar o *binding* direto de `java.time` no JDBC: `spring.jpa.properties.hibernate.type.java_time_use_direct_jdbc=true` em `application.properties` (D-8), para que AUTHTS nunca passe pelo fuso da JVM. Rodar a suíte inteira (001 a 005, inclusive `ApplicationDefaultContextTest`), porque a propriedade vale para todos os `LocalDateTime` — covers: AC-3 — component: api — files: api/src/main/resources/application.properties — depends on: T-01
-- [ ] **T-05** [P] Acrescentar a `AuthorizationFraudRepository` as duas leituras da consulta sobre a tabela `authorization_fraud`. Elas seguem a ordem do índice `pk_authorization_fraud_xauthfrd` (`ORDER BY cardNumber ASC, authTimestamp DESC`), com no máximo 5 resultados:
+- [x] **T-05** [P] Acrescentar a `AuthorizationFraudRepository` as duas leituras da consulta sobre a tabela `authorization_fraud`. Elas seguem a ordem do índice `pk_authorization_fraud_xauthfrd` (`ORDER BY cardNumber ASC, authTimestamp DESC`), com no máximo 5 resultados:
   - a primeira página: cartão exato;
   - a continuação: cartão exato e `authTimestamp < :after`.
 
