@@ -29,7 +29,7 @@
           "pattern": false,
           "status": "open",
           "first_round": 1,
-          "last_round": 1,
+          "last_round": 2,
           "resolved_round": null,
           "resolution": "",
           "needs_person": false
@@ -45,6 +45,16 @@
           "new": [
             "J-1"
           ],
+          "resolved": [],
+          "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-04T21:55:26+00:00",
+          "commit": "3c2d78ce2818344053c6e5ad23146d1da8d7bf42",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [],
           "resolved": [],
           "incremental": false
         }
