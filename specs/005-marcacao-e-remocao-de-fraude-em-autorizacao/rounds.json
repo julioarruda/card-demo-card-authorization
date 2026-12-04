@@ -1,0 +1,97 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-04T11:17:26+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "625d84f7064a0d3a",
+    "reason": "O tester escreve primeiro os testes de aceitação e os substitutos (wave 1). Depois o especialista de back-end, por se tratar de API Spring, roda em paralelo a extração do normalizador (T-02), os catálogos (T-03) e a segurança (T-05), que só dependem de T-01. Em seguida vêm o validador (T-04), o serviço (T-06) e o controlador (T-07), na ordem das dependências. Usei a classe deep nas tarefas com regras sutis ou contratos compartilhados: os testes e substitutos, a refatoração que não pode mudar a 004, o validador e o serviço. O controlador, mecânico, ficou com fast. T-08 ficou de fora porque não tem arquivos.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Primeira linha do arquivo: `// Feature: 005-marcacao-e-remocao-de-fraude-em-autorizacao`, e o slug no Javadoc da classe. Cubra de AC-1 a AC-18 seguindo a tabela \"Test strategy\" do plano, todos falhando agora por falta da implementação, não por erro de compilação de setup. Use MockMvc com a cadeia de segurança real e o `MutableClock` da 004 fixado em 2026-03-20. `ScriptedFraudMarkingStore` deve implementar a porta `AuthorizationFraudStore`: falha roteirizada com -911/\"40001\" ou sem código, ação antes da próxima inserção e contagem de chamadas (AC-17: um único D002 e nenhuma nova tentativa). `StubJwtDecoder` deve trazer um token com o escopo `fraud-marking` e outro sem ele (AC-18: 401 `unauthenticated`, 403 `forbidden`, em JSON com `status`, `code` e `message`). Verifique as tabelas `authorization_fraud` e `error_log`. Não mexa nos testes da 001 a 004.",
+        "class": "deep"
+      },
+      {
+        "task": "T-02",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Refatoração sem mudança de comportamento (D-10): mova para `AuthorizationDataNormalizer` as regras de ID da transação, valores, modo de entrada, textos de tamanho fixo, nome do comerciante até 22, campos como recebidos e status de correspondência, mantendo a mesma ordem e as mesmas mensagens. `FraudEventNormalizer` passa a delegar a ele. A API pública do componente novo precisa expor a regra violada de forma que T-04 consiga traduzi-la para `FraudMarkingRejectionRule`. `AuthorizationFraudService.toRecord` passa a ser visível no pacote, sem mudar a assinatura. Rode `python -m adlc tests api`: `AuthorizationFraudRecordAcceptanceTest` deve passar sem nenhuma mudança.",
+        "class": "deep"
+      },
+      {
+        "task": "T-03",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "`FraudMarkingRejectionRule`: siga exatamente a ordem e os textos da tabela \"Data model\" do plano, com o campo e o texto que vem depois de \"INVALID INPUT: \". `FraudMarkingOutcome`: `ADDED`, `UPDATED`, `INVALID_INPUT`, `INSERT_FAILED` e `UPDATE_FAILED`, cada um com status S/F, mensagem fixa, `error_code` e status HTTP (201, 200, 422 e 500), valores que T-06 e T-07 vão usar. Adicione D002 \"FRAUD MARK WRITE FAILED\" (`CRITICAL`/`DB`) em `ErrorLocation` sem alterar os códigos existentes. Rode `python -m adlc tests api` para confirmar que compila e que as suítes 001 a 004 continuam passando.",
+        "class": "standard"
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Use o leitor JSON exato (D-4) e avalie as regras na ordem do plano: ação efetiva (BR-1, D-5), cartão com 16 caracteres, data e hora originais com AUTHTS no século do `Clock` (BR-3, D-6), conta e cliente (BR-5, D-6) e, por fim, `AuthorizationDataNormalizer`, traduzindo a regra da 004 para `FraudMarkingRejectionRule`. Devolva a primeira regra violada ou o `NormalizedFraudEventDto`, com `authFraud` Y/N pela ação efetiva (BR-2) e `matchStatus` pela regra da 004 (BR-11). Nos dois casos devolva também o objeto JSON recebido e a chave do erro `<cartão>|<data> <hora>` como recebidos. Corpo vazio ou que não é objeto JSON também é recusa. O validador não acessa o banco, e o relógio serve só para o século. Rode `python -m adlc tests api`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-05",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Adicione `spring-boot-starter-oauth2-resource-server` ao pom sem versão própria. No `SecurityConfig`, só `/api/fraud-markings` exige `SCOPE_fraud-marking`, em modo stateless, e as demais rotas continuam `permitAll`. Responda 401 com `code` `unauthenticated` e 403 com `code` `forbidden`, em JSON com `status` \"F\", `code` e `message`. Em `application.properties`, defina `jwk-set-uri=${FRAUD_MARKING_JWK_SET_URI:<padrão não resolvível>}`: o contexto precisa subir sem rede (o `JwtDecoder` é preguiçoso). Rode `python -m adlc tests api`: as suítes 001 a 004 e `ApplicationDefaultContextTest` devem passar.",
+        "class": "standard"
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "Use a porta `AuthorizationFraudStore` e `toRecord`. Recusa: `INVALID_INPUT`, sem gravar nada e sem `error_log`. Insere o registro completo com a data de relato do `Clock` e responde `ADDED`. Em chave duplicada, atualiza só o indicador e a data e responde `UPDATED`. Qualquer outra falha gera `INSERT_FAILED` ou `UPDATE_FAILED`, com \"SYSTEM ERROR\" quando não há código, ou \"UPDT ERROR DB2 CODE %+06d, STATE <5 caracteres>\" (D-7). Nesse caso grave exatamente um D002 com a chave do erro e não tente de novo (AC-17). A resposta traz `status`, `message`, `error_code` e `request` = objeto recebido. Nenhuma exceção sai do serviço e o cartão nunca aparece em claro no log. Rode `python -m adlc tests api`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-07",
+        "agent": "backend",
+        "wave": 5,
+        "instruction": "`@PostMapping(\"/api/fraud-markings\")` recebe `@RequestBody(required = false) String`. Corpo nulo ou vazio é entregue como está a `FraudMarkingService.mark`, que trata isso como não objeto JSON. O controlador não deve validar nada nem deixar o Spring converter o JSON. Retorne `ResponseEntity` com o status HTTP do `FraudMarkingOutcome` (201, 200, 422 ou 500) e o corpo `FraudMarkingResponseDto`. Rode `python -m adlc tests api`: os AC-1 a AC-18 e as suítes 001 a 004 devem passar.",
+        "class": "fast"
+      }
+    ],
+    "cost_usd": 0.104
+  },
+  {
+    "round": 1,
+    "at": "2026-12-04T11:58:07+00:00",
+    "step": "implement",
+    "kind": "review",
+    "tasks": [
+      "T-01",
+      "T-05"
+    ],
+    "signature": "d476154f2d407e58",
+    "run": "2026-12-04T11:16:58+00:00",
+    "actions": [
+      {
+        "task": "T-05",
+        "action": "again",
+        "agent": "backend",
+        "instruction": "Achado R-1 da revisão: em api/src/main/java/com/example/demo/config/SecurityConfig.java, o campo `message` das respostas JSON de 401 e 403 não segue a forma Error de contracts.yaml. Troque \"AUTHENTICATION REQUIRED\" (linha 30) por \"UNAUTHENTICATED CALLER\" e \"ACCESS DENIED\" (linha 32) por \"CALLER WITHOUT FRAUD MARKING PERMISSION\". Não mexa em `status` (\"F\") nem em `code` (`unauthenticated`/`forbidden`), nem nas demais rotas (`permitAll`). Depois rode `mvn -q test` em `api`: a suíte da 001 à 005 deve continuar passando.",
+        "files": [],
+        "llm_class": ""
+      },
+      {
+        "task": "T-01",
+        "action": "again",
+        "agent": "tester",
+        "instruction": "Achado R-1 da revisão: em FraudMarkingAcceptanceTest.java, o método `assertCallerRejected` (linhas ~641, 644 e 665) verifica só o status HTTP e o `code` dos testes de AC-18. Faça-o verificar também o campo `message`: \"UNAUTHENTICATED CALLER\" para 401/`unauthenticated` e \"CALLER WITHOUT FRAUD MARKING PERMISSION\" para 403/`forbidden`, como define a forma Error de contracts.yaml. Não mude mais nada nos testes. Rode `mvn -q test` em `api`.",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "A revisão encontrou um desvio do contrato aprovado: os textos das respostas 401 e 403 da cadeia de segurança (T-05) diferem dos que contracts.yaml define, e os testes de AC-18 (T-01) não verificam o campo `message`, por isso não pegaram a diferença. A correção não muda nenhum contrato, só alinha o código a ele. Por isso volta para o dono de cada arquivo: o backend corrige as mensagens e o tester reforça a verificação.",
+    "stopped": null,
+    "cost_usd": 0.0726,
+    "outcome": "fixed"
+  }
+]

@@ -1,0 +1,67 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "medium",
+          "title": "Mensagens das respostas 401/403 diferentes das do contrato",
+          "problem": "Na forma Error, o contrato aprovado define o campo message como \"UNAUTHENTICATED CALLER\" (401) ou \"CALLER WITHOUT FRAUD MARKING PERMISSION\" (403). A cadeia de segurança responde \"AUTHENTICATION REQUIRED\" e \"ACCESS DENIED\". Um chamador que siga o contrato recebe textos diferentes dos combinados. Os testes de AC-18 verificam só o status HTTP e o campo code, por isso não pegaram a diferença.",
+          "evidence": "api/src/main/java/com/example/demo/config/SecurityConfig.java:30 (\"AUTHENTICATION REQUIRED\") e :32 (\"ACCESS DENIED\"); specs/005-marcacao-e-remocao-de-fraude-em-autorizacao/contracts.yaml:75 (message: \"UNAUTHENTICATED CALLER ou CALLER WITHOUT FRAUD MARKING PERMISSION.\"); api/src/test/java/com/example/demo/authorization/FraudMarkingAcceptanceTest.java:641,644,665 (assertCallerRejected sem verificar message).",
+          "fix": "Em SecurityConfig.java, trocar \"AUTHENTICATION REQUIRED\" (linha 30) por \"UNAUTHENTICATED CALLER\" e \"ACCESS DENIED\" (linha 32) por \"CALLER WITHOUT FRAUD MARKING PERMISSION\". Nos testes de AC-18, fazer assertCallerRejected verificar também o campo message.",
+          "origin": "change",
+          "pattern": false,
+          "status": "resolved",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": 2,
+          "resolution": "api/src/main/java/com/example/demo/config/SecurityConfig.java:30 agora usa \"UNAUTHENTICATED CALLER\" e :32 usa \"CALLER WITHOUT FRAUD MARKING PERMISSION\", como em contracts.yaml. Em api/src/test/java/com/example/demo/authorization/FraudMarkingAcceptanceTest.java, assertCallerRejected recebe a mensagem esperada e a compara com isEqualTo. As chamadas para 401 (sem token e com token inválido) e para 403 passam a mensagem do contrato.",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-04T11:58:07+00:00",
+          "commit": "f3e9b360ada5043f869393fd917986c2a4d08dd8",
+          "verdict": "fail",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1"
+          ],
+          "resolved": [],
+          "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-04T12:03:11+00:00",
+          "commit": "65561ad9e82e4b2db89cbf3e2a389c270766aa88",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [
+            "R-1"
+          ],
+          "incremental": true
+        }
+      ]
+    },
+    "verify": {
+      "findings": [],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-04T12:08:33+00:00",
+          "commit": "fbb6188f7ad9c67580f67aea8990671a7fd05201",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}

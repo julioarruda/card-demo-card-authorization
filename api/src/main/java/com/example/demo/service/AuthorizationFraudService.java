@@ -118,8 +118,11 @@ public class AuthorizationFraudService {
         }
     }
 
-    /** O registro inteiro, com as 23 colunas do evento normalizado e a data de relato do sistema (BR-11). */
-    private static AuthorizationFraud toRecord(NormalizedFraudEventDto event, LocalDate fraudReportDate) {
+    /**
+     * O registro inteiro, com as 23 colunas do evento normalizado e a data de relato do sistema (BR-11). Visível no
+     * pacote para ser reaproveitado pela marcação de fraude da 005.
+     */
+    static AuthorizationFraud toRecord(NormalizedFraudEventDto event, LocalDate fraudReportDate) {
         AuthorizationFraud record = new AuthorizationFraud();
         record.setCardNumber(event.getCardNumber());
         record.setAuthTimestamp(event.getAuthTimestamp());
