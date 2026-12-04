@@ -7,6 +7,7 @@ public enum ErrorSubsystem {
 
     APP("Application"),
     CICS("CICS"),
+    DB("Database"),
     IMS("IMS"),
     MQ("MQ");
 

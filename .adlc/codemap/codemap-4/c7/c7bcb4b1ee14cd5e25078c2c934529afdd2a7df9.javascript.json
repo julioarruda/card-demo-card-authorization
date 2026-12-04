@@ -1,1 +1,0 @@
-{"path": "web/postcss.config.mjs", "language": "javascript", "imports": [], "classes": [], "interfaces": [], "functions": [], "methods": [], "extends": [], "implements": [], "annotations": [], "doc": "", "text": "const config = {\n  plugins: [\"@tailwindcss/postcss\"],\n};\n\nexport default config;\n", "lines": 5, "partial": false, "outbound": []}

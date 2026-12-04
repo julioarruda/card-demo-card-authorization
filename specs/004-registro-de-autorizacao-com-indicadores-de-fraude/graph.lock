@@ -1,0 +1,28 @@
+{
+  "hash_profile": "adlc-hash-1",
+  "feature": "004-registro-de-autorizacao-com-indicadores-de-fraude",
+  "graph_commit": "e889e4f960d016d830ea94580a354849f72f945c3b7b2ae48f1414a8c8fc24b8",
+  "documents": {
+    "answers.md": "205c5750eeb21826a46b46b2490656646f88c25f79a5b5c71b499a9a8595825b",
+    "conformance.md": "a6a3ac513e0a0c0da03d4e7fb367c883d900d85ec22e14ba206bfea0b76b7d99",
+    "contracts.yaml": "fc4d6d3f6c0ff9ac541d6f569f1cba42dc38cc2063438a1de970167ca9b947ea",
+    "plan.md": "a2a91a4aae139bd6ab592a33805ac821526abbc9e5c99164a7dea3fc009c0116",
+    "request.md": "1d547b5cbfe9eb4bbefeba3a051ce55c55da579d9d9c7ffa7f830bf0d17b0a23",
+    "spec.md": "07ee983821035415ab6624641a2dc974307d24c3d9009a7cb04d1591bb997412",
+    "tasks.md": "894a92ac9256715c1367ad5503f634d7cce8ea3e00a05c83b8d4fb5f7fe2747e"
+  },
+  "approvals": [
+    [
+      "delivery",
+      "dc6a4c1a7103b439ff5493fda385e1e3763f908ae8b9a4e96b0e11a9b2393fa3"
+    ],
+    [
+      "plan",
+      "eeef54350229b62c8132816adef991730cf1680e211116afcc9fcda0d5e30a34"
+    ],
+    [
+      "spec",
+      "8f41923992b4d127ef862043f81f12320f69a541463974abaf6f50b47de6d602"
+    ]
+  ]
+}

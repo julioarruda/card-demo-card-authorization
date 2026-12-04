@@ -1,0 +1,1978 @@
+{
+  "description": "Cria o Registro de fraude: cada evento de autorização que chega numa fila JMS própria (`AUTH.FRAUD.EVENT`, JSON) vira uma linha da nova tabela `authorization_fraud`, com chave cartão + timestamp UTC com precisão de microssegundos. Antes de gravar, o evento é normalizado: textos com tamanho fixo, valores em `BigDecimal` com arredondamento half-up para o centavo, conta e cliente limpos para inteiro, indicadores convertidos para Y/N e data de relato tirada do relógio do sistema. Em seguida o evento é validado: cartão de 16 caracteres, timestamp válido e em UTC, valor aprovado ≤ valor da transação, faixas de conta, cliente e modo de entrada. Um evento inválido não grava nada e deixa um único aviso A006 no `error_log`, com a regra violada e a chave do evento. Se já existe registro para a mesma chave, só `auth_fraud` e `fraud_report_date` são atualizados. Uma falha técnica de gravação deixa um único erro crítico D001. O consumidor só é ligado com `authorization.receiver-enabled=true`. Atenção: o diff da branch também traz, como arquivos novos, o código das funcionalidades 001 a 003, o pacote `publicacao/CRT-0001` e três arquivos Java vazios.",
+  "files": [
+    {
+      "path": "api/pom.xml",
+      "status": "modified",
+      "added": 9,
+      "removed": 0,
+      "old": null,
+      "what": "Acrescenta `spring-jms` e `jakarta.jms-api` (mensageria da 001, também usada pela 004).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/client/StandInMasterDataClient.java",
+      "status": "added",
+      "added": 129,
+      "removed": 0,
+      "old": null,
+      "what": "Substituto em memória dos dados mestres de conta, cartão e cliente (001/003).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/config/AuthorizationProperties.java",
+      "status": "added",
+      "added": 52,
+      "removed": 0,
+      "old": null,
+      "what": "Propriedades `authorization.*`, agora com a nova `fraudEventQueue`.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/config/ClockConfig.java",
+      "status": "added",
+      "added": 19,
+      "removed": 0,
+      "old": null,
+      "what": "Bean `Clock` do sistema, usado para a data de relato.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/dto/AccountDto.java",
+      "status": "added",
+      "added": 24,
+      "removed": 0,
+      "old": null,
+      "what": "DTO de conta (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/dto/AuthorizationCycleResultDto.java",
+      "status": "added",
+      "added": 20,
+      "removed": 0,
+      "old": null,
+      "what": "Resultado de um ciclo de processamento (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/dto/AuthorizationRequestDto.java",
+      "status": "added",
+      "added": 100,
+      "removed": 0,
+      "old": null,
+      "what": "Solicitação de autorização separada nos 18 campos (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/dto/AuthorizationResponseDto.java",
+      "status": "added",
+      "added": 42,
+      "removed": 0,
+      "old": null,
+      "what": "Resposta de autorização antes da formatação (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/dto/CardDto.java",
+      "status": "added",
+      "added": 18,
+      "removed": 0,
+      "old": null,
+      "what": "DTO do cartão com o indicador de ativo (003).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/dto/CardXrefDto.java",
+      "status": "added",
+      "added": 19,
+      "removed": 0,
+      "old": null,
+      "what": "DTO da referência cruzada cartão-conta (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/dto/CustomerDto.java",
+      "status": "added",
+      "added": 15,
+      "removed": 0,
+      "old": null,
+      "what": "DTO de cliente (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/dto/CycleTriggerDto.java",
+      "status": "added",
+      "added": 19,
+      "removed": 0,
+      "old": null,
+      "what": "Gatilho de ciclo (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/dto/InboundAuthorizationMessageDto.java",
+      "status": "added",
+      "added": 22,
+      "removed": 0,
+      "old": null,
+      "what": "Mensagem de solicitação lida da fila (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/dto/NormalizedFraudEventDto.java",
+      "status": "added",
+      "added": 96,
+      "removed": 0,
+      "old": null,
+      "what": "Evento de fraude já normalizado e pronto para gravar, com o cartão fora do `toString`.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/entity/AuthorizationFraud.java",
+      "status": "added",
+      "added": 133,
+      "removed": 0,
+      "old": null,
+      "what": "Entidade JPA do Registro de fraude; só `authFraud` e `fraudReportDate` podem ser atualizados.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/entity/AuthorizationFraudId.java",
+      "status": "added",
+      "added": 28,
+      "removed": 0,
+      "old": null,
+      "what": "Chave composta cartão + timestamp para `@IdClass`.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/entity/ErrorLog.java",
+      "status": "added",
+      "added": 75,
+      "removed": 0,
+      "old": null,
+      "what": "Entidade do Registro de erro (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/entity/PendingAuthorizationDetail.java",
+      "status": "added",
+      "added": 135,
+      "removed": 0,
+      "old": null,
+      "what": "Entidade do detalhe de autorização pendente (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/entity/PendingAuthorizationSummary.java",
+      "status": "added",
+      "added": 54,
+      "removed": 0,
+      "old": null,
+      "what": "Entidade do resumo de autorizações pendentes (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/enums/CycleEndReason.java",
+      "status": "added",
+      "added": 24,
+      "removed": 0,
+      "old": null,
+      "what": "Motivos de término do ciclo (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/enums/ErrorLevel.java",
+      "status": "added",
+      "added": 20,
+      "removed": 0,
+      "old": null,
+      "what": "Níveis do Registro de erro.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/enums/ErrorLocation.java",
+      "status": "added",
+      "added": 69,
+      "removed": 0,
+      "old": null,
+      "what": "Catálogo de códigos de localização, com os novos A006 (rejeição) e D001 (falha de gravação).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/enums/ErrorSubsystem.java",
+      "status": "added",
+      "added": 23,
+      "removed": 0,
+      "old": null,
+      "what": "Subsistemas de erro, com o novo `DB`.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/enums/FraudRejectionRule.java",
+      "status": "added",
+      "added": 43,
+      "removed": 0,
+      "old": null,
+      "what": "Regras de rejeição do evento de fraude, na ordem de avaliação, com o campo e a mensagem de cada uma.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/enums/MatchStatus.java",
+      "status": "added",
+      "added": 29,
+      "removed": 0,
+      "old": null,
+      "what": "Status P/D do detalhe pendente (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/enums/ReasonCode.java",
+      "status": "added",
+      "added": 40,
+      "removed": 0,
+      "old": null,
+      "what": "Códigos de motivo da autorização (001/003).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/enums/ResponseCode.java",
+      "status": "added",
+      "added": 29,
+      "removed": 0,
+      "old": null,
+      "what": "Códigos de resposta 00/05 (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/enums/StoreAccessObtainResult.java",
+      "status": "added",
+      "added": 12,
+      "removed": 0,
+      "old": null,
+      "what": "Resultado da obtenção de acesso ao banco (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/messaging/JmsAuthorizationReplySender.java",
+      "status": "added",
+      "added": 54,
+      "removed": 0,
+      "old": null,
+      "what": "Adaptador JMS de envio da resposta (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java",
+      "status": "added",
+      "added": 0,
+      "removed": 0,
+      "old": null,
+      "what": "Arquivo vazio (0 bytes).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/messaging/JmsFraudEventListener.java",
+      "status": "added",
+      "added": 96,
+      "removed": 0,
+      "old": null,
+      "what": "Listener JMS da fila de eventos de fraude, com confirmação automática e sem reentrega; entrega o corpo a `AuthorizationFraudService`.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/messaging/JmsRequestQueueConnector.java",
+      "status": "added",
+      "added": 248,
+      "removed": 0,
+      "old": null,
+      "what": "Conector JMS da fila de requisições (001/002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/repository/AuthorizationFraudRepository.java",
+      "status": "added",
+      "added": 34,
+      "removed": 0,
+      "old": null,
+      "what": "Repositório só com o UPDATE do indicador e da data de relato pela chave exata.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/repository/ErrorLogRepository.java",
+      "status": "added",
+      "added": 12,
+      "removed": 0,
+      "old": null,
+      "what": "Repositório do Registro de erro (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/repository/JpaAuthorizationFraudStore.java",
+      "status": "added",
+      "added": 115,
+      "removed": 0,
+      "old": null,
+      "what": "Adaptador JPA: `persist`+`flush` em transação própria; SQLState 23505 indica chave duplicada; atualização em outra transação.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/repository/JpaAuthorizationStoreAccess.java",
+      "status": "added",
+      "added": 142,
+      "removed": 0,
+      "old": null,
+      "what": "Acesso ao banco de autorizações (001/002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java",
+      "status": "added",
+      "added": 16,
+      "removed": 0,
+      "old": null,
+      "what": "Repositório do detalhe pendente (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/repository/PendingAuthorizationSummaryRepository.java",
+      "status": "added",
+      "added": 112,
+      "removed": 0,
+      "old": null,
+      "what": "Repositório do resumo pendente (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthTimestampParser.java",
+      "status": "added",
+      "added": 151,
+      "removed": 0,
+      "old": null,
+      "what": "Lê o timestamp ISO 8601 ou Unix em microssegundos para UTC com 6 dígitos de fração, rejeitando data inválida e deslocamento diferente de UTC.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationCycleLauncher.java",
+      "status": "added",
+      "added": 252,
+      "removed": 0,
+      "old": null,
+      "what": "Lançador de ciclos (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationCycleService.java",
+      "status": "added",
+      "added": 250,
+      "removed": 0,
+      "old": null,
+      "what": "Ciclo de processamento de requisições (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationDecisionService.java",
+      "status": "added",
+      "added": 126,
+      "removed": 0,
+      "old": null,
+      "what": "Decisão de autorização (003).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationFraudService.java",
+      "status": "added",
+      "added": 150,
+      "removed": 0,
+      "old": null,
+      "what": "Orquestra um evento: rejeição A006, inserção, atualização quando a chave já existe e D001 na falha técnica.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationFraudStore.java",
+      "status": "added",
+      "added": 32,
+      "removed": 0,
+      "old": null,
+      "what": "Porta de gravação do Registro de fraude.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationProcessingService.java",
+      "status": "added",
+      "added": 442,
+      "removed": 0,
+      "old": null,
+      "what": "Processamento da solicitação de autorização (001/003).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationReplySender.java",
+      "status": "added",
+      "added": 35,
+      "removed": 0,
+      "old": null,
+      "what": "Porta de envio da resposta (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationRequestParser.java",
+      "status": "added",
+      "added": 88,
+      "removed": 0,
+      "old": null,
+      "what": "Parser da solicitação delimitada (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationRequestQueue.java",
+      "status": "added",
+      "added": 0,
+      "removed": 0,
+      "old": null,
+      "what": "Arquivo vazio (0 bytes).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationRequestReceiver.java",
+      "status": "added",
+      "added": 0,
+      "removed": 0,
+      "old": null,
+      "what": "Arquivo vazio (0 bytes).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationResponseFormatter.java",
+      "status": "added",
+      "added": 63,
+      "removed": 0,
+      "old": null,
+      "what": "Formatação da resposta (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/AuthorizationStoreAccess.java",
+      "status": "added",
+      "added": 29,
+      "removed": 0,
+      "old": null,
+      "what": "Porta de acesso ao banco de autorizações (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/ErrorLogService.java",
+      "status": "added",
+      "added": 118,
+      "removed": 0,
+      "old": null,
+      "what": "Gravação do Registro de erro, com a nova sobrecarga que recebe a mensagem informada.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/FraudEventNormalizer.java",
+      "status": "added",
+      "added": 435,
+      "removed": 0,
+      "old": null,
+      "what": "Leitura do JSON com decimais exatos, normalização e validação do evento na ordem do UC-1.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/FraudRecordWriteException.java",
+      "status": "added",
+      "added": 57,
+      "removed": 0,
+      "old": null,
+      "what": "Exceção de gravação com SQLState, código do banco e indicação de chave duplicada.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/MasterDataClient.java",
+      "status": "added",
+      "added": 46,
+      "removed": 0,
+      "old": null,
+      "what": "Porta dos dados mestres (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/PendingAuthorizationService.java",
+      "status": "added",
+      "added": 179,
+      "removed": 0,
+      "old": null,
+      "what": "Registro do resumo e do detalhe pendentes (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/RequestQueueConnection.java",
+      "status": "added",
+      "added": 24,
+      "removed": 0,
+      "old": null,
+      "what": "Conexão com a fila de requisições (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/RequestQueueConnector.java",
+      "status": "added",
+      "added": 26,
+      "removed": 0,
+      "old": null,
+      "what": "Porta do conector de fila (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/RequestQueueException.java",
+      "status": "added",
+      "added": 33,
+      "removed": 0,
+      "old": null,
+      "what": "Exceção da fila de requisições (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/java/com/example/demo/service/StoreAccessException.java",
+      "status": "added",
+      "added": 33,
+      "removed": 0,
+      "old": null,
+      "what": "Exceção de acesso ao banco (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/resources/application.properties",
+      "status": "modified",
+      "added": 31,
+      "removed": 1,
+      "old": null,
+      "what": "Propriedades `authorization.*` das funcionalidades 001, 002 e 004, incluindo `fraud-event-queue`.",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql",
+      "status": "added",
+      "added": 61,
+      "removed": 0,
+      "old": null,
+      "what": "Tabelas de autorização pendente (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/resources/db/migration/V2__Create_error_log_table.sql",
+      "status": "added",
+      "added": 18,
+      "removed": 0,
+      "old": null,
+      "what": "Tabela `error_log` (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/main/resources/db/migration/V3__Create_authorization_fraud_table.sql",
+      "status": "added",
+      "added": 44,
+      "removed": 0,
+      "old": null,
+      "what": "Nova tabela `authorization_fraud`, com PK composta e CHECKs de domínio.",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/ApplicationDefaultContextTest.java",
+      "status": "added",
+      "added": 39,
+      "removed": 0,
+      "old": null,
+      "what": "Teste do contexto padrão sem broker.",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/AuthorizationAcceptanceTest.java",
+      "status": "added",
+      "added": 1533,
+      "removed": 0,
+      "old": null,
+      "what": "Testes de aceitação da 001.",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/AuthorizationCycleAcceptanceTest.java",
+      "status": "added",
+      "added": 1483,
+      "removed": 0,
+      "old": null,
+      "what": "Testes de aceitação da 002.",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/AuthorizationFraudRecordAcceptanceTest.java",
+      "status": "added",
+      "added": 1178,
+      "removed": 0,
+      "old": null,
+      "what": "Testes de aceitação AC-1 a AC-34 da 004.",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/AuthorizationMessagingAcceptanceTest.java",
+      "status": "added",
+      "added": 384,
+      "removed": 0,
+      "old": null,
+      "what": "Testes de mensageria da 001.",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/AuthorizationReasonPriorityAcceptanceTest.java",
+      "status": "added",
+      "added": 772,
+      "removed": 0,
+      "old": null,
+      "what": "Testes de prioridade de motivo da 003.",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/support/CycleCallJournal.java",
+      "status": "added",
+      "added": 126,
+      "removed": 0,
+      "old": null,
+      "what": "Apoio de teste da 002.",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationFraudStore.java",
+      "status": "added",
+      "added": 102,
+      "removed": 0,
+      "old": null,
+      "what": "Substituto da porta de gravação que pode falhar ou simular a corrida de inserção.",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationReplySender.java",
+      "status": "added",
+      "added": 83,
+      "removed": 0,
+      "old": null,
+      "what": "Substituto do envio de resposta (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationRequestQueue.java",
+      "status": "added",
+      "added": 191,
+      "removed": 0,
+      "old": null,
+      "what": "Substituto da fila de requisições (001).",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/support/FakeAuthorizationStoreAccess.java",
+      "status": "added",
+      "added": 160,
+      "removed": 0,
+      "old": null,
+      "what": "Substituto do acesso ao banco (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/support/FakeMasterDataClient.java",
+      "status": "added",
+      "added": 221,
+      "removed": 0,
+      "old": null,
+      "what": "Substituto dos dados mestres (001/003).",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/support/FakeRequestQueueConnector.java",
+      "status": "added",
+      "added": 413,
+      "removed": 0,
+      "old": null,
+      "what": "Substituto do conector de fila (002).",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/java/com/example/demo/authorization/support/MutableClock.java",
+      "status": "added",
+      "added": 66,
+      "removed": 0,
+      "old": null,
+      "what": "Relógio fixável para a data de relato nos testes.",
+      "files": 1
+    },
+    {
+      "path": "api/src/test/resources/application-test.properties",
+      "status": "added",
+      "added": 50,
+      "removed": 0,
+      "old": null,
+      "what": "Configuração do perfil de teste.",
+      "files": 1
+    },
+    {
+      "path": "publicacao/CRT-0001/certificado.json",
+      "status": "added",
+      "added": 7513,
+      "removed": 0,
+      "old": null,
+      "what": "Certificado de especificação CRT-0001, sem relação com o código da feature.",
+      "files": 1
+    },
+    {
+      "path": "publicacao/CRT-0001/dados.json",
+      "status": "added",
+      "added": 21234,
+      "removed": 0,
+      "old": null,
+      "what": "Dados de gates do certificado CRT-0001.",
+      "files": 1
+    },
+    {
+      "path": "publicacao/CRT-0001/especificacao.md",
+      "status": "added",
+      "added": 1589,
+      "removed": 0,
+      "old": null,
+      "what": "Especificação certificada CRT-0001 em Markdown.",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/answers.md",
+      "status": "added",
+      "added": 35,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/approvals.json",
+      "status": "added",
+      "added": 55,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/conformance.md",
+      "status": "added",
+      "added": 63,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/context.md",
+      "status": "added",
+      "added": 1452,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/contracts.yaml",
+      "status": "added",
+      "added": 171,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/findings.json",
+      "status": "added",
+      "added": 178,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/graph.lock",
+      "status": "added",
+      "added": 28,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/plan.md",
+      "status": "added",
+      "added": 135,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/request.md",
+      "status": "added",
+      "added": 1,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/review.json",
+      "status": "added",
+      "added": 1006,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/review.md",
+      "status": "added",
+      "added": 138,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/rounds.json",
+      "status": "added",
+      "added": 242,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/rounds/20261202T221211Z-implement.jsonl",
+      "status": "added",
+      "added": 6,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/rounds/20261202T224400Z-implement.jsonl",
+      "status": "added",
+      "added": 6,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/rounds/20261202T224552Z-implement.jsonl",
+      "status": "added",
+      "added": 6,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/rounds/20261203T021238Z-implement.jsonl",
+      "status": "added",
+      "added": 7,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/rounds/20261203T021625Z-implement.jsonl",
+      "status": "added",
+      "added": 7,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/rounds/20261203T022756Z-implement.jsonl",
+      "status": "added",
+      "added": 7,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T204822Z-specify.jsonl",
+      "status": "added",
+      "added": 59,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T205854Z-specify.jsonl",
+      "status": "added",
+      "added": 93,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T210324Z-fix-spec.jsonl",
+      "status": "added",
+      "added": 109,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T210846Z-clarify.jsonl",
+      "status": "added",
+      "added": 47,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T211944Z-clarify.jsonl",
+      "status": "added",
+      "added": 136,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T212748Z-clarify.jsonl",
+      "status": "added",
+      "added": 94,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T213013Z-fix-spec.jsonl",
+      "status": "added",
+      "added": 72,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T213327Z-enrich.jsonl",
+      "status": "added",
+      "added": 13,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T214125Z-plan.jsonl",
+      "status": "added",
+      "added": 109,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T215537Z-plan.jsonl",
+      "status": "added",
+      "added": 182,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T224427Z-implement-DIAG-1-1.jsonl",
+      "status": "added",
+      "added": 66,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261202T234455Z-implement-T-01.jsonl",
+      "status": "added",
+      "added": 148,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T013036Z-implement-T-01.jsonl",
+      "status": "added",
+      "added": 151,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T014559Z-implement-T-02.jsonl",
+      "status": "added",
+      "added": 123,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T014946Z-implement-T-03.jsonl",
+      "status": "added",
+      "added": 120,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T014951Z-implement-T-04.jsonl",
+      "status": "added",
+      "added": 85,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T014957Z-implement-T-05.jsonl",
+      "status": "added",
+      "added": 96,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T015004Z-implement-T-09.jsonl",
+      "status": "added",
+      "added": 65,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T015609Z-implement-T-06.jsonl",
+      "status": "added",
+      "added": 86,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T015611Z-implement-T-07.jsonl",
+      "status": "added",
+      "added": 82,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T015619Z-implement-T-08.jsonl",
+      "status": "added",
+      "added": 89,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T020029Z-implement-T-10.jsonl",
+      "status": "added",
+      "added": 148,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T020747Z-implement-T-11.jsonl",
+      "status": "added",
+      "added": 75,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T021309Z-implement-DIAG-3-1.jsonl",
+      "status": "added",
+      "added": 57,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T021506Z-implement-DIAG-3-2.jsonl",
+      "status": "added",
+      "added": 36,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T021652Z-implement-T-01.jsonl",
+      "status": "added",
+      "added": 101,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T022016Z-implement-T-03.jsonl",
+      "status": "added",
+      "added": 71,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T022553Z-implement-code-review.jsonl",
+      "status": "added",
+      "added": 39,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T022821Z-implement-T-10.jsonl",
+      "status": "added",
+      "added": 111,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T023323Z-implement-FIX-5-1.jsonl",
+      "status": "added",
+      "added": 42,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T023642Z-implement-code-review.jsonl",
+      "status": "added",
+      "added": 19,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T024329Z-verify.jsonl",
+      "status": "added",
+      "added": 51,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/runs/20261203T024747Z-verify.jsonl",
+      "status": "added",
+      "added": 40,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/spec.md",
+      "status": "added",
+      "added": 263,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/stories.md",
+      "status": "added",
+      "added": 200,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/tasks.md",
+      "status": "added",
+      "added": 20,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/001-autorizar-ou-recusar-cartao-em-tempo-real/trace.md",
+      "status": "added",
+      "added": 48,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/answers.md",
+      "status": "added",
+      "added": 23,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/approvals.json",
+      "status": "added",
+      "added": 55,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/conformance.md",
+      "status": "added",
+      "added": 46,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/context.md",
+      "status": "added",
+      "added": 1547,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/contracts.yaml",
+      "status": "added",
+      "added": 86,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/findings.json",
+      "status": "added",
+      "added": 155,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/graph.lock",
+      "status": "added",
+      "added": 28,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/plan.md",
+      "status": "added",
+      "added": 129,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/request.md",
+      "status": "added",
+      "added": 1,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/review.json",
+      "status": "added",
+      "added": 466,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/review.md",
+      "status": "added",
+      "added": 75,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/rounds.json",
+      "status": "added",
+      "added": 145,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/rounds/20261203T171614Z-implement.jsonl",
+      "status": "added",
+      "added": 7,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/rounds/20261203T184558Z-implement.jsonl",
+      "status": "added",
+      "added": 7,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/rounds/20261203T185211Z-implement.jsonl",
+      "status": "added",
+      "added": 7,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T152259Z-specify.jsonl",
+      "status": "added",
+      "added": 97,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T152919Z-fix-spec.jsonl",
+      "status": "added",
+      "added": 46,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T153322Z-clarify.jsonl",
+      "status": "added",
+      "added": 75,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T153754Z-fix-spec.jsonl",
+      "status": "added",
+      "added": 51,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T154812Z-clarify.jsonl",
+      "status": "added",
+      "added": 106,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T155258Z-clarify.jsonl",
+      "status": "added",
+      "added": 105,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T155815Z-enrich.jsonl",
+      "status": "added",
+      "added": 13,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T160150Z-plan.jsonl",
+      "status": "added",
+      "added": 169,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T175107Z-implement-T-02.jsonl",
+      "status": "added",
+      "added": 108,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T175114Z-implement-T-03.jsonl",
+      "status": "added",
+      "added": 60,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T180833Z-implement-T-01.jsonl",
+      "status": "added",
+      "added": 139,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T180903Z-implement-T-04.jsonl",
+      "status": "added",
+      "added": 88,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T180918Z-implement-T-05.jsonl",
+      "status": "added",
+      "added": 75,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T182605Z-implement-T-06.jsonl",
+      "status": "added",
+      "added": 86,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T183215Z-implement-T-07.jsonl",
+      "status": "added",
+      "added": 91,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T183816Z-implement-T-08.jsonl",
+      "status": "added",
+      "added": 160,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T184427Z-implement-code-review.jsonl",
+      "status": "added",
+      "added": 26,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T184625Z-implement-T-08.jsonl",
+      "status": "added",
+      "added": 48,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T184735Z-implement-T-05.jsonl",
+      "status": "added",
+      "added": 65,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T185105Z-implement-code-review.jsonl",
+      "status": "added",
+      "added": 20,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T185247Z-implement-T-08.jsonl",
+      "status": "added",
+      "added": 157,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T185905Z-implement-T-05.jsonl",
+      "status": "added",
+      "added": 76,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T190202Z-implement-T-01.jsonl",
+      "status": "added",
+      "added": 108,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T190834Z-implement-code-review.jsonl",
+      "status": "added",
+      "added": 12,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T191334Z-verify.jsonl",
+      "status": "added",
+      "added": 23,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/runs/20261203T191624Z-verify.jsonl",
+      "status": "added",
+      "added": 40,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/spec.md",
+      "status": "added",
+      "added": 169,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/stories.md",
+      "status": "added",
+      "added": 164,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/tasks.md",
+      "status": "added",
+      "added": 18,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/002-ciclo-de-processamento-de-requisicoes-de-autorizacao/trace.md",
+      "status": "added",
+      "added": 32,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/answers.md",
+      "status": "added",
+      "added": 18,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/approvals.json",
+      "status": "added",
+      "added": 55,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/conformance.md",
+      "status": "added",
+      "added": 43,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/context.md",
+      "status": "added",
+      "added": 1353,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/contracts.yaml",
+      "status": "added",
+      "added": 194,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/findings.json",
+      "status": "added",
+      "added": 93,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/graph.lock",
+      "status": "added",
+      "added": 28,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/plan.md",
+      "status": "added",
+      "added": 111,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/request.md",
+      "status": "added",
+      "added": 1,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/review.json",
+      "status": "added",
+      "added": 191,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/review.md",
+      "status": "added",
+      "added": 46,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/rounds.json",
+      "status": "added",
+      "added": 40,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/rounds/20261203T224528Z-implement.jsonl",
+      "status": "added",
+      "added": 7,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T220214Z-specify.jsonl",
+      "status": "added",
+      "added": 112,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T220947Z-fix-spec.jsonl",
+      "status": "added",
+      "added": 42,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T221206Z-clarify.jsonl",
+      "status": "added",
+      "added": 84,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T222019Z-clarify.jsonl",
+      "status": "added",
+      "added": 128,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T222633Z-enrich.jsonl",
+      "status": "added",
+      "added": 13,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T222908Z-plan.jsonl",
+      "status": "added",
+      "added": 171,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T231845Z-implement-T-01.jsonl",
+      "status": "added",
+      "added": 128,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T231852Z-implement-T-02.jsonl",
+      "status": "added",
+      "added": 98,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T232619Z-implement-T-03.jsonl",
+      "status": "added",
+      "added": 85,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T233049Z-implement-T-04.jsonl",
+      "status": "added",
+      "added": 152,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T233931Z-implement-code-review.jsonl",
+      "status": "added",
+      "added": 17,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T234417Z-verify.jsonl",
+      "status": "added",
+      "added": 17,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/runs/20261203T234649Z-verify.jsonl",
+      "status": "added",
+      "added": 12,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/spec.md",
+      "status": "added",
+      "added": 190,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/stories.md",
+      "status": "added",
+      "added": 89,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/tasks.md",
+      "status": "added",
+      "added": 15,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/003-decisao-de-autorizacao-e-registro-do-resultado/trace.md",
+      "status": "added",
+      "added": 29,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 1
+    },
+    {
+      "path": "specs/004-registro-de-autorizacao-com-indicadores-de-fraude/",
+      "status": "documents",
+      "added": 3685,
+      "removed": 0,
+      "old": null,
+      "what": "",
+      "files": 25
+    }
+  ],
+  "recommendations": [
+    {
+      "text": "O Registro de erro usa `LocalDateTime.now()` e não o `Clock` injetado. Assim, o `log_date` do A006/D001 e o `fraud_report_date` do mesmo evento podem divergir, e os testes não conseguem fixar o `log_date`. Injetar o `Clock` em `ErrorLogService` e usar `LocalDateTime.now(clock)`.",
+      "file": "api/src/main/java/com/example/demo/service/ErrorLogService.java",
+      "line": 66
+    },
+    {
+      "text": "A sobrecarga `record(location, eventKey)` chama `record(location, eventKey, null, null)` dentro da própria classe. Essa autoinvocação não passa pelo proxy do Spring, e o `@Transactional(REQUIRES_NEW)` é ignorado. O registro passa a entrar na transação de quem chamou e é desfeito com ela, ao contrário do que o Javadoc promete. Anotar também a sobrecarga de 2 argumentos ou delegar a um bean separado.",
+      "file": "api/src/main/java/com/example/demo/service/ErrorLogService.java",
+      "line": 41
+    },
+    {
+      "text": "`JmsFraudEventListener` não tem teste: os testes de aceitação chamam `register(String)` diretamente. O caminho `BytesMessage` (decodificação UTF-8) e o tratamento de tipo não suportado nunca foram exercitados. Acrescentar um teste unitário do `onMessage` com `TextMessage`, `BytesMessage` UTF-8 com acentos e um tipo não suportado.",
+      "file": "api/src/main/java/com/example/demo/messaging/JmsFraudEventListener.java",
+      "line": 85
+    },
+    {
+      "text": "Três arquivos Java vazios (0 bytes) entram no PR: `messaging/JmsAuthorizationRequestQueue.java`, `service/AuthorizationRequestQueue.java` e `service/AuthorizationRequestReceiver.java`. Removê-los ou explicar por que existem.",
+      "file": "api/src/main/java/com/example/demo/messaging/JmsAuthorizationRequestQueue.java",
+      "line": null
+    },
+    {
+      "text": "O pacote `publicacao/CRT-0001` (cerca de 30 mil linhas: certificado, dados de gates e especificação) não faz parte da funcionalidade e incha o diff. Mover para um PR próprio ou retirar desta branch.",
+      "file": "publicacao/CRT-0001/dados.json",
+      "line": null
+    },
+    {
+      "text": "A data de relato depende do fuso padrão da JVM (`Clock.systemDefaultZone()`), um valor implícito de implantação: dois nós com fusos diferentes gravariam datas diferentes perto da meia-noite. Tornar o fuso explícito, por exemplo com uma propriedade `authorization.report-zone` e `Clock.system(ZoneId.of(...))`.",
+      "file": "api/src/main/java/com/example/demo/config/ClockConfig.java",
+      "line": 17
+    }
+  ],
+  "vulnerabilities": [
+    {
+      "title": "Indicador de fraude pode ser zerado por qualquer produtor com acesso à fila",
+      "severity": "low",
+      "file": "api/src/main/java/com/example/demo/messaging/JmsFraudEventListener.java",
+      "line": 76,
+      "explanation": "DEC-0143 e DEC-0144 exigem que só sistemas a montante autenticados criem ou atualizem registros. O listener aceita qualquer mensagem da fila, sem verificar a identidade do remetente (por exemplo, `JMSXUserID`). Ele também não guarda a origem do evento. Pelo caminho de AC-30, quem conseguir publicar em `AUTH.FRAUD.EVENT` pode reenviar a chave de uma autorização marcada como fraude com `auth_fraud` \"N\". O registro passa a \"N\" sem rastro de quem fez a mudança. O plano (D-13) deixa esse controle para o broker, mas nada no repositório o configura nem o verifica.",
+      "fix": "Documentar e versionar a ACL do broker para a fila (só as identidades dos sistemas a montante podem fazer PUT). Na aplicação, como defesa em profundidade, ler `JMSXUserID` (ou uma propriedade assinada) e rejeitar com A006 quando a identidade não estiver numa lista configurada. Gravar essa identidade no `error_log` ou numa coluna de auditoria quando `auth_fraud` muda."
+    },
+    {
+      "title": "Corpo da mensagem sem limite de tamanho",
+      "severity": "low",
+      "file": "api/src/main/java/com/example/demo/messaging/JmsFraudEventListener.java",
+      "line": 90,
+      "explanation": "Para `BytesMessage`, o listener aloca `new byte[(int) getBodyLength()]` sem teto, e `TextMessage` é lida inteira antes do parse JSON. Uma mensagem muito grande, por engano ou intencional, pode esgotar a memória e derrubar o consumidor, junto com os listeners da 001/002 no mesmo processo. Acima de 2 GB, o cast para `int` gera `NegativeArraySizeException`, e o evento é descartado sem nenhum registro em `error_log`.",
+      "fix": "Criar uma propriedade de tamanho máximo, por exemplo `authorization.fraud-event-max-bytes`, com algo como 64 KB. Verificar `getBodyLength()` e o tamanho do texto antes de ler ou fazer o parse, e rejeitar acima do limite chamando `fraudService.register(null)` (gera A006) ou gravando um aviso próprio. Configurar também `maxMessageSize` no broker."
+    }
+  ],
+  "sections": [],
+  "agent": "pr-reviewer",
+  "version": "1.0.0",
+  "at": "2026-12-04T10:21:08+00:00",
+  "cost_usd": 2.3318,
+  "commit": "238ecd247e23063842263f2ea289bc9581895335"
+}

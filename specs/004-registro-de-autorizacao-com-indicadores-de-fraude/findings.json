@@ -1,0 +1,111 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "low",
+          "title": "Mensagem JMS não suportada ou ilegível é descartada sem registro no Registro de erro",
+          "problem": "Quando a mensagem não é TextMessage nem BytesMessage (por exemplo ObjectMessage ou MapMessage), ou quando a leitura do corpo lança JMSException, o listener só escreve uma linha no log da aplicação e confirma a mensagem. Não grava nada em error_log. O evento é perdido sem o aviso que US-3 e NFR-5 pedem para todo evento rejeitado, e a Gestão de fraude não tem como investigar a perda.",
+          "evidence": "api/src/main/java/com/example/demo/messaging/JmsFraudEventListener.java:79-81 (o catch só chama log.error); api/src/main/java/com/example/demo/messaging/JmsFraudEventListener.java:94 (lança IllegalStateException para tipo não suportado, que cai nesse catch)",
+          "fix": "Para tipo não suportado ou falha de leitura do corpo, chamar fraudService.register(null) em vez de só registrar no log. Pela D-4, corpo ausente ou que não é objeto JSON é rejeitado por CARD_NUMBER_MISSING, o que grava um único A006. Assim toda mensagem consumida deixa um aviso no Registro de erro.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "R-2",
+          "source": "review",
+          "severity": "low",
+          "title": "auth_timestamp UTC é gravado pelo fuso padrão da JVM: pode deslocar 1h num fuso com horário de verão",
+          "problem": "O timestamp UTC é guardado como LocalDateTime. Nenhuma configuração do projeto define hibernate.jdbc.time_zone, hibernate.type.java_time_use_direct_jdbc ou user.timezone. Nesse caso o Hibernate 6 converte o LocalDateTime em java.sql.Timestamp pelo fuso padrão da JVM (Timestamp.valueOf). Se a JVM roda num fuso com horário de verão, um horário UTC que cai na hora que não existe no fuso local, na mudança de horário, é normalizado uma hora à frente. O registro fica com timestamp e chave errados, o que fere BR-3 (\"sem conversão de fuso\") e AC-6. Os testes não pegam isso porque rodam num fuso sem horário de verão.",
+          "evidence": "api/src/main/java/com/example/demo/entity/AuthorizationFraud.java:50-53 (auth_timestamp LocalDateTime sem conversão explícita); busca por time_zone|timezone|java_time em api/ sem nenhum resultado (application.properties não fixa o fuso do JDBC)",
+          "fix": "Fazer o JDBC usar UTC sem depender do fuso da JVM. Opções: definir spring.jpa.properties.hibernate.type.java_time_use_direct_jdbc=true em application.properties, para o LocalDateTime ir direto ao driver por setObject; ou definir spring.jpa.properties.hibernate.jdbc.time_zone=UTC. Depois, acrescentar um teste que grave, com o fuso padrão trocado para um fuso com horário de verão, um timestamp dentro da lacuna da mudança de horário e confira o valor lido.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-04T10:13:35+00:00",
+          "commit": "203a714c89c0ddb18090c2fb81c2bfd8d271ecc8",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1",
+            "R-2"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "low",
+          "title": "Mensagem JMS de tipo não suportado ou ilegível é descartada sem registro em error_log",
+          "problem": "Quando a mensagem não é TextMessage nem BytesMessage, ou quando a leitura do corpo lança JMSException, o listener só escreve uma linha no log da aplicação e confirma a mensagem, sem reentrega. Nada é gravado em error_log. O evento se perde sem o aviso que NFR-5 pede para todo evento rejeitado, e a Gestão de fraude não tem como investigar a perda.",
+          "evidence": "api/src/main/java/com/example/demo/messaging/JmsFraudEventListener.java:76-83 (o catch só chama log.error); :94 (IllegalStateException para tipo não suportado)",
+          "fix": "No tipo não suportado ou na falha de leitura do corpo, chamar fraudService.register(null). O corpo nulo é rejeitado por CARD_NUMBER_MISSING e grava um único A006. Assim toda mensagem consumida deixa um aviso no Registro de erro.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "J-2",
+          "source": "judge",
+          "severity": "low",
+          "title": "auth_timestamp em UTC é gravado pelo fuso padrão da JVM",
+          "problem": "O timestamp UTC é guardado como LocalDateTime. Nenhuma configuração fixa hibernate.jdbc.time_zone nem hibernate.type.java_time_use_direct_jdbc. Sem elas, o Hibernate converte o LocalDateTime pelo fuso padrão da JVM. Numa JVM com horário de verão, um horário UTC que cai na hora inexistente da mudança de horário pode ser gravado uma hora à frente, o que contraria BR-3 (sem conversão de fuso) e muda a chave. Os testes rodam num fuso sem horário de verão e não pegam o caso.",
+          "evidence": "api/src/main/java/com/example/demo/entity/AuthorizationFraud.java:50-53 (LocalDateTime sem conversão explícita); a busca por time_zone|timezone|java_time em api/ não acha nenhum resultado",
+          "fix": "Definir spring.jpa.properties.hibernate.type.java_time_use_direct_jdbc=true ou spring.jpa.properties.hibernate.jdbc.time_zone=UTC em application.properties. Depois, acrescentar um teste que grave, com o fuso padrão da JVM num fuso com horário de verão, um timestamp dentro da lacuna da mudança de horário e confira o valor lido.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-04T10:19:04+00:00",
+          "commit": "238ecd247e23063842263f2ea289bc9581895335",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1",
+            "J-2"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}
