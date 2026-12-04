@@ -30,6 +30,7 @@ public class ErrorLogService {
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HHmmssSSS");
     private static final int MAX_CODE_LENGTH = 100;
     private static final int MAX_EVENT_KEY_LENGTH = 500;
+    private static final int MAX_MESSAGE_LENGTH = 50;
     private static final int VISIBLE_KEY_CHARS = 4;
 
     private final ErrorLogRepository errorLogRepository;
@@ -47,6 +48,21 @@ public class ErrorLogService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ErrorLog record(ErrorLocation location, String eventKey, String errorCode1, String errorCode2) {
+        return write(location, eventKey, location.getMessage(), errorCode1, errorCode2);
+    }
+
+    /**
+     * Registra uma ocorrencia do catalogo com a mensagem informada no lugar da mensagem do
+     * catalogo (truncada em 50 caracteres), a chave do evento e os dois codigos de erro.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ErrorLog record(ErrorLocation location, String eventKey, String message, String errorCode1,
+            String errorCode2) {
+        return write(location, eventKey, truncate(message, MAX_MESSAGE_LENGTH), errorCode1, errorCode2);
+    }
+
+    private ErrorLog write(ErrorLocation location, String eventKey, String message, String errorCode1,
+            String errorCode2) {
         LocalDateTime now = LocalDateTime.now();
 
         ErrorLog entry = new ErrorLog();
@@ -59,7 +75,7 @@ public class ErrorLogService {
         entry.setSubsystem(location.getSubsystem());
         entry.setErrorCode1(truncate(errorCode1, MAX_CODE_LENGTH));
         entry.setErrorCode2(truncate(errorCode2, MAX_CODE_LENGTH));
-        entry.setMessage(location.getMessage());
+        entry.setMessage(message);
         entry.setEventKey(truncate(eventKey, MAX_EVENT_KEY_LENGTH));
 
         ErrorLog saved = errorLogRepository.saveAndFlush(entry);

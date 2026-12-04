@@ -4,6 +4,7 @@ import static com.example.demo.enums.ErrorLevel.CRITICAL;
 import static com.example.demo.enums.ErrorLevel.WARNING;
 import static com.example.demo.enums.ErrorSubsystem.APP;
 import static com.example.demo.enums.ErrorSubsystem.CICS;
+import static com.example.demo.enums.ErrorSubsystem.DB;
 import static com.example.demo.enums.ErrorSubsystem.IMS;
 import static com.example.demo.enums.ErrorSubsystem.MQ;
 
@@ -18,11 +19,14 @@ public enum ErrorLocation {
     A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
     A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
     A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
+    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
 
     C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
     C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
     C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
     C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
+
+    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
 
     I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
     I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
