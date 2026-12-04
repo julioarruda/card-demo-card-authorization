@@ -46,6 +46,21 @@
           "incremental": true
         }
       ]
+    },
+    "verify": {
+      "findings": [],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-04T12:08:33+00:00",
+          "commit": "fbb6188f7ad9c67580f67aea8990671a7fd05201",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
     }
   },
   "version": 1
