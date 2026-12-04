@@ -1,10 +1,11 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "006-estrutura-e-indice-dos-registros-de-fraude",
-  "graph_commit": "00c88aa1661025ea2b1ba3060f86915c0ac755e23da664c4bfd1452c0331c07a",
+  "graph_commit": "d812b2d65f7ccff5a3f82f81ba02327bcd2f4888a1817d90c8751128b16da29d",
   "documents": {
+    "answers.md": "0863b0599c3a47b89a54a2814ddae527a6c795bd4df3a181fb0ebef17a99f3e0",
     "request.md": "272862caa1b43ddb5ceb768d835e6f9cf5d4669f8c8682397ade41e9562be9e6",
-    "spec.md": "0aefcfdd970039ebdf35251f403fd7df2aa74613bb6ced93df61887f3528273f"
+    "spec.md": "a4ff620ae491f11386e47c5b4145a2f92663954d5a67d93c9aa3b18ce9e1890f"
   },
   "approvals": []
 }
