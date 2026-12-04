@@ -15,7 +15,7 @@ Não há pré-requisito P-n: a spec não tem "Supersedes" e não contradiz eleme
   - D002 "FRAUD MARK WRITE FAILED" (`CRITICAL`/`DB`) em `ErrorLocation`; os códigos existentes não mudam.
 
   — covers: AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15 — component: api — files: api/src/main/java/com/example/demo/enums/FraudMarkingRejectionRule.java, api/src/main/java/com/example/demo/enums/FraudMarkingOutcome.java, api/src/main/java/com/example/demo/enums/ErrorLocation.java — depends on: T-01
-- [ ] **T-04** Implementar `FraudMarkingRequestValidator`. Ele lê o corpo com o leitor JSON exato (D-4) e avalia, na ordem:
+- [x] **T-04** Implementar `FraudMarkingRequestValidator`. Ele lê o corpo com o leitor JSON exato (D-4) e avalia, na ordem:
   - a ação efetiva (BR-1, D-5);
   - o cartão com 16 caracteres;
   - a data e a hora originais e a composição de AUTHTS com o século do `Clock` (BR-3, D-6);

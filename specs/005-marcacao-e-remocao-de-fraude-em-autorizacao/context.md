@@ -1034,408 +1034,321 @@ public final class StubJwtDecoder implements InvocationHandler {
 ```
 
 ### api/src/main/java/com/example/demo/service/AuthorizationDataNormalizer.java
-(does not exist yet: it will be created)
-
-### api/src/main/java/com/example/demo/service/FraudEventNormalizer.java
 (omitted: exceeds the context cap; read the file if you need it)
 
-### api/src/main/java/com/example/demo/service/AuthorizationFraudService.java
+### api/src/main/java/com/example/demo/service/FraudEventNormalizer.java
 ```python
 // Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
 package com.example.demo.service;
 
-import java.time.Clock;
-import java.time.LocalDate;
-
-import org.springframework.stereotype.Service;
+import static com.example.demo.service.AuthorizationDataNormalizer.characters;
+import static com.example.demo.service.AuthorizationDataNormalizer.received;
 
 import com.example.demo.dto.NormalizedFraudEventDto;
-import com.example.demo.entity.AuthorizationFraud;
-import com.example.demo.enums.ErrorLocation;
 import com.example.demo.enums.FraudRejectionRule;
-
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
+import java.util.Set;
+import org.springframework.stereotype.Component;
 
 /**
- * Registra um evento de autorização com indicadores de fraude (EVT-1) no Registro de fraude (ENT-1).
+ * Lê, normaliza e valida o evento de autorização com indicadores de fraude (EVT-1, {@code FraudAuthorizationEvent}),
+ * sem tocar no banco (BR-2 a BR-10, NFR-3).
  *
- * <p>Um evento, uma unidade: o {@link FraudEventNormalizer} normaliza e valida sem tocar no banco; na primeira regra
- * violada, grava um único aviso A006 com a mensagem da regra, o campo em {@code error_code_1} e a chave do evento, e
- * termina sem tocar em {@code authorization_fraud} (BR-12). Sem rejeição, insere o registro inteiro pela porta
- * {@link AuthorizationFraudStore}, com a data de relato do {@link Clock} (BR-11, D-12); se a chave já existe
- * (inclusive quando outro evento da mesma chave acabou de inserir), atualiza só o indicador de fraude e a data de
- * relato (BR-13, D-10). Qualquer outra falha na inserção ou na atualização grava um único erro crítico D001 com
- * "FRAUD RECORD INSERT FAILED" ou "FRAUD RECORD UPDATE FAILED", o SQLState e o código do banco (BR-15, D-11).
+ * <p>Avalia na ordem do UC-1 e para na primeira {@link FraudRejectionRule} violada (BR-12): cartão e timestamp
+ * presentes, cartão com 16 caracteres, timestamp ({@link AuthTimestampParser}), ID da transação, valores, conta,
+ * cliente e modo de entrada. O resultado traz sempre a chave do evento, {@code <cartão como recebido>|<timestamp como
+ * recebido>} (ausente ou nulo é vazio; corpo que não é objeto JSON dá {@code "|"}).
  *
- * <p>O serviço não abre transação: cada operação da porta confirma ou desfaz na sua própria transação, e o Registro
- * de erro é gravado na transação própria de {@link ErrorLogService}. Nenhuma exceção sai de {@link #register(String)}:
- * o adaptador da fila não reentrega o evento (D-2, D-11). O número do cartão nunca aparece em claro no log (D-13).
+ * <p>As regras do ID da transação, dos valores, do modo de entrada, dos textos de tamanho fixo, do nome do comerciante,
+ * dos campos como recebidos e do status de correspondência, e a leitura exata do JSON, ficam em
+ * {@link AuthorizationDataNormalizer}, compartilhado com a marcação de fraude da 005 (D-10 da 005); aqui ficam o
+ * cartão, o timestamp, a conta, o cliente, o indicador de fraude e a ordem de avaliação.
+ *
+ * <p>O JSON é lido com decimais exatos ({@code BigDecimal}/{@code BigInteger}, sem ponto flutuante e sem descartar
+ * zeros à direita); o {@code ObjectMapper} da aplicação não muda (D-3, D-4). O valor de um campo "como recebido" é o
+ * texto do valor JSON: texto sem {@code trim}; número ou booleano pelo seu texto (D-4). A data de relato do evento
+ * ({@code fraud_report_date}) não é lida (BR-11).
+ *
+ * <p>O normalizador é puro: não usa o relógio e nunca lança por conteúdo do corpo.
  */
-@Service
-@RequiredArgsConstructor
-@Slf4j
-public class AuthorizationFraudService {
+@Component
+public class FraudEventNormalizer {
 
-    static final String INSERT_FAILED_MESSAGE = "FRAUD RECORD INSERT FAILED";
-    static final String UPDATE_FAILED_MESSAGE = "FRAUD RECORD UPDATE FAILED";
+    private static final String KEY_SEPARATOR = "|";
 
-    private final FraudEventNormalizer normalizer;
-    private final AuthorizationFraudStore fraudStore;
-    private final ErrorLogService errorLogService;
-    private final Clock clock;
+    private static final int CARD_NUMBER_LENGTH = 16;
+
+    private static final BigInteger MAX_ACCOUNT_ID = new BigInteger("99999999999");
+    private static final BigInteger MAX_CUSTOMER_ID = new BigInteger("999999999");
+
+    /** Valores do indicador de fraude que viram "Y", por comparação exata (BR-9, D-9). */
+    private static final Set<String> AUTH_FRAUD_YES =
+            Set.of("Y", "y", "Flagged", "FRAUD", "true", "TRUE", "1", "yes", "F");
+
+    private final AuthTimestampParser timestampParser;
+    private final AuthorizationDataNormalizer authorizationData;
+
+    public FraudEventNormalizer(AuthTimestampParser timestampParser, AuthorizationDataNormalizer authorizationData) {
+        this.timestampParser = timestampParser;
+        this.authorizationData = authorizationData;
+    }
 
     /**
-     * Registra um evento, como chegou da fila.
+     * Normaliza e valida um evento.
      *
-     * @param body corpo JSON do evento ({@code FraudAuthorizationEvent}); nulo ou inválido é rejeitado (D-4)
+     * @param body corpo do evento, como chegou; nulo ou que não é um objeto JSON é um evento sem cartão e sem
+     *             timestamp (D-4)
+     * @return o evento normalizado ou a primeira regra violada, sempre com a chave do evento
      */
-    public void register(String body) {
-        String eventKey = "";
-        try {
-            FraudEventNormalizer.Result result = normalizer.normalize(body);
-            eventKey = result.eventKey();
-            if (!result.isValid()) {
-                reject(eventKey, result.rejection());
-                return;
+    public Result normalize(String body) {
+        JsonNode event = authorizationData.readObject(body)
+                .<JsonNode>map(object -> object)
+                .orElseGet(authorizationData::emptyObject);
+
+        String cardNumber = received(event, "card_number");
+        String authTimestamp = received(event, "auth_timestamp");
+        String eventKey = nullToEmpty(cardNumber) + KEY_SEPARATOR + nullToEmpty(authTimestamp);
+
+        // UC-1, passo 2: cartão e timestamp presentes, cartão com 16 caracteres (BR-2)
+        if (cardNumber == null) {
+            return Result.rejected(eventKey, FraudRejectionRule.CARD_NUMBER_MISSING);
+        }
+        if (authTimestamp == null || authTimestamp.isBlank()) {
+            return Result.rejected(eventKey, FraudRejectionRule.AUTH_TIMESTAMP_MISSING);
+        }
+        if (characters(cardNumber) != CARD_NUMBER_LENGTH) {
+            return Result.rejected(eventKey, FraudRejectionRule.CARD_NUMBER_LENGTH);
+        }
+
+        // UC-1, passo 3: timestamp em UTC com 6 dígitos de fração (BR-3)
+        AuthTimestampParser.Result timestamp = timestampParser.parse(authTimestamp);
+        if (!timestamp.isValid()) {
+            return Result.rejected(eventKey, timestamp.rejection());
+        }
+
+        // UC-1, passo 5, na ordem de FraudRejectionRule: ID da transação, valores, conta, cliente e modo de entrada
+        AuthorizationDataNormalizer.Checked<String> transactionId = authorizationData.transactionId(event);
+        if (!transactionId.isValid()) {
+            return Result.rejected(eventKey, transactionId.rejection());
+        }
+
+        AuthorizationDataNormalizer.Checked<AuthorizationDataNormalizer.Amounts> amounts =
+                authorizationData.amounts(event);
+        if (!amounts.isValid()) {
+            return Result.rejected(eventKey, amounts.rejection());
+        }
+
+        Parsed<Long> accountId = identifier(event.get("account_id"), MAX_ACCOUNT_ID,
+                FraudRejectionRule.ACCOUNT_ID_MISSING, FraudRejectionRule.ACCOUNT_ID_NEGATIVE,
+                FraudRejectionRule.ACCOUNT_ID_TOO_LARGE);
+        if (accountId.rejection() != null) {
+            return Result.rejected(eventKey, accountId.rejection());
+        }
+
+        Parsed<Long> customerId = identifier(event.get("customer_id"), MAX_CUSTOMER_ID,
+                FraudRejectionRule.CUSTOMER_ID_MISSING, FraudRejectionRule.CUSTOMER_ID_NEGATIVE,
+                FraudRejectionRule.CUSTOMER_ID_TOO_LARGE);
+        if (customerId.rejection() != null) {
+            return Result.rejected(eventKey, customerId.rejection());
+        }
+
+        AuthorizationDataNormalizer.Checked<Short> posEntryMode = authorizationData.posEntryMode(event);
+        if (!posEntryMode.isValid()) {
+            return Result.rejected(eventKey, posEntryMode.rejection());
+        }
+
+        // UC-1, passo 4: textos, indicadores e campos como recebidos (nenhum deles rejeita)
+        NormalizedFraudEventDto normalized = authorizationData.texts(event, NormalizedFraudEventDto.builder())
+                .cardNumber(cardNumber)
+                .authTimestamp(timestamp.value())
+                .posEntryMode(posEntryMode.value())
+                .transactionId(transactionId.value())
+                .transactionAmount(amounts.value().transactionAmount())
+                .approvedAmount(amounts.value().approvedAmount())
+                .matchStatus(authorizationData.matchStatus(event))
+                .authFraud(AuthorizationDataNormalizer.indicator(received(event, "auth_fraud"), AUTH_FRAUD_YES))
+                .accountId(accountId.value())
+                .customerId(customerId.value())
+                .build();
+        return Result.valid(eventKey, normalized);
+    }
+
+    // ------------------------------------------------------------------ conta e cliente (BR-8, D-7)
+
+    /**
+     * Conta ou cliente: número JSON com a parte decimal descartada (sinal negativo rejeita); texto com um "-" antes do
+     * primeiro dígito rejeita, é cortado no primeiro ponto e dele ficam só os dígitos; o limite é sobre o valor.
+     */
+    private static Parsed<Long> identifier(JsonNode node, BigInteger max, FraudRejectionRule missing,
+            FraudRejectionRule negative, FraudRejectionRule tooLarge) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return Parsed.rejected(missing);
+        }
+        BigInteger value;
+        if (node.isNumber()) {
+            BigDecimal number = node.isIntegralNumber() ? new BigDecimal(node.bigIntegerValue()) : node.decimalValue();
+            if (number.signum() < 0) {
+                return Parsed.rejected(negative);
             }
-            write(eventKey, result.event());
-        } catch (RuntimeException e) {
-            // Nunca deveria acontecer (o normalizador não lança e as falhas de gravação já viram D001); o evento não
-            // é reentregue. Só a classe da falha vai ao log: a mensagem pode trazer o número do cartão.
-            log.error("fraud_event_unexpected_failure event_key={} exception={}", ErrorLogService.mask(eventKey),
-                    e.getClass().getName());
-        }
-    }
-
-    /** BR-12: um único aviso A006, com a mensagem da regra e o campo violado; nada é gravado no Registro de fraude. */
-    private void reject(String eventKey, FraudRejectionRule rule) {
-        recordError(ErrorLocation.A006, eventKey, rule.getMessage(), rule.getField(), null);
-    }
-
-    /** Inserção; chave duplicada vira a atualização de BR-13; outra falha vira D001 (D-10, D-11). */
-    private void write(String eventKey, NormalizedFraudEventDto event) {
-        LocalDate fraudReportDate = LocalDate.now(clock);
-        try {
-            fraudStore.insert(toRecord(event, fraudReportDate));
-            return;
-        } catch (FraudRecordWriteException e) {
-            if (!e.isDuplicateKey()) {
-                writeFailed(eventKey, INSERT_FAILED_MESSAGE, e.getSqlState(), e.getDatabaseCode());
-                return;
+            if (number.compareTo(new BigDecimal(max).add(BigDecimal.ONE)) >= 0) {
+                return Parsed.rejected(tooLarge);
             }
-        } catch (RuntimeException e) {
-            writeFailed(eventKey, INSERT_FAILED_MESSAGE, FraudRecordWriteException.NO_SQL_STATE,
-                    e.getClass().getName());
-            return;
+            value = number.compareTo(BigDecimal.ONE) < 0 ? BigInteger.ZERO : number.setScale(0, RoundingMode.DOWN)
+                    .toBigIntegerExact();
+        } else {
+            String text = received(node);
+            int firstDigit = firstDigit(text);
+            if (firstDigit < 0) {
+                return Parsed.rejected(missing);
+            }
+            if (text.substring(0, firstDigit).indexOf('-') >= 0) {
+                return Parsed.rejected(negative);
+            }
+            int point = text.indexOf('.');
+            String digits = digitsOnly(point < 0 ? text : text.substring(0, point));
+            if (digits.isEmpty()) {
+                return Parsed.rejected(missing);
+            }
+            value = new BigInteger(digits);
         }
-        update(eventKey, event, fraudReportDate);
+        if (value.compareTo(max) > 0) {
+            return Parsed.rejected(tooLarge);
+        }
+        return Parsed.valid(value.longValueExact());
     }
 
-    /** BR-13: só o indicador de fraude e a data de relato do registro da chave exata. */
-    private void update(String eventKey, NormalizedFraudEventDto event, LocalDate fraudReportDate) {
-        try {
-            fraudStore.updateFraudIndicator(event.getCardNumber(), event.getAuthTimestamp(), event.getAuthFraud(),
-                    fraudReportDate);
-        } catch (FraudRecordWriteException e) {
-            writeFailed(eventKey, UPDATE_FAILED_MESSAGE, e.getSqlState(), e.getDatabaseCode());
-        } catch (RuntimeException e) {
-            writeFailed(eventKey, UPDATE_FAILED_MESSAGE, FraudRecordWriteException.NO_SQL_STATE,
-                    e.getClass().getName());
+    private static int firstDigit(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (isAsciiDigit(text.charAt(i))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static String digitsOnly(String text) {
+        StringBuilder digits = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (isAsciiDigit(c)) {
+                digits.append(c);
+            }
+        }
+        return digits.toString();
+    }
+
+    private static boolean isAsciiDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    /** Valor lido de um campo ou a regra que ele viola; exatamente um dos dois vale. */
+    private record Parsed<T>(T value, FraudRejectionRule rejection) {
+
+        static <T> Parsed<T> valid(T value) {
+            return new Parsed<>(value, null);
+        }
+
+        static <T> Parsed<T> rejected(FraudRejectionRule rejection) {
+            return new Parsed<>(null, rejection);
         }
     }
 
-    /** BR-15: um único erro crítico D001, com SQLState e código do banco. */
-    private void writeFailed(String eventKey, String message, String sqlState, String databaseCode) {
-        recordError(ErrorLocation.D001, eventKey, message, sqlState, databaseCode);
-    }
+    /**
+     * Resultado da normalização: o evento normalizado ou a primeira regra violada (exatamente um dos dois é não nulo),
+     * sempre com a chave do evento.
+     *
+     * @param eventKey  {@code <cartão como recebido>|<timestamp como recebido>}, nunca nula
+     * @param event     o evento normalizado; nulo quando rejeitado
+     * @param rejection a primeira regra violada; nula quando válido
+     */
+    public record Result(String eventKey, NormalizedFraudEventDto event, FraudRejectionRule rejection) {
 
-    /** Grava o Registro de erro; se a própria gravação falha, só o log fica (a exceção não sai do serviço). */
-    private void recordError(ErrorLocation location, String eventKey, String message, String errorCode1,
-            String errorCode2) {
-        try {
-            errorLogService.record(location, eventKey, message, errorCode1, errorCode2);
-        } catch (RuntimeException e) {
-            log.error("error_log_write_failed location_code={} message=\"{}\" event_key={} exception={}",
-                    location.getCode(), message, ErrorLogService.mask(eventKey), e.getClass().getName());
+        public static Result valid(String eventKey, NormalizedFraudEventDto event) {
+            return new Result(eventKey, event, null);
         }
-    }
 
-    /** O registro inteiro, com as 23 colunas do evento normalizado e a data de relato do sistema (BR-11). */
-    private static AuthorizationFraud toRecord(NormalizedFraudEventDto event, LocalDate fraudReportDate) {
-        AuthorizationFraud record = new AuthorizationFraud();
-        record.setCardNumber(event.getCardNumber());
-        record.setAuthTimestamp(event.getAuthTimestamp());
-        record.setAuthType(event.getAuthType());
-        record.setCardExpiryDate(event.getCardExpiryDate());
-        record.setMessageType(event.getMessageType());
-        record.setMessageSource(event.getMessageSource());
-        record.setProcessingCode(event.getProcessingCode());
-        record.setMerchantCategoryCode(event.getMerchantCategoryCode());
-        record.setAcquirerCountryCode(event.getAcquirerCountryCode());
-        record.setPosEntryMode(event.getPosEntryMode());
-        record.setMerchantId(event.getMerchantId());
-        record.setMerchantName(event.getMerchantName());
-        record.setMerchantCity(event.getMerchantCity());
-        record.setMerchantState(event.getMerchantState());
-        record.setMerchantZip(event.getMerchantZip());
-        record.setTransactionId(event.getTransactionId());
-        record.setTransactionAmount(event.getTransactionAmount());
-        record.setApprovedAmount(event.getApprovedAmount());
-        record.setAuthResponseCode(event.getAuthResponseCode());
-        record.setMatchStatus(event.getMatchStatus());
-        record.setAuthFraud(event.getAuthFraud());
-        record.setFraudReportDate(fraudReportDate);
-        record.setAccountId(event.getAccountId());
-        record.setCustomerId(event.getCustomerId());
-        return record;
+        public static Result rejected(String eventKey, FraudRejectionRule rejection) {
+            return new Result(eventKey, null, rejection);
+        }
+
+        public boolean isValid() {
+            return rejection == null;
+        }
     }
 }
 ```
 
+### api/src/main/java/com/example/demo/service/AuthorizationFraudService.java
+(omitted: exceeds the context cap; read the file if you need it)
+
 ### api/src/main/java/com/example/demo/enums/FraudMarkingRejectionRule.java
-(does not exist yet: it will be created)
-
-### api/src/main/java/com/example/demo/enums/FraudMarkingOutcome.java
-(does not exist yet: it will be created)
-
-### api/src/main/java/com/example/demo/enums/ErrorLocation.java
 ```python
+// Feature: 005-marcacao-e-remocao-de-fraude-em-autorizacao
 package com.example.demo.enums;
 
-import static com.example.demo.enums.ErrorLevel.CRITICAL;
-import static com.example.demo.enums.ErrorLevel.WARNING;
-import static com.example.demo.enums.ErrorSubsystem.APP;
-import static com.example.demo.enums.ErrorSubsystem.CICS;
-import static com.example.demo.enums.ErrorSubsystem.DB;
-import static com.example.demo.enums.ErrorSubsystem.IMS;
-import static com.example.demo.enums.ErrorSubsystem.MQ;
-
 /**
- * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
- * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
+ * Regras de recusa de um pedido de marcacao ou remocao de fraude, na ordem de avaliacao do UC-1 e de
+ * BR-10: a primeira violada e a da resposta. Cada regra traz o campo do pedido (nulo quando a regra
+ * nao e de um campo) e o texto que vem depois de "INVALID INPUT: " na mensagem.
  */
-public enum ErrorLocation {
+public enum FraudMarkingRejectionRule {
 
-    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
-    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
-    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
-    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
-    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
-    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
+    REQUEST_NOT_JSON_OBJECT(null, "REQUEST BODY NOT A JSON OBJECT"),
+    ACTION_INVALID("action", "ACTION MUST BE F OR R"),
+    AUTH_FRAUD_INVALID("auth_fraud", "NO ACTION AND AUTH FRAUD NOT F OR R"),
+    CARD_NUMBER_INVALID("card_number", "CARD NUMBER MUST HAVE 16 CHARACTERS"),
+    AUTH_ORIG_DATE_INVALID("auth_orig_date", "AUTH ORIG DATE NOT A VALID YYMMDD"),
+    AUTH_ORIG_TIME_INVALID("auth_orig_time", "AUTH ORIG TIME NOT A VALID HHMMSSMMM"),
+    ACCOUNT_ID_INVALID("account_id", "ACCOUNT ID NOT NUMERIC UP TO 11 DIGITS"),
+    CUSTOMER_ID_INVALID("customer_id", "CUSTOMER ID NOT NUMERIC UP TO 9 DIGITS"),
+    TRANSACTION_ID_MISSING("transaction_id", "TRANSACTION ID MISSING"),
+    TRANSACTION_AMOUNT_INVALID("transaction_amount", "TRANSACTION AMT NEGATIVE OR NOT NUMERIC"),
+    TRANSACTION_AMOUNT_ZERO("transaction_amount", "TRANSACTION AMT ZERO"),
+    APPROVED_AMOUNT_INVALID("approved_amount", "APPROVED AMT MISSING NEGATIVE OR NOT NUMERIC"),
+    APPROVED_AMOUNT_EXCEEDS("approved_amount", "APPROVED AMT EXCEEDS TRANSACTION AMT"),
+    POS_ENTRY_MODE_INVALID("pos_entry_mode", "POS ENTRY MODE OUT OF RANGE OR NOT NUMERIC");
 
-    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
-    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
-    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
-    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
-
-    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
-
-    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
-    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
-    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
-    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
-    I005("I005", "IMS TERM FAILED", WARNING, IMS),
-
-    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
-    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
-    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
-    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ);
-
-    private final String code;
+    private final String field;
     private final String message;
-    private final ErrorLevel level;
-    private final ErrorSubsystem subsystem;
 
-    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
-        this.code = code;
+    FraudMarkingRejectionRule(String field, String message) {
+        this.field = field;
         this.message = message;
-        this.level = level;
-        this.subsystem = subsystem;
     }
 
-    public String getCode() {
-        return code;
+    /** Campo do pedido a que a regra se refere; nulo em {@link #REQUEST_NOT_JSON_OBJECT}. */
+    public String getField() {
+        return field;
     }
 
+    /** Texto que vem depois de "INVALID INPUT: " na mensagem da resposta. */
     public String getMessage() {
         return message;
     }
-
-    public ErrorLevel getLevel() {
-        return level;
-    }
-
-    public ErrorSubsystem getSubsystem() {
-        return subsystem;
-    }
 }
 ```
+
+### api/src/main/java/com/example/demo/enums/FraudMarkingOutcome.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/java/com/example/demo/enums/ErrorLocation.java
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/FraudMarkingRequestValidator.java
 (does not exist yet: it will be created)
 
 ### api/pom.xml
-```python
-<?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-	<modelVersion>4.0.0</modelVersion>
-	<parent>
-		<groupId>org.springframework.boot</groupId>
-		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.5</version>
-		<relativePath/> <!-- lookup parent from repository -->
-	</parent>
-	<groupId>com.example</groupId>
-	<artifactId>demo</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
-	<name>demo</name>
-	<description>Demo project for Spring Boot</description>
-	<url/>
-	<licenses>
-		<license/>
-	</licenses>
-	<developers>
-		<developer/>
-	</developers>
-	<scm>
-		<connection/>
-		<developerConnection/>
-		<tag/>
-		<url/>
-	</scm>
-	<properties>
-		<java.version>21</java.version>
-	</properties>
-	<dependencies>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-actuator</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-data-jpa</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-web</artifactId>
-		</dependency>
-		<!-- Mensageria (D-2): só a API JMS e o suporte do Spring; a biblioteca do broker entra na implantação -->
-		<dependency>
-			<groupId>org.springframework</groupId>
-			<artifactId>spring-jms</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>jakarta.jms</groupId>
-			<artifactId>jakarta.jms-api</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-core</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-database-postgresql</artifactId>
-		</dependency>
-
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-devtools</artifactId>
-			<scope>runtime</scope>
-			<optional>true</optional>
-		</dependency>
-		<dependency>
-			<groupId>org.postgresql</groupId>
-			<artifactId>postgresql</artifactId>
-			<scope>runtime</scope>
-		</dependency>
-		<dependency>
-			<groupId>org.projectlombok</groupId>
-			<artifactId>lombok</artifactId>
-			<optional>true</optional>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-test</artifactId>
-			<scope>test</scope>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-validation</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-security</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.springdoc</groupId>
-			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-			<version>2.8.6</version>		
-		</dependency>
-		<dependency>
-			<groupId>com.h2database</groupId>
-			<artifactId>h2</artifactId>
-			<scope>runtime</scope>
-    	</dependency>
-	</dependencies>
-
-	<build>
-		<plugins>
-			<plugin>
-				<groupId>org.apache.maven.plugins</groupId>
-				<artifactId>maven-compiler-plugin</artifactId>
-				<configuration>
-					<annotationProcessorPaths>
-						<path>
-							<groupId>org.projectlombok</groupId>
-							<artifactId>lombok</artifactId>
-						</path>
-					</annotationProcessorPaths>
-				</configuration>
-			</plugin>
-			<plugin>
-				<groupId>org.springframework.boot</groupId>
-				<artifactId>spring-boot-maven-plugin</artifactId>
-				<configuration>
-					<excludes>
-						<exclude>
-							<groupId>org.projectlombok</groupId>
-							<artifactId>lombok</artifactId>
-						</exclude>
-					</excludes>
-				</configuration>
-			</plugin>
-		</plugins>
-	</build>
-
-</project>
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/config/SecurityConfig.java
-```python
-package com.example.demo.config;
-
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.web.SecurityFilterChain;
-
-@Configuration
-public class SecurityConfig {
-
-    @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        http.csrf(AbstractHttpConfigurer::disable)
-            .authorizeHttpRequests(auth -> auth
-                .anyRequest().permitAll()
-            );
-            
-        return http.build();
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/resources/application.properties
 (omitted: exceeds the context cap; read the file if you need it)
