@@ -59,5 +59,38 @@
       }
     ],
     "cost_usd": 0.104
+  },
+  {
+    "round": 1,
+    "at": "2026-12-04T11:58:07+00:00",
+    "step": "implement",
+    "kind": "review",
+    "tasks": [
+      "T-01",
+      "T-05"
+    ],
+    "signature": "d476154f2d407e58",
+    "run": "2026-12-04T11:16:58+00:00",
+    "actions": [
+      {
+        "task": "T-05",
+        "action": "again",
+        "agent": "backend",
+        "instruction": "Achado R-1 da revisão: em api/src/main/java/com/example/demo/config/SecurityConfig.java, o campo `message` das respostas JSON de 401 e 403 não segue a forma Error de contracts.yaml. Troque \"AUTHENTICATION REQUIRED\" (linha 30) por \"UNAUTHENTICATED CALLER\" e \"ACCESS DENIED\" (linha 32) por \"CALLER WITHOUT FRAUD MARKING PERMISSION\". Não mexa em `status` (\"F\") nem em `code` (`unauthenticated`/`forbidden`), nem nas demais rotas (`permitAll`). Depois rode `mvn -q test` em `api`: a suíte da 001 à 005 deve continuar passando.",
+        "files": [],
+        "llm_class": ""
+      },
+      {
+        "task": "T-01",
+        "action": "again",
+        "agent": "tester",
+        "instruction": "Achado R-1 da revisão: em FraudMarkingAcceptanceTest.java, o método `assertCallerRejected` (linhas ~641, 644 e 665) verifica só o status HTTP e o `code` dos testes de AC-18. Faça-o verificar também o campo `message`: \"UNAUTHENTICATED CALLER\" para 401/`unauthenticated` e \"CALLER WITHOUT FRAUD MARKING PERMISSION\" para 403/`forbidden`, como define a forma Error de contracts.yaml. Não mude mais nada nos testes. Rode `mvn -q test` em `api`.",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "A revisão encontrou um desvio do contrato aprovado: os textos das respostas 401 e 403 da cadeia de segurança (T-05) diferem dos que contracts.yaml define, e os testes de AC-18 (T-01) não verificam o campo `message`, por isso não pegaram a diferença. A correção não muda nenhum contrato, só alinha o código a ele. Por isso volta para o dono de cada arquivo: o backend corrige as mensagens e o tester reforça a verificação.",
+    "stopped": null,
+    "cost_usd": 0.0726
   }
 ]

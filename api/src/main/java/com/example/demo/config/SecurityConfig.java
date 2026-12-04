@@ -27,9 +27,9 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         AuthenticationEntryPoint unauthenticated = (request, response, exception) ->
-                writeFailure(response, HttpStatus.UNAUTHORIZED, "unauthenticated", "AUTHENTICATION REQUIRED");
+                writeFailure(response, HttpStatus.UNAUTHORIZED, "unauthenticated", "UNAUTHENTICATED CALLER");
         AccessDeniedHandler forbidden = (request, response, exception) ->
-                writeFailure(response, HttpStatus.FORBIDDEN, "forbidden", "ACCESS DENIED");
+                writeFailure(response, HttpStatus.FORBIDDEN, "forbidden", "CALLER WITHOUT FRAUD MARKING PERMISSION");
 
         http.csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

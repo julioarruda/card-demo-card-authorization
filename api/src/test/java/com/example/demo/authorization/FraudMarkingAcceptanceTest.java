@@ -638,10 +638,11 @@ class FraudMarkingAcceptanceTest {
         MarkingRequest request = base().text("action", "F");
 
         // Quando / Então: sem token
-        assertCallerRejected(send(request, null), 401, "unauthenticated");
+        assertCallerRejected(send(request, null), 401, "unauthenticated", "UNAUTHENTICATED CALLER");
 
         // Quando / Então: token que o provedor não reconhece
-        assertCallerRejected(send(request, StubJwtDecoder.INVALID_TOKEN), 401, "unauthenticated");
+        assertCallerRejected(send(request, StubJwtDecoder.INVALID_TOKEN), 401, "unauthenticated",
+                "UNAUTHENTICATED CALLER");
 
         assertThat(fraudRows()).isEmpty();
         assertThat(errorRows()).isEmpty();
@@ -662,7 +663,7 @@ class FraudMarkingAcceptanceTest {
         HttpResult result = send(request, StubJwtDecoder.NO_PERMISSION_TOKEN);
 
         // Então
-        assertCallerRejected(result, 403, "forbidden");
+        assertCallerRejected(result, 403, "forbidden", "CALLER WITHOUT FRAUD MARKING PERMISSION");
         assertThat(fraudRows()).isEmpty();
         assertThat(errorRows()).isEmpty();
     }
@@ -716,12 +717,15 @@ class FraudMarkingAcceptanceTest {
         assertThat(errorRows()).as("error_log vazio (%s)", request.json()).isEmpty();
     }
 
-    /** Recusa do chamador (401/403): o status HTTP dado e o corpo {@code Error} em JSON. */
-    private static void assertCallerRejected(HttpResult result, int httpStatus, String code) {
+    /**
+     * Recusa do chamador (401/403): o status HTTP dado e o corpo {@code Error} em JSON, com o código e a mensagem
+     * definidos em contracts.yaml.
+     */
+    private static void assertCallerRejected(HttpResult result, int httpStatus, String code, String message) {
         assertThat(result.status()).as("status HTTP; corpo: %s", result.raw()).isEqualTo(httpStatus);
         assertThat(result.body().path("status").asText()).as("status; corpo: %s", result.raw()).isEqualTo("F");
         assertThat(result.body().path("code").asText()).as("code; corpo: %s", result.raw()).isEqualTo(code);
-        assertThat(result.body().path("message").isTextual()).as("message; corpo: %s", result.raw()).isTrue();
+        assertThat(result.body().path("message").asText()).as("mensagem; corpo: %s", result.raw()).isEqualTo(message);
     }
 
     /** Um único erro crítico de falha de sistema (D002, {@code CRITICAL}/{@code DB}), com a chave como recebida. */
