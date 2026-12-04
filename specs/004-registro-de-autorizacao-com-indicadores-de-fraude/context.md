@@ -710,25 +710,475 @@ Files:
 (does not exist yet: it will be created)
 
 ### api/src/main/resources/db/migration/V3__Create_authorization_fraud_table.sql
-(does not exist yet: it will be created)
+```python
+-- Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+-- Registro de fraude (ENT-1). Sintaxe aceita pelo H2 e pelo PostgreSQL.
+-- Tabela nova, sem dados anteriores: nenhuma tabela existente muda. Reversão: DROP TABLE authorization_fraud.
+--
+-- A chave primária composta (card_number, auth_timestamp) é o equivalente rastreável do índice único XAUTHFRD do
+-- legado (DEC-0050) e garante no próprio banco um único registro por cartão e timestamp (BR-1, D-10); a inserção
+-- de uma chave existente falha com SQLState 23505, que dispara a atualização de BR-13.
+-- auth_timestamp guarda o valor UTC com 6 dígitos de fração, sem fuso (BR-3).
+-- Valores monetários em NUMERIC(12,2), tamanho do legado S9(10)V99 (D-3); nada em ponto flutuante.
+-- Campos registrados como recebidos (BR-6) em VARCHAR(500), o mesmo limite de pending_authorization_detail.
+
+CREATE TABLE authorization_fraud (
+    card_number            CHAR(16)       NOT NULL,
+    auth_timestamp         TIMESTAMP(6)   NOT NULL,
+    auth_type              CHAR(4)        NOT NULL,
+    card_expiry_date       CHAR(4),
+    message_type           VARCHAR(500),
+    message_source         VARCHAR(500),
+    processing_code        VARCHAR(500),
+    merchant_category_code VARCHAR(500),
+    acquirer_country_code  CHAR(3),
+    pos_entry_mode         SMALLINT,
+    merchant_id            CHAR(15)       NOT NULL,
+    merchant_name          VARCHAR(22),
+    merchant_city          VARCHAR(500),
+    merchant_state         VARCHAR(500),
+    merchant_zip           CHAR(9)        NOT NULL,
+    transaction_id         CHAR(15)       NOT NULL,
+    transaction_amount     NUMERIC(12, 2) NOT NULL,
+    approved_amount        NUMERIC(12, 2) NOT NULL,
+    auth_response_code     VARCHAR(500),
+    match_status           CHAR(1)        NOT NULL,
+    auth_fraud             CHAR(1)        NOT NULL,
+    fraud_report_date      DATE           NOT NULL,
+    account_id             BIGINT         NOT NULL,
+    customer_id            BIGINT         NOT NULL,
+    CONSTRAINT pk_authorization_fraud_xauthfrd PRIMARY KEY (card_number, auth_timestamp),
+    CONSTRAINT ck_af_match_status CHECK (match_status IN ('Y', 'N')),
+    CONSTRAINT ck_af_auth_fraud CHECK (auth_fraud IN ('Y', 'N')),
+    CONSTRAINT ck_af_pos_entry_mode CHECK (pos_entry_mode BETWEEN -32768 AND 32767),
+    CONSTRAINT ck_af_amounts CHECK (transaction_amount >= 0 AND approved_amount >= 0),
+    CONSTRAINT ck_af_account_id CHECK (account_id BETWEEN 0 AND 99999999999),
+    CONSTRAINT ck_af_customer_id CHECK (customer_id BETWEEN 0 AND 999999999)
+);
+```
 
 ### api/src/main/java/com/example/demo/entity/AuthorizationFraud.java
-(does not exist yet: it will be created)
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.IdClass;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.sql.Types;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import lombok.ToString;
+import org.hibernate.annotations.JdbcTypeCode;
+
+/**
+ * Registro de fraude (ENT-1, tabela {@code authorization_fraud}): o evento de autorização já normalizado, um por
+ * número do cartão e timestamp da autorização (BR-1).
+ *
+ * <p>Depois de gravado, só o indicador de fraude e a data de relato mudam (BR-13, BR-14): todas as demais colunas
+ * são {@code updatable = false}. A gravação é só por {@code persist} (nunca {@code merge}/{@code save}, que
+ * regravaria o registro inteiro) e a atualização é a de {@code AuthorizationFraudRepository} pela chave exata (D-10).
+ * Igualdade e hash pela chave.
+ */
+@Entity
+@Table(name = "authorization_fraud")
+@IdClass(AuthorizationFraudId.class)
+@Getter
+@Setter
+@ToString
+@EqualsAndHashCode(onlyExplicitlyIncluded = true)
+@NoArgsConstructor
+@AllArgsConstructor
+public class AuthorizationFraud {
+
+    /** Número do cartão, 16 caracteres (BR-2); fora do {@code toString} para não aparecer em claro no log (D-13). */
+    @Id
+    @EqualsAndHashCode.Include
+    @ToString.Exclude
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "card_number", nullable = false, updatable = false, length = 16)
+    private String cardNumber;
+
+    /** Timestamp da autorização em UTC, sem fuso, com 6 dígitos de fração (BR-3). */
+    @Id
+    @EqualsAndHashCode.Include
+    @Column(name = "auth_timestamp", nullable = false, updatable = false)
+    private LocalDateTime authTimestamp;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "auth_type", nullable = false, updatable = false, length = 4)
+    private String authType;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "card_expiry_date", updatable = false, length = 4)
+    private String cardExpiryDate;
+
+    @Column(name = "message_type", updatable = false, length = 500)
+    private String messageType;
+
+    @Column(name = "message_source", updatable = false, length = 500)
+    private String messageSource;
+
+    @Column(name = "processing_code", updatable = false, length = 500)
+    private String processingCode;
+
+    @Column(name = "merchant_category_code", updatable = false, length = 500)
+    private String merchantCategoryCode;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "acquirer_country_code", updatable = false, length = 3)
+    private String acquirerCountryCode;
+
+    /** Modo de entrada no POS, de -32768 a 32767, como recebido (BR-6); opcional. */
+    @Column(name = "pos_entry_mode", updatable = false)
+    private Short posEntryMode;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "merchant_id", nullable = false, updatable = false, length = 15)
+    private String merchantId;
+
+    /** Até 22 caracteres, sem completar, com os espaços preservados (BR-5). */
+    @Column(name = "merchant_name", updatable = false, length = 22)
+    private String merchantName;
+
+    @Column(name = "merchant_city", updatable = false, length = 500)
+    private String merchantCity;
+
+    @Column(name = "merchant_state", updatable = false, length = 500)
+    private String merchantState;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "merchant_zip", nullable = false, updatable = false, length = 9)
+    private String merchantZip;
+
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "transaction_id", nullable = false, updatable = false, length = 15)
+    private String transactionId;
+
+    @Column(name = "transaction_amount", nullable = false, updatable = false, precision = 12, scale = 2)
+    private BigDecimal transactionAmount;
+
+    @Column(name = "approved_amount", nullable = false, updatable = false, precision = 12, scale = 2)
+    private BigDecimal approvedAmount;
+
+    @Column(name = "auth_response_code", updatable = false, length = 500)
+    private String authResponseCode;
+
+    /** Status de correspondência, Y ou N (BR-10). */
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "match_status", nullable = false, updatable = false, length = 1)
+    private String matchStatus;
+
+    /** Indicador de fraude, Y ou N (BR-9); atualizável pela atualização de BR-13. */
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "auth_fraud", nullable = false, length = 1)
+    private String authFraud;
+
+    /** Data corrente do sistema na gravação (BR-11); atualizável pela atualização de BR-13. */
+    @Column(name = "fraud_report_date", nullable = false)
+    private LocalDate fraudReportDate;
+
+    @Column(name = "account_id", nullable = false, updatable = false)
+    private Long accountId;
+
+    @Column(name = "customer_id", nullable = false, updatable = false)
+    private Long customerId;
+}
+```
 
 ### api/src/main/java/com/example/demo/entity/AuthorizationFraudId.java
-(does not exist yet: it will be created)
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.entity;
+
+import java.io.Serializable;
+import java.time.LocalDateTime;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.ToString;
+
+/**
+ * Chave composta do Registro de fraude (ENT-1), para {@code @IdClass}: número do cartão e timestamp da autorização
+ * em UTC com 6 dígitos de fração (BR-1). Dois timestamps que diferem em um microssegundo são chaves diferentes.
+ * Igualdade e hash pelos dois campos.
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class AuthorizationFraudId implements Serializable {
+
+    private static final long serialVersionUID = 1L;
+
+    /** Número do cartão; fora do {@code toString} para não aparecer em claro no log (D-13). */
+    @ToString.Exclude
+    private String cardNumber;
+
+    private LocalDateTime authTimestamp;
+}
+```
 
 ### api/src/main/java/com/example/demo/repository/AuthorizationFraudRepository.java
-(does not exist yet: it will be created)
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.repository;
+
+import com.example.demo.entity.AuthorizationFraud;
+import com.example.demo.entity.AuthorizationFraudId;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
+
+/**
+ * Acesso ao Registro de fraude (ENT-1).
+ *
+ * <p>Estende só {@link Repository}, não {@code JpaRepository}: o registro não pode ser gravado por {@code save}, que
+ * mescla o registro inteiro (D-10, BR-13). A inserção é feita com {@code persist} por
+ * {@link JpaAuthorizationFraudStore}; aqui fica apenas a atualização do indicador de fraude e da data de relato.
+ */
+public interface AuthorizationFraudRepository extends Repository<AuthorizationFraud, AuthorizationFraudId> {
+
+    /**
+     * Atualiza só {@code auth_fraud} e {@code fraud_report_date} do registro da chave exata (cartão e timestamp),
+     * sem tocar nas demais colunas (BR-13, BR-14). Exige uma transação ativa.
+     *
+     * @return o número de linhas afetadas (0 se a chave não existe)
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE AuthorizationFraud f SET f.authFraud = :authFraud, f.fraudReportDate = :fraudReportDate"
+            + " WHERE f.cardNumber = :cardNumber AND f.authTimestamp = :authTimestamp")
+    int updateFraudIndicator(@Param("cardNumber") String cardNumber,
+            @Param("authTimestamp") LocalDateTime authTimestamp, @Param("authFraud") String authFraud,
+            @Param("fraudReportDate") LocalDate fraudReportDate);
+}
+```
 
 ### api/src/main/java/com/example/demo/service/AuthorizationFraudStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.service;
+
+import com.example.demo.entity.AuthorizationFraud;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+/**
+ * Porta da gravação do Registro de fraude (ENT-1). O adaptador é {@code JpaAuthorizationFraudStore}; os testes o
+ * trocam por um substituto que pode falhar (D-14).
+ *
+ * <p>Cada operação roda na sua própria transação e, ao falhar, não deixa nada criado nem alterado (D-10, D-11).
+ */
+public interface AuthorizationFraudStore {
+
+    /**
+     * Insere o registro inteiro, numa transação própria.
+     *
+     * @throws FraudRecordWriteException se a inserção falha; {@link FraudRecordWriteException#isDuplicateKey()} é
+     *         verdadeiro quando a chave (cartão, timestamp) já existe
+     */
+    void insert(AuthorizationFraud record);
+
+    /**
+     * Atualiza só o indicador de fraude e a data de relato do registro da chave exata, numa transação própria
+     * (BR-13).
+     *
+     * @throws FraudRecordWriteException se a atualização falha, inclusive quando nenhuma linha é afetada
+     */
+    void updateFraudIndicator(String cardNumber, LocalDateTime authTimestamp, String authFraud,
+            LocalDate fraudReportDate);
+}
+```
 
 ### api/src/main/java/com/example/demo/service/FraudRecordWriteException.java
-(does not exist yet: it will be created)
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.service;
+
+/**
+ * Falha ao gravar o Registro de fraude (inserção ou atualização), com os dois códigos do banco e a indicação de
+ * chave duplicada (D-10, D-11).
+ *
+ * <p>Na inserção, {@link #isDuplicateKey()} verdadeiro quer dizer que a chave (cartão, timestamp) já existe: é o caso
+ * de BR-13, que segue para a atualização, não uma falha técnica. Qualquer outro caso é falha técnica (BR-15).
+ */
+public class FraudRecordWriteException extends RuntimeException {
+
+    private static final long serialVersionUID = 1L;
+
+    /** SQLState de violação de unicidade (chave duplicada), o mesmo no H2 e no PostgreSQL. */
+    public static final String DUPLICATE_KEY_SQL_STATE = "23505";
+
+    /** Primeiro código quando a falha não traz SQLState (como em {@code JpaAuthorizationStoreAccess}). */
+    public static final String NO_SQL_STATE = "JPA";
+
+    private final String sqlState;
+    private final String databaseCode;
+    private final boolean duplicateKey;
+
+    public FraudRecordWriteException(String message, String sqlState, String databaseCode, boolean duplicateKey) {
+        super(message);
+        this.sqlState = sqlState;
+        this.databaseCode = databaseCode;
+        this.duplicateKey = duplicateKey;
+    }
+
+    public FraudRecordWriteException(String message, String sqlState, String databaseCode, boolean duplicateKey,
+            Throwable cause) {
+        super(message, cause);
+        this.sqlState = sqlState;
+        this.databaseCode = databaseCode;
+        this.duplicateKey = duplicateKey;
+    }
+
+    /** SQLState da falha, ou {@link #NO_SQL_STATE} sem SQLState; vai para {@code error_code_1} de D001. */
+    public String getSqlState() {
+        return sqlState;
+    }
+
+    /**
+     * Código do banco (código do fornecedor da {@code SQLException}), ou, sem {@code SQLException}, o nome da classe
+     * da exceção ou a descrição da falha; vai para {@code error_code_2} de D001.
+     */
+    public String getDatabaseCode() {
+        return databaseCode;
+    }
+
+    /** Verdadeiro se a inserção falhou porque a chave (cartão, timestamp) já existe (SQLState 23505). */
+    public boolean isDuplicateKey() {
+        return duplicateKey;
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/repository/JpaAuthorizationFraudStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
+package com.example.demo.repository;
+
+import com.example.demo.entity.AuthorizationFraud;
+import com.example.demo.service.AuthorizationFraudStore;
+import com.example.demo.service.FraudRecordWriteException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Objects;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Adaptador JPA da porta {@link AuthorizationFraudStore} (D-10, D-11).
+ *
+ * <p>A inserção é {@code persist} + {@code flush} numa transação própria ({@code REQUIRES_NEW}): o {@code flush}
+ * faz o {@code INSERT} acontecer dentro da transação, de modo que a violação da chave primária aparece aqui e a
+ * transação é desfeita. Nunca usa {@code save}/{@code merge}, que gravaria o registro inteiro sobre um existente
+ * (BR-13). Chave duplicada é o SQLState 23505 em qualquer nível da cadeia de causas, inclusive quando outro evento
+ * da mesma chave acabou de inserir.
+ *
+ * <p>A atualização roda em outra transação própria, só de {@code auth_fraud} e {@code fraud_report_date} pela chave
+ * exata; nenhuma linha afetada é falha e desfaz a transação. Toda falha sai como {@link FraudRecordWriteException},
+ * com o SQLState e o código do banco da {@link SQLException} da cadeia (sem ela, {@code JPA} e a classe da exceção).
+ */
+@Component
+public class JpaAuthorizationFraudStore implements AuthorizationFraudStore {
+
+    /** Segundo código quando a atualização não afeta nenhuma linha (não há {@link SQLException}). */
+    static final String NO_ROW_UPDATED_CODE = "0 ROWS UPDATED";
+
+    /** Limite da busca na cadeia de causas, contra cadeias circulares. */
+    private static final int MAX_CAUSE_DEPTH = 20;
+
+    private final AuthorizationFraudRepository repository;
+    private final TransactionTemplate requiresNewTransaction;
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    public JpaAuthorizationFraudStore(AuthorizationFraudRepository repository,
+            PlatformTransactionManager transactionManager) {
+        this.repository = repository;
+        this.requiresNewTransaction = new TransactionTemplate(transactionManager);
+        this.requiresNewTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    @Override
+    public void insert(AuthorizationFraud record) {
+        Objects.requireNonNull(record, "record");
+        try {
+            requiresNewTransaction.executeWithoutResult(status -> {
+                entityManager.persist(record);
+                entityManager.flush();
+            });
+        } catch (RuntimeException e) {
+            throw toWriteException("Falha ao inserir o Registro de fraude", e);
+        }
+    }
+
+    @Override
+    public void updateFraudIndicator(String cardNumber, LocalDateTime authTimestamp, String authFraud,
+            LocalDate fraudReportDate) {
+        try {
+            requiresNewTransaction.executeWithoutResult(status -> {
+                int rows = repository.updateFraudIndicator(cardNumber, authTimestamp, authFraud, fraudReportDate);
+                if (rows != 1) {
+                    // Lançada dentro do callback para a transação ser desfeita.
+                    throw new FraudRecordWriteException(
+                            "A atualização do Registro de fraude afetou " + rows + " linhas; esperada 1",
+                            FraudRecordWriteException.NO_SQL_STATE,
+                            rows == 0 ? NO_ROW_UPDATED_CODE : rows + " ROWS UPDATED", false);
+                }
+            });
+        } catch (FraudRecordWriteException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw toWriteException("Falha ao atualizar o Registro de fraude", e);
+        }
+    }
+
+    /**
+     * Monta a falha: com uma {@link SQLException} de SQLState 23505 em qualquer nível da cadeia, chave duplicada com
+     * os códigos dela; senão, os códigos da primeira {@link SQLException} da cadeia; sem nenhuma, {@code JPA} e o
+     * nome da classe da exceção.
+     */
+    private FraudRecordWriteException toWriteException(String message, RuntimeException failure) {
+        SQLException first = null;
+        Throwable current = failure;
+        for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+            if (current instanceof SQLException sqlException) {
+                if (FraudRecordWriteException.DUPLICATE_KEY_SQL_STATE.equals(sqlException.getSQLState())) {
+                    return new FraudRecordWriteException(message, sqlException.getSQLState(),
+                            String.valueOf(sqlException.getErrorCode()), true, failure);
+                }
+                if (first == null) {
+                    first = sqlException;
+                }
+            }
+            current = current.getCause() == current ? null : current.getCause();
+        }
+        if (first != null) {
+            String sqlState = first.getSQLState();
+            String code1 = (sqlState == null || sqlState.isBlank()) ? FraudRecordWriteException.NO_SQL_STATE : sqlState;
+            return new FraudRecordWriteException(message, code1, String.valueOf(first.getErrorCode()), false, failure);
+        }
+        return new FraudRecordWriteException(message, FraudRecordWriteException.NO_SQL_STATE,
+                failure.getClass().getName(), false, failure);
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/enums/ErrorLocation.java
 ```python
@@ -738,6 +1188,7 @@ import static com.example.demo.enums.ErrorLevel.CRITICAL;
 import static com.example.demo.enums.ErrorLevel.WARNING;
 import static com.example.demo.enums.ErrorSubsystem.APP;
 import static com.example.demo.enums.ErrorSubsystem.CICS;
+import static com.example.demo.enums.ErrorSubsystem.DB;
 import static com.example.demo.enums.ErrorSubsystem.IMS;
 import static com.example.demo.enums.ErrorSubsystem.MQ;
 
@@ -752,11 +1203,14 @@ public enum ErrorLocation {
     A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
     A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
     A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
+    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
 
     C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
     C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
     C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
     C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
+
+    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
 
     I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
     I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
@@ -810,6 +1264,7 @@ public enum ErrorSubsystem {
 
     APP("Application"),
     CICS("CICS"),
+    DB("Database"),
     IMS("IMS"),
     MQ("MQ");
 
@@ -859,6 +1314,7 @@ public class ErrorLogService {
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HHmmssSSS");
     private static final int MAX_CODE_LENGTH = 100;
     private static final int MAX_EVENT_KEY_LENGTH = 500;
+    private static final int MAX_MESSAGE_LENGTH = 50;
     private static final int VISIBLE_KEY_CHARS = 4;
 
     private final ErrorLogRepository errorLogRepository;
@@ -876,6 +1332,21 @@ public class ErrorLogService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ErrorLog record(ErrorLocation location, String eventKey, String errorCode1, String errorCode2) {
+        return write(location, eventKey, location.getMessage(), errorCode1, errorCode2);
+    }
+
+    /**
+     * Registra uma ocorrencia do catalogo com a mensagem informada no lugar da mensagem do
+     * catalogo (truncada em 50 caracteres), a chave do evento e os dois codigos de erro.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ErrorLog record(ErrorLocation location, String eventKey, String message, String errorCode1,
+            String errorCode2) {
+        return write(location, eventKey, truncate(message, MAX_MESSAGE_LENGTH), errorCode1, errorCode2);
+    }
+
+    private ErrorLog write(ErrorLocation location, String eventKey, String message, String errorCode1,
+            String errorCode2) {
         LocalDateTime now = LocalDateTime.now();
 
         ErrorLog entry = new ErrorLog();
@@ -888,7 +1359,7 @@ public class ErrorLogService {
         entry.setSubsystem(location.getSubsystem());
         entry.setErrorCode1(truncate(errorCode1, MAX_CODE_LENGTH));
         entry.setErrorCode2(truncate(errorCode2, MAX_CODE_LENGTH));
-        entry.setMessage(location.getMessage());
+        entry.setMessage(message);
         entry.setEventKey(truncate(eventKey, MAX_EVENT_KEY_LENGTH));
 
         ErrorLog saved = errorLogRepository.saveAndFlush(entry);
@@ -932,10 +1403,74 @@ public class ErrorLogService {
 ```
 
 ### api/src/main/java/com/example/demo/enums/FraudRejectionRule.java
-(does not exist yet: it will be created)
+```python
+package com.example.demo.enums;
+
+/**
+ * Regras de rejeicao de um evento de fraude, na ordem de avaliacao do UC-1: a primeira violada e a
+ * registrada (BR-12). Cada regra traz o campo do evento e a mensagem (ate 50 caracteres) gravados no
+ * aviso A006.
+ */
+public enum FraudRejectionRule {
+
+    CARD_NUMBER_MISSING("card_number", "BR-2 CARD NUMBER MISSING"),
+    AUTH_TIMESTAMP_MISSING("auth_timestamp", "BR-2 AUTH TIMESTAMP MISSING"),
+    CARD_NUMBER_LENGTH("card_number", "BR-2 CARD NUMBER NOT 16 CHARACTERS"),
+    AUTH_TIMESTAMP_NOT_UTC("auth_timestamp", "BR-3 AUTH TIMESTAMP OFFSET NOT UTC"),
+    AUTH_TIMESTAMP_INVALID("auth_timestamp", "BR-3 AUTH TIMESTAMP INVALID DATE OR TIME"),
+    TRANSACTION_ID_MISSING("transaction_id", "BR-4 TRANSACTION ID MISSING"),
+    TRANSACTION_AMOUNT_INVALID("transaction_amount", "BR-7 TRANSACTION AMT NEGATIVE OR NOT NUMERIC"),
+    TRANSACTION_AMOUNT_ZERO("transaction_amount", "BR-7 TRANSACTION AMT ZERO"),
+    APPROVED_AMOUNT_INVALID("approved_amount", "BR-7 APPROVED AMT MISSING NEGATIVE OR NOT NUMERIC"),
+    APPROVED_AMOUNT_EXCEEDS("approved_amount", "BR-7 APPROVED AMT EXCEEDS TRANSACTION AMT"),
+    ACCOUNT_ID_MISSING("account_id", "BR-8 ACCOUNT ID MISSING OR WITHOUT DIGITS"),
+    ACCOUNT_ID_NEGATIVE("account_id", "BR-8 ACCOUNT ID NEGATIVE"),
+    ACCOUNT_ID_TOO_LARGE("account_id", "BR-8 ACCOUNT ID ABOVE 11 DIGITS"),
+    CUSTOMER_ID_MISSING("customer_id", "BR-8 CUSTOMER ID MISSING OR WITHOUT DIGITS"),
+    CUSTOMER_ID_NEGATIVE("customer_id", "BR-8 CUSTOMER ID NEGATIVE"),
+    CUSTOMER_ID_TOO_LARGE("customer_id", "BR-8 CUSTOMER ID ABOVE 9 DIGITS"),
+    POS_ENTRY_MODE_INVALID("pos_entry_mode", "BR-6 POS ENTRY MODE OUT OF RANGE OR NOT NUMERIC");
+
+    private final String field;
+    private final String message;
+
+    FraudRejectionRule(String field, String message) {
+        this.field = field;
+        this.message = message;
+    }
+
+    public String getField() {
+        return field;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/config/ClockConfig.java
-(does not exist yet: it will be created)
+```python
+package com.example.demo.config;
+
+import java.time.Clock;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * Relogio do sistema (fuso padrao da JVM) usado para a data de relato do Registro de fraude (D-12).
+ * Os testes o substituem por um relogio fixavel declarado como {@code @Primary}.
+ */
+@Configuration
+public class ClockConfig {
+
+    @Bean
+    public Clock clock() {
+        return Clock.systemDefaultZone();
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/service/AuthTimestampParser.java
 (does not exist yet: it will be created)
@@ -953,168 +1488,7 @@ public class ErrorLogService {
 (does not exist yet: it will be created)
 
 ### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
-```python
-// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
-package com.example.demo.config;
-
-import lombok.Data;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
-
-/**
- * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
- *
- * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
- * faltar por completo.
- */
-@Data
-@Component
-@ConfigurationProperties(prefix = "authorization")
-public class AuthorizationProperties {
-
-    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
-    private long lockWaitMs = 10_000L;
-
-    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
-    private long replyValidityMs = 50_000L;
-
-    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
-    private int acceptedSize = 500;
-
-    /**
-     * Nome da fila de requisição monitorada pelo gatilho (EXT-1, D-4): o lançador verifica, sem consumir, se há
-     * solicitações nela e, havendo, inicia um ciclo com essa fila no gatilho. O ciclo só usa a fila do gatilho,
-     * nunca esta propriedade (AC-8).
-     */
-    private String requestQueue = "AUTH.REQUEST";
-
-    /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
-    private int maxConcurrentCycles = 1;
-
-    /** Intervalo, em ms, entre as verificações do gatilho (D-4); padrão 1 000. */
-    private long triggerCheckIntervalMs = 1_000L;
-
-    /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
-    private String triggerData = "";
-
-    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
-    private boolean receiverEnabled = false;
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/resources/application.properties
-```python
-spring.application.name=demo
-
-# =================================================================
-# DATABASE CONFIGURATION
-# =================================================================
-# Update these values for your PostgreSQL database
-# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
-# spring.datasource.username=postgres
-# spring.datasource.password=adminadmin
-# spring.datasource.driver-class-name=org.postgresql.Driver
-
-# =================================================================
-# H2 DATABASE CONFIGURATION
-# =================================================================
-# Update these values for your H2 database
-spring.datasource.url=jdbc:h2:mem:testdb
-spring.datasource.driver-class-name=org.h2.Driver
-spring.h2.console.enabled=true
-
-# =================================================================
-# JPA/HIBERNATE CONFIGURATION
-# =================================================================
-# Hibernate ddl auto (validate in production, create-drop for dev/test)
-spring.jpa.hibernate.ddl-auto=validate
-# Show SQL statements in logs (set to false in production)
-spring.jpa.show-sql=true
-# Format SQL statements for better readability
-spring.jpa.properties.hibernate.format_sql=true
-# PostgreSQL dialect
-# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
-spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
-# Database platform
-# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
-spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
-
-# =================================================================
-# FLYWAY CONFIGURATION
-# =================================================================
-# Flyway migration locations
-spring.flyway.locations=classpath:db/migration
-# Create flyway_schema_history table if it doesn't exist
-spring.flyway.baseline-on-migrate=true
-# Enable flyway
-spring.flyway.enabled=true
-
-# =================================================================
-# LOGGING CONFIGURATION
-# =================================================================
-# Root logging level
-logging.level.root=INFO
-# Application specific logging
-logging.level.com.example.demo=DEBUG
-# Hibernate SQL logging
-logging.level.org.hibernate.SQL=DEBUG
-logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
-
-# =================================================================
-# SERVER CONFIGURATION
-# =================================================================
-# Server port (default is 8080)
-server.port=8080
-# Context path (optional, adds prefix to all endpoints)
-# server.servlet.context-path=/api
-
-# =================================================================
-# ACTUATOR CONFIGURATION
-# =================================================================
-# Enable all actuator endpoints
-management.endpoints.web.exposure.include=*
-# Actuator base path
-management.endpoints.web.base-path=/actuator
-# Show detailed health information
-management.endpoint.health.show-details=always
-
-# =================================================================
-# DEVELOPMENT CONFIGURATION (remove in production)
-# =================================================================
-# Enable DevTools
-spring.devtools.restart.enabled=true
-# Live reload
-spring.devtools.livereload.enabled=true
-
-# =================================================================
-# SWAGGER CONFIGURATION
-# =================================================================
-springdoc.api-docs.path=/api-docs
-springdoc.swagger-ui.path=/swagger-ui.html
-springdoc.swagger-ui.enabled=true
-springdoc.show-actuator=false
-
-# =================================================================
-# AUTHORIZATION CONFIGURATION (feature 001)
-# =================================================================
-# Time to wait for the pending authorization summary when another processing holds the lock (ms)
-authorization.lock-wait-ms=10000
-# Validity of the reply message on the reply queue; replies are non-persistent (ms)
-authorization.reply-validity-ms=50000
-# Accepted size of an inbound request, in characters
-authorization.accepted-size=500
-# Name of the request queue monitored by the trigger (feature 002): when it has requests, a cycle is started
-authorization.request-queue=AUTH.REQUEST
-# The cycle launcher and the JMS adapters do not start on their own unless enabled
-authorization.receiver-enabled=false
-
-# =================================================================
-# AUTHORIZATION CYCLE CONFIGURATION (feature 002)
-# =================================================================
-# Maximum number of cycles running at the same time on the monitored queue
-authorization.max-concurrent-cycles=1
-# Interval between the trigger checks of the monitored queue (ms)
-authorization.trigger-check-interval-ms=1000
-# Trigger data carried to the cycle (no other use); empty by default
-authorization.trigger-data=
-```
+(omitted: exceeds the context cap; read the file if you need it)
