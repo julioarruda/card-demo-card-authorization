@@ -701,455 +701,343 @@ Files:
 ## Files the tasks touch
 
 ### api/src/test/java/com/example/demo/authorization/FraudMarkingAcceptanceTest.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/test/java/com/example/demo/authorization/support/ScriptedFraudMarkingStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 005-marcacao-e-remocao-de-fraude-em-autorizacao
+package com.example.demo.authorization.support;
+
+import com.example.demo.entity.AuthorizationFraud;
+import com.example.demo.service.AuthorizationFraudStore;
+import com.example.demo.service.FraudRecordWriteException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Substituto roteirizável da porta {@link AuthorizationFraudStore} (gravação do Registro de fraude) para os testes de
+ * aceitação da feature 005-marcacao-e-remocao-de-fraude-em-autorizacao (plano, D-15).
+ *
+ * <p>Sem roteiro, delega ao adaptador real ({@code JpaAuthorizationFraudStore}), para a gravação usar o banco de
+ * verdade, inclusive a chave duplicada (SQLState 23505) quando o registro já existe. Com roteiro:
+ * <ul>
+ *   <li>{@link #failNextInsert(Integer, String)}: a próxima inserção falha por motivo técnico, com o código numérico
+ *       e o estado dados (por exemplo -911 e "40001"; código {@code null} = o armazenamento não informa código), sem
+ *       chegar ao banco (AC-9);
+ *   <li>{@link #failNextUpdate(Integer, String)}: a próxima atualização falha da mesma forma, sem alterar nada
+ *       (AC-10);
+ *   <li>{@link #runBeforeNextInsert(Runnable)}: executa uma ação logo antes da próxima inserção, por exemplo outro
+ *       pedido inteiro para a mesma chave, simulando a corrida de dois pedidos simultâneos (AC-17).
+ * </ul>
+ * Conta todas as chamadas de inserção e de atualização, inclusive as que falham, para os testes verificarem que nada
+ * é tentado de novo. Os roteiros valem uma vez e são limpos por {@link #reset()}.
+ */
+public class ScriptedFraudMarkingStore implements AuthorizationFraudStore {
+
+    private final AuthorizationFraudStore delegate;
+
+    private final AtomicInteger insertCalls = new AtomicInteger();
+    private final AtomicInteger updateCalls = new AtomicInteger();
+    private final AtomicReference<ScriptedFailure> nextInsertFailure = new AtomicReference<>();
+    private final AtomicReference<ScriptedFailure> nextUpdateFailure = new AtomicReference<>();
+    private final AtomicReference<Runnable> beforeNextInsert = new AtomicReference<>();
+
+    public ScriptedFraudMarkingStore(AuthorizationFraudStore delegate) {
+        this.delegate = Objects.requireNonNull(delegate, "delegate");
+    }
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public void insert(AuthorizationFraud record) {
+        insertCalls.incrementAndGet();
+        // A ação é retirada antes de rodar: se ela mesma inserir (outro pedido), não dispara de novo.
+        Runnable action = beforeNextInsert.getAndSet(null);
+        if (action != null) {
+            action.run();
+        }
+        ScriptedFailure failure = nextInsertFailure.getAndSet(null);
+        if (failure != null) {
+            throw failure.toException("Falha técnica roteirizada na inserção do Registro de fraude");
+        }
+        delegate.insert(record);
+    }
+
+    @Override
+    public void updateFraudIndicator(String cardNumber, LocalDateTime authTimestamp, String authFraud,
+            LocalDate fraudReportDate) {
+        updateCalls.incrementAndGet();
+        ScriptedFailure failure = nextUpdateFailure.getAndSet(null);
+        if (failure != null) {
+            throw failure.toException("Falha técnica roteirizada na atualização do Registro de fraude");
+        }
+        delegate.updateFraudIndicator(cardNumber, authTimestamp, authFraud, fraudReportDate);
+    }
+
+    // --------------------------------------------------------------- roteiro
+
+    /**
+     * A próxima inserção falha por motivo técnico, diferente de chave duplicada, sem gravar nada.
+     *
+     * @param databaseCode código numérico do erro informado pelo armazenamento; {@code null} quando ele não informa
+     *                     código
+     * @param sqlState     estado do erro, de 5 caracteres (por exemplo "40001")
+     */
+    public void failNextInsert(Integer databaseCode, String sqlState) {
+        nextInsertFailure.set(new ScriptedFailure(databaseCode, sqlState));
+    }
+
+    /**
+     * A próxima atualização falha por motivo técnico, sem alterar nada.
+     *
+     * @param databaseCode código numérico do erro informado pelo armazenamento; {@code null} quando ele não informa
+     *                     código
+     * @param sqlState     estado do erro, de 5 caracteres (por exemplo "40001")
+     */
+    public void failNextUpdate(Integer databaseCode, String sqlState) {
+        nextUpdateFailure.set(new ScriptedFailure(databaseCode, sqlState));
+    }
+
+    /** Executa a ação dada logo antes da próxima inserção (uma vez), antes de gravar ou falhar. */
+    public void runBeforeNextInsert(Runnable action) {
+        beforeNextInsert.set(Objects.requireNonNull(action, "action"));
+    }
+
+    /** Quantas inserções foram pedidas à porta desde o último {@link #reset()}, inclusive as que falharam. */
+    public int insertCalls() {
+        return insertCalls.get();
+    }
+
+    /** Quantas atualizações foram pedidas à porta desde o último {@link #reset()}, inclusive as que falharam. */
+    public int updateCalls() {
+        return updateCalls.get();
+    }
+
+    /** Limpa os roteiros pendentes e zera as contagens; chamado antes de cada teste. */
+    public void reset() {
+        nextInsertFailure.set(null);
+        nextUpdateFailure.set(null);
+        beforeNextInsert.set(null);
+        insertCalls.set(0);
+        updateCalls.set(0);
+    }
+
+    /** Falha roteirizada: o código numérico do armazenamento (ou nenhum) e o estado. */
+    private record ScriptedFailure(Integer databaseCode, String sqlState) {
+
+        FraudRecordWriteException toException(String message) {
+            String code = databaseCode == null ? null : String.valueOf(databaseCode);
+            return new FraudRecordWriteException(message, sqlState, code, false);
+        }
+    }
+}
+```
 
 ### api/src/test/java/com/example/demo/authorization/support/StubJwtDecoder.java
-(does not exist yet: it will be created)
+```python
+// Feature: 005-marcacao-e-remocao-de-fraude-em-autorizacao
+package com.example.demo.authorization.support;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.time.Instant;
+import org.springframework.beans.factory.support.BeanDefinitionRegistry;
+import org.springframework.beans.factory.support.RootBeanDefinition;
+import org.springframework.context.annotation.ImportBeanDefinitionRegistrar;
+import org.springframework.core.type.AnnotationMetadata;
+import org.springframework.util.ClassUtils;
+
+/**
+ * Decodificador de token substituto ({@code org.springframework.security.oauth2.jwt.JwtDecoder}) para os testes de
+ * aceitação da feature 005-marcacao-e-remocao-de-fraude-em-autorizacao (plano, D-3 e D-15).
+ *
+ * <p>Conhece só tokens fictícios, sem assinatura nem segredo:
+ * <ul>
+ *   <li>{@link #AUTHORIZED_TOKEN}: chamador autenticado com o escopo {@link #FRAUD_MARKING_SCOPE} (a permissão própria
+ *       da marcação e remoção de fraude, BR-13);
+ *   <li>{@link #NO_PERMISSION_TOKEN}: chamador autenticado, mas só com outro escopo ({@link #OTHER_SCOPE});
+ *   <li>qualquer outro token é inválido ({@code BadJwtException}), o que a cadeia de segurança trata como não
+ *       autenticado (AC-18).
+ * </ul>
+ *
+ * <p><b>Por que reflexão.</b> As classes de JWT do Spring Security vêm de {@code spring-boot-starter-oauth2-resource-server},
+ * dependência que a tarefa T-05 acrescenta ao {@code pom.xml}; até lá elas não estão no classpath. Para os testes
+ * compilarem e rodarem antes e depois dessa tarefa, este substituto não cita esses tipos no código: o decodificador é
+ * um {@link Proxy} da interface carregada pelo nome, e o {@code Jwt} é montado pelo seu construtor público
+ * ({@code Jwt.withTokenValue(...)...build()}). O {@link Registrar}, importado pela configuração do teste, registra o
+ * bean {@code @Primary} com o tipo {@code JwtDecoder} só quando a interface existe; sem ela, não registra nada.
+ * Quando a dependência estiver no {@code pom.xml}, esta classe pode passar a implementar {@code JwtDecoder}
+ * diretamente, sem mudar os testes.
+ */
+public final class StubJwtDecoder implements InvocationHandler {
+
+    /** A permissão própria da operação {@code mark-authorization-fraud} (autoridade {@code SCOPE_fraud-marking}). */
+    public static final String FRAUD_MARKING_SCOPE = "fraud-marking";
+
+    /** Outro escopo qualquer, que não dá acesso à marcação de fraude. */
+    public static final String OTHER_SCOPE = "authorization-read";
+
+    /** Token fictício do sistema de Gestão de fraude, com o escopo {@link #FRAUD_MARKING_SCOPE}. */
+    public static final String AUTHORIZED_TOKEN = "token-ficticio-gestao-de-fraude";
+
+    /** Token fictício de um chamador autenticado sem o escopo {@link #FRAUD_MARKING_SCOPE}. */
+    public static final String NO_PERMISSION_TOKEN = "token-ficticio-sem-permissao";
+
+    /** Um token que este decodificador não reconhece (inválido). */
+    public static final String INVALID_TOKEN = "token-ficticio-invalido";
+
+    /** Nome do bean registrado por {@link Registrar}. */
+    public static final String BEAN_NAME = "stubJwtDecoder";
+
+    static final String JWT_DECODER_CLASS = "org.springframework.security.oauth2.jwt.JwtDecoder";
+    static final String JWT_CLASS = "org.springframework.security.oauth2.jwt.Jwt";
+    static final String BAD_JWT_EXCEPTION_CLASS = "org.springframework.security.oauth2.jwt.BadJwtException";
+
+    private static final String SUBJECT = "gestao-de-fraude";
+    private static final Instant ISSUED_AT = Instant.parse("2026-01-01T00:00:00Z");
+    private static final Instant EXPIRES_AT = Instant.parse("2099-12-31T23:59:59Z");
+
+    private StubJwtDecoder() {
+    }
+
+    /** Verdadeiro quando a interface {@code JwtDecoder} está no classpath. */
+    public static boolean isAvailable() {
+        return ClassUtils.isPresent(JWT_DECODER_CLASS, classLoader());
+    }
+
+    /** Um novo decodificador substituto, que implementa {@code JwtDecoder}; exige {@link #isAvailable()}. */
+    public static Object create() {
+        Class<?> decoderType = load(JWT_DECODER_CLASS);
+        return Proxy.newProxyInstance(decoderType.getClassLoader(), new Class<?>[] {decoderType},
+                new StubJwtDecoder());
+    }
+
+    @Override
+    public Object invoke(Object proxy, Method method, Object[] args) {
+        String name = method.getName();
+        int arity = args == null ? 0 : args.length;
+        if ("decode".equals(name) && arity == 1) {
+            return decode((String) args[0]);
+        }
+        if ("toString".equals(name) && arity == 0) {
+            return "StubJwtDecoder";
+        }
+        if ("hashCode".equals(name) && arity == 0) {
+            return System.identityHashCode(proxy);
+        }
+        if ("equals".equals(name) && arity == 1) {
+            return proxy == args[0];
+        }
+        throw new UnsupportedOperationException("StubJwtDecoder não implementa " + method);
+    }
+
+    /** O {@code Jwt} do token fictício; um token desconhecido é inválido. */
+    private static Object decode(String token) {
+        if (AUTHORIZED_TOKEN.equals(token)) {
+            return jwt(token, FRAUD_MARKING_SCOPE);
+        }
+        if (NO_PERMISSION_TOKEN.equals(token)) {
+            return jwt(token, OTHER_SCOPE);
+        }
+        throw invalidToken();
+    }
+
+    /** {@code Jwt.withTokenValue(token).header("alg", "none").subject(...).claim("scope", scope)...build()}. */
+    private static Object jwt(String token, String scope) {
+        Object builder = invokeStatic(load(JWT_CLASS), "withTokenValue", new Class<?>[] {String.class}, token);
+        builder = call(builder, "header", new Class<?>[] {String.class, Object.class}, "alg", "none");
+        builder = call(builder, "subject", new Class<?>[] {String.class}, SUBJECT);
+        builder = call(builder, "claim", new Class<?>[] {String.class, Object.class}, "scope", scope);
+        builder = call(builder, "issuedAt", new Class<?>[] {Instant.class}, ISSUED_AT);
+        builder = call(builder, "expiresAt", new Class<?>[] {Instant.class}, EXPIRES_AT);
+        return call(builder, "build", new Class<?>[0]);
+    }
+
+    /** {@code new BadJwtException(...)}: token não reconhecido. */
+    private static RuntimeException invalidToken() {
+        try {
+            return (RuntimeException) load(BAD_JWT_EXCEPTION_CLASS).getConstructor(String.class)
+                    .newInstance("Token fictício inválido");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Não foi possível criar BadJwtException", e);
+        }
+    }
+
+    private static Object invokeStatic(Class<?> type, String name, Class<?>[] types, Object... args) {
+        try {
+            return type.getMethod(name, types).invoke(null, args);
+        } catch (InvocationTargetException e) {
+            throw rethrow(e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Não foi possível chamar " + type.getName() + "." + name, e);
+        }
+    }
+
+    private static Object call(Object target, String name, Class<?>[] types, Object... args) {
+        try {
+            return target.getClass().getMethod(name, types).invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw rethrow(e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Não foi possível chamar " + target.getClass().getName() + "." + name, e);
+        }
+    }
+
+    private static RuntimeException rethrow(InvocationTargetException e) {
+        Throwable cause = e.getCause();
+        if (cause instanceof RuntimeException runtime) {
+            return runtime;
+        }
+        if (cause instanceof Error error) {
+            throw error;
+        }
+        return new IllegalStateException(cause);
+    }
+
+    private static Class<?> load(String className) {
+        try {
+            return ClassUtils.forName(className, classLoader());
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException(className + " não está no classpath", e);
+        }
+    }
+
+    private static ClassLoader classLoader() {
+        return StubJwtDecoder.class.getClassLoader();
+    }
+
+    /**
+     * Registra o decodificador substituto como bean {@code @Primary} do tipo {@code JwtDecoder}, antes das
+     * autoconfigurações (que então não criam o decodificador da JWKS). Sem a interface no classpath, não registra
+     * nada. Uso: {@code @Import(StubJwtDecoder.Registrar.class)} na configuração do teste.
+     */
+    public static final class Registrar implements ImportBeanDefinitionRegistrar {
+
+        @Override
+        public void registerBeanDefinitions(AnnotationMetadata importingClassMetadata,
+                BeanDefinitionRegistry registry) {
+            if (!isAvailable() || registry.containsBeanDefinition(BEAN_NAME)) {
+                return;
+            }
+            RootBeanDefinition definition = new RootBeanDefinition(load(JWT_DECODER_CLASS));
+            definition.setInstanceSupplier(StubJwtDecoder::create);
+            definition.setPrimary(true);
+            registry.registerBeanDefinition(BEAN_NAME, definition);
+        }
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/service/AuthorizationDataNormalizer.java
 (does not exist yet: it will be created)
 
 ### api/src/main/java/com/example/demo/service/FraudEventNormalizer.java
-```python
-// Feature: 004-registro-de-autorizacao-com-indicadores-de-fraude
-package com.example.demo.service;
-
-import com.example.demo.dto.NormalizedFraudEventDto;
-import com.example.demo.enums.FraudRejectionRule;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
-import java.math.BigDecimal;
-import java.math.BigInteger;
-import java.math.RoundingMode;
-import java.util.Set;
-import java.util.regex.Pattern;
-import org.springframework.stereotype.Component;
-
-/**
- * Lê, normaliza e valida o evento de autorização com indicadores de fraude (EVT-1, {@code FraudAuthorizationEvent}),
- * sem tocar no banco (BR-2 a BR-10, NFR-3).
- *
- * <p>Avalia na ordem do UC-1 e para na primeira {@link FraudRejectionRule} violada (BR-12): cartão e timestamp
- * presentes, cartão com 16 caracteres, timestamp ({@link AuthTimestampParser}), ID da transação, valores, conta,
- * cliente e modo de entrada. O resultado traz sempre a chave do evento, {@code <cartão como recebido>|<timestamp como
- * recebido>} (ausente ou nulo é vazio; corpo que não é objeto JSON dá {@code "|"}).
- *
- * <p>O JSON é lido por um leitor próprio, com decimais exatos ({@code BigDecimal}/{@code BigInteger}, sem ponto
- * flutuante e sem descartar zeros à direita); o {@code ObjectMapper} da aplicação não muda (D-3, D-4). O valor de um
- * campo "como recebido" é o texto do valor JSON: texto sem {@code trim}; número ou booleano pelo seu texto (D-4).
- * A data de relato do evento ({@code fraud_report_date}) não é lida (BR-11).
- *
- * <p>O normalizador é puro: não usa o relógio e nunca lança por conteúdo do corpo.
- */
-@Component
-public class FraudEventNormalizer {
-
-    /** Leitor só deste evento: decimais exatos, sem ponto flutuante (D-3). */
-    private static final ObjectMapper EVENT_READER = JsonMapper.builder()
-            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-            .enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
-            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-            .configure(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES, false)
-            .build();
-
-    private static final String KEY_SEPARATOR = "|";
-
-    private static final int CARD_NUMBER_LENGTH = 16;
-    private static final int AUTH_TYPE_LENGTH = 4;
-    private static final int CARD_EXPIRY_DATE_LENGTH = 4;
-    private static final int ACQUIRER_COUNTRY_CODE_LENGTH = 3;
-    private static final int MERCHANT_ID_LENGTH = 15;
-    private static final int MERCHANT_NAME_MAX_LENGTH = 22;
-    private static final int MERCHANT_ZIP_LENGTH = 9;
-    private static final int TRANSACTION_ID_LENGTH = 15;
-
-    private static final int AMOUNT_SCALE = 2;
-    private static final BigDecimal ZERO_AMOUNT = BigDecimal.ZERO.setScale(AMOUNT_SCALE);
-    /** Abaixo de meio centavo, o valor arredondado é zero. */
-    private static final BigDecimal HALF_CENT = new BigDecimal("0.005");
-    /**
-     * Valores com mais dígitos inteiros que isto não cabem em {@code numeric(12,2)} e não são reescalados (evita
-     * expandir um expoente enorme); a gravação os recusa como falha técnica (plano, Risks).
-     */
-    private static final int MAX_AMOUNT_INTEGER_DIGITS = 100;
-
-    private static final BigInteger MAX_ACCOUNT_ID = new BigInteger("99999999999");
-    private static final BigInteger MAX_CUSTOMER_ID = new BigInteger("999999999");
-
-    private static final BigInteger MIN_POS_ENTRY_MODE = BigInteger.valueOf(Short.MIN_VALUE);
-    private static final BigInteger MAX_POS_ENTRY_MODE = BigInteger.valueOf(Short.MAX_VALUE);
-    private static final Pattern INTEGER_TEXT = Pattern.compile("^[+-]?[0-9]+$");
-
-    private static final String YES = "Y";
-    private static final String NO = "N";
-    /** Valores do indicador de fraude que viram "Y", por comparação exata (BR-9, D-9). */
-    private static final Set<String> AUTH_FRAUD_YES =
-            Set.of("Y", "y", "Flagged", "FRAUD", "true", "TRUE", "1", "yes", "F");
-    /** Valores do status de correspondência que viram "Y", por comparação exata (BR-10, D-9). */
-    private static final Set<String> MATCH_STATUS_YES =
-            Set.of("Y", "y", "Match", "MATCH", "TRUE", "true", "1", "yes");
-
-    private final AuthTimestampParser timestampParser;
-
-    public FraudEventNormalizer(AuthTimestampParser timestampParser) {
-        this.timestampParser = timestampParser;
-    }
-
-    /**
-     * Normaliza e valida um evento.
-     *
-     * @param body corpo do evento, como chegou; nulo ou que não é um objeto JSON é um evento sem cartão e sem
-     *             timestamp (D-4)
-     * @return o evento normalizado ou a primeira regra violada, sempre com a chave do evento
-     */
-    public Result normalize(String body) {
-        JsonNode event = readObject(body);
-
-        String cardNumber = received(event, "card_number");
-        String authTimestamp = received(event, "auth_timestamp");
-        String eventKey = nullToEmpty(cardNumber) + KEY_SEPARATOR + nullToEmpty(authTimestamp);
-
-        // UC-1, passo 2: cartão e timestamp presentes, cartão com 16 caracteres (BR-2)
-        if (cardNumber == null) {
-            return Result.rejected(eventKey, FraudRejectionRule.CARD_NUMBER_MISSING);
-        }
-        if (authTimestamp == null || authTimestamp.isBlank()) {
-            return Result.rejected(eventKey, FraudRejectionRule.AUTH_TIMESTAMP_MISSING);
-        }
-        if (characters(cardNumber) != CARD_NUMBER_LENGTH) {
-            return Result.rejected(eventKey, FraudRejectionRule.CARD_NUMBER_LENGTH);
-        }
-
-        // UC-1, passo 3: timestamp em UTC com 6 dígitos de fração (BR-3)
-        AuthTimestampParser.Result timestamp = timestampParser.parse(authTimestamp);
-        if (!timestamp.isValid()) {
-            return Result.rejected(eventKey, timestamp.rejection());
-        }
-
-        // UC-1, passo 5, na ordem de FraudRejectionRule
-        String transactionId = received(event, "transaction_id");
-        if (transactionId == null || transactionId.isBlank()) {
-            return Result.rejected(eventKey, FraudRejectionRule.TRANSACTION_ID_MISSING);
-        }
-
-        BigDecimal transactionReceived = decimal(event.get("transaction_amount"));
-        if (transactionReceived == null || transactionReceived.signum() < 0) {
-            return Result.rejected(eventKey, FraudRejectionRule.TRANSACTION_AMOUNT_INVALID);
-        }
-        BigDecimal transactionAmount = roundToCent(transactionReceived);
-        if (transactionAmount.signum() == 0) {
-            return Result.rejected(eventKey, FraudRejectionRule.TRANSACTION_AMOUNT_ZERO);
-        }
-
-        BigDecimal approvedReceived = decimal(event.get("approved_amount"));
-        if (approvedReceived == null || approvedReceived.signum() < 0) {
-            return Result.rejected(eventKey, FraudRejectionRule.APPROVED_AMOUNT_INVALID);
-        }
-        BigDecimal approvedAmount = roundToCent(approvedReceived);
-        if (approvedAmount.compareTo(transactionAmount) > 0) {
-            return Result.rejected(eventKey, FraudRejectionRule.APPROVED_AMOUNT_EXCEEDS);
-        }
-
-        Parsed<Long> accountId = identifier(event.get("account_id"), MAX_ACCOUNT_ID,
-                FraudRejectionRule.ACCOUNT_ID_MISSING, FraudRejectionRule.ACCOUNT_ID_NEGATIVE,
-                FraudRejectionRule.ACCOUNT_ID_TOO_LARGE);
-        if (accountId.rejection() != null) {
-            return Result.rejected(eventKey, accountId.rejection());
-        }
-
-        Parsed<Long> customerId = identifier(event.get("customer_id"), MAX_CUSTOMER_ID,
-                FraudRejectionRule.CUSTOMER_ID_MISSING, FraudRejectionRule.CUSTOMER_ID_NEGATIVE,
-                FraudRejectionRule.CUSTOMER_ID_TOO_LARGE);
-        if (customerId.rejection() != null) {
-            return Result.rejected(eventKey, customerId.rejection());
-        }
-
-        Parsed<Short> posEntryMode = posEntryMode(event.get("pos_entry_mode"));
-        if (posEntryMode.rejection() != null) {
-            return Result.rejected(eventKey, posEntryMode.rejection());
-        }
-
-        // UC-1, passo 4: textos, indicadores e campos como recebidos (nenhum deles rejeita)
-        NormalizedFraudEventDto normalized = NormalizedFraudEventDto.builder()
-                .cardNumber(cardNumber)
-                .authTimestamp(timestamp.value())
-                .authType(fixed(nullToEmpty(received(event, "auth_type")), AUTH_TYPE_LENGTH))
-                .cardExpiryDate(fixedOrNull(received(event, "card_expiry_date"), CARD_EXPIRY_DATE_LENGTH))
-                .messageType(received(event, "message_type"))
-                .messageSource(received(event, "message_source"))
-                .processingCode(received(event, "processing_code"))
-                .merchantCategoryCode(received(event, "merchant_category_code"))
-                .acquirerCountryCode(fixedOrNull(received(event, "acquirer_country_code"),
-                        ACQUIRER_COUNTRY_CODE_LENGTH))
-                .posEntryMode(posEntryMode.value())
-                .merchantId(fixed(nullToEmpty(received(event, "merchant_id")), MERCHANT_ID_LENGTH))
-                .merchantName(truncateOrNull(received(event, "merchant_name"), MERCHANT_NAME_MAX_LENGTH))
-                .merchantCity(received(event, "merchant_city"))
-                .merchantState(received(event, "merchant_state"))
-                .merchantZip(fixed(nullToEmpty(received(event, "merchant_zip")), MERCHANT_ZIP_LENGTH))
-                .transactionId(fixed(transactionId, TRANSACTION_ID_LENGTH))
-                .transactionAmount(transactionAmount)
-                .approvedAmount(approvedAmount)
-                .authResponseCode(received(event, "auth_response_code"))
-                .matchStatus(indicator(received(event, "match_status"), MATCH_STATUS_YES))
-                .authFraud(indicator(received(event, "auth_fraud"), AUTH_FRAUD_YES))
-                .accountId(accountId.value())
-                .customerId(customerId.value())
-                .build();
-        return Result.valid(eventKey, normalized);
-    }
-
-    // ------------------------------------------------------------------ leitura do JSON (D-4)
-
-    /** O objeto JSON do corpo; qualquer outro corpo (nulo, inválido, não objeto) vira um objeto vazio. */
-    private static JsonNode readObject(String body) {
-        if (body == null) {
-            return EVENT_READER.createObjectNode();
-        }
-        try {
-            JsonNode node = EVENT_READER.readTree(body);
-            return node != null && node.isObject() ? node : EVENT_READER.createObjectNode();
-        } catch (JsonProcessingException e) {
-            return EVENT_READER.createObjectNode();
-        }
-    }
-
-    /** O texto do valor JSON do campo, como recebido; nulo quando o campo falta ou é {@code null}. */
-    private static String received(JsonNode event, String field) {
-        JsonNode node = event.get(field);
-        if (node == null || node.isNull() || node.isMissingNode()) {
-            return null;
-        }
-        if (node.isTextual()) {
-            return node.textValue();
-        }
-        if (node.isNumber()) {
-            return node.isIntegralNumber() ? node.bigIntegerValue().toString() : node.decimalValue().toString();
-        }
-        if (node.isValueNode()) {
-            return node.asText();
-        }
-        return node.toString();
-    }
-
-    // ------------------------------------------------------------------ valores (BR-7, D-3)
-
-    /** O valor exato do número JSON ou do texto numérico; nulo quando ausente, nulo ou não numérico. */
-    private static BigDecimal decimal(JsonNode node) {
-        if (node == null || node.isNull() || node.isMissingNode()) {
-            return null;
-        }
-        if (node.isNumber()) {
-            return node.isIntegralNumber() ? new BigDecimal(node.bigIntegerValue()) : node.decimalValue();
-        }
-        if (node.isTextual()) {
-            try {
-                return new BigDecimal(node.textValue());
-            } catch (NumberFormatException e) {
-                return null;
-            }
-        }
-        return null;
-    }
-
-    /** Arredonda half-up para o centavo um valor não negativo. */
-    private static BigDecimal roundToCent(BigDecimal value) {
-        if (value.compareTo(HALF_CENT) < 0) {
-            return ZERO_AMOUNT;
-        }
-        if (value.precision() - value.scale() > MAX_AMOUNT_INTEGER_DIGITS) {
-            return value;
-        }
-        return value.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
-    }
-
-    // ------------------------------------------------------------------ conta e cliente (BR-8, D-7)
-
-    /**
-     * Conta ou cliente: número JSON com a parte decimal descartada (sinal negativo rejeita); texto com um "-" antes do
-     * primeiro dígito rejeita, é cortado no primeiro ponto e dele ficam só os dígitos; o limite é sobre o valor.
-     */
-    private static Parsed<Long> identifier(JsonNode node, BigInteger max, FraudRejectionRule missing,
-            FraudRejectionRule negative, FraudRejectionRule tooLarge) {
-        if (node == null || node.isNull() || node.isMissingNode()) {
-            return Parsed.rejected(missing);
-        }
-        BigInteger value;
-        if (node.isNumber()) {
-            BigDecimal number = node.isIntegralNumber() ? new BigDecimal(node.bigIntegerValue()) : node.decimalValue();
-            if (number.signum() < 0) {
-                return Parsed.rejected(negative);
-            }
-            if (number.compareTo(new BigDecimal(max).add(BigDecimal.ONE)) >= 0) {
-                return Parsed.rejected(tooLarge);
-            }
-            value = number.compareTo(BigDecimal.ONE) < 0 ? BigInteger.ZERO : number.setScale(0, RoundingMode.DOWN)
-                    .toBigIntegerExact();
-        } else {
-            String text = received(node);
-            int firstDigit = firstDigit(text);
-            if (firstDigit < 0) {
-                return Parsed.rejected(missing);
-            }
-            if (text.substring(0, firstDigit).indexOf('-') >= 0) {
-                return Parsed.rejected(negative);
-            }
-            int point = text.indexOf('.');
-            String digits = digitsOnly(point < 0 ? text : text.substring(0, point));
-            if (digits.isEmpty()) {
-                return Parsed.rejected(missing);
-            }
-            value = new BigInteger(digits);
-        }
-        if (value.compareTo(max) > 0) {
-            return Parsed.rejected(tooLarge);
-        }
-        return Parsed.valid(value.longValueExact());
-    }
-
-    /** O texto de um valor JSON que não é número (texto como recebido; booleano, objeto ou lista pelo seu texto). */
-    private static String received(JsonNode node) {
-        if (node.isTextual()) {
-            return node.textValue();
-        }
-        return node.isValueNode() ? node.asText() : node.toString();
-    }
-
-    private static int firstDigit(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            if (isAsciiDigit(text.charAt(i))) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    private static String digitsOnly(String text) {
-        StringBuilder digits = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (isAsciiDigit(c)) {
-                digits.append(c);
-            }
-        }
-        return digits.toString();
-    }
-
-    private static boolean isAsciiDigit(char c) {
-        return c >= '0' && c <= '9';
-    }
-
-    // ------------------------------------------------------------------ modo de entrada (BR-6, D-8)
-
-    /**
-     * Inteiro JSON ou texto de inteiro de -32768 a 32767, como recebido; ausente, nulo ou vazio é nulo; fora da faixa,
-     * com parte decimal ou outro valor rejeita.
-     */
-    private static Parsed<Short> posEntryMode(JsonNode node) {
-        if (node == null || node.isNull() || node.isMissingNode()) {
-            return Parsed.valid(null);
-        }
-        BigInteger value;
-        if (node.isIntegralNumber()) {
-            value = node.bigIntegerValue();
-        } else if (node.isTextual()) {
-            String text = node.textValue();
-            if (text.isBlank()) {
-                return Parsed.valid(null);
-            }
-            if (!INTEGER_TEXT.matcher(text).matches()) {
-                return Parsed.rejected(FraudRejectionRule.POS_ENTRY_MODE_INVALID);
-            }
-            value = new BigInteger(text);
-        } else {
-            return Parsed.rejected(FraudRejectionRule.POS_ENTRY_MODE_INVALID);
-        }
-        if (value.compareTo(MIN_POS_ENTRY_MODE) < 0 || value.compareTo(MAX_POS_ENTRY_MODE) > 0) {
-            return Parsed.rejected(FraudRejectionRule.POS_ENTRY_MODE_INVALID);
-        }
-        return Parsed.valid(value.shortValueExact());
-    }
-
-    // ------------------------------------------------------------------ textos e indicadores (BR-4, BR-5, BR-9, BR-10)
-
-    /** Completa com espaços à direita ou trunca, contando caracteres (BR-4). */
-    private static String fixed(String value, int length) {
-        int count = characters(value);
-        if (count >= length) {
-            return value.substring(0, value.offsetByCodePoints(0, length));
-        }
-        return value + " ".repeat(length - count);
-    }
-
-    /** Como {@link #fixed}, mas nulo continua nulo (opcionais, D-6). */
-    private static String fixedOrNull(String value, int length) {
-        return value == null ? null : fixed(value, length);
-    }
-
-    /** Trunca nos primeiros caracteres, sem completar; nulo continua nulo (BR-5). */
-    private static String truncateOrNull(String value, int maxLength) {
-        if (value == null || characters(value) <= maxLength) {
-            return value;
-        }
-        return value.substring(0, value.offsetByCodePoints(0, maxLength));
-    }
-
-    /** "Y" quando o texto recebido está na lista, por comparação exata, sem {@code trim} nem caixa; senão "N" (D-9). */
-    private static String indicator(String value, Set<String> yes) {
-        return value != null && yes.contains(value) ? YES : NO;
-    }
-
-    private static int characters(String value) {
-        return value.codePointCount(0, value.length());
-    }
-
-    private static String nullToEmpty(String value) {
-        return value == null ? "" : value;
-    }
-
-    /** Valor lido de um campo ou a regra que ele viola; exatamente um dos dois vale, exceto o opcional nulo. */
-    private record Parsed<T>(T value, FraudRejectionRule rejection) {
-
-        static <T> Parsed<T> valid(T value) {
-            return new Parsed<>(value, null);
-        }
-
-        static <T> Parsed<T> rejected(FraudRejectionRule rejection) {
-            return new Parsed<>(null, rejection);
-        }
-    }
-
-    /**
-     * Resultado da normalização: o evento normalizado ou a primeira regra violada (exatamente um dos dois é não nulo),
-     * sempre com a chave do evento.
-     *
-     * @param eventKey  {@code <cartão como recebido>|<timestamp como recebido>}, nunca nula
-     * @param event     o evento normalizado; nulo quando rejeitado
-     * @param rejection a primeira regra violada; nula quando válido
-     */
-    public record Result(String eventKey, NormalizedFraudEventDto event, FraudRejectionRule rejection) {
-
-        public static Result valid(String eventKey, NormalizedFraudEventDto event) {
-            return new Result(eventKey, event, null);
-        }
-
-        public static Result rejected(String eventKey, FraudRejectionRule rejection) {
-            return new Result(eventKey, null, rejection);
-        }
-
-        public boolean isValid() {
-            return rejection == null;
-        }
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/AuthorizationFraudService.java
 ```python
@@ -1388,10 +1276,166 @@ public enum ErrorLocation {
 (does not exist yet: it will be created)
 
 ### api/pom.xml
-(omitted: exceeds the context cap; read the file if you need it)
+```python
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>3.5.5</version>
+		<relativePath/> <!-- lookup parent from repository -->
+	</parent>
+	<groupId>com.example</groupId>
+	<artifactId>demo</artifactId>
+	<version>0.0.1-SNAPSHOT</version>
+	<name>demo</name>
+	<description>Demo project for Spring Boot</description>
+	<url/>
+	<licenses>
+		<license/>
+	</licenses>
+	<developers>
+		<developer/>
+	</developers>
+	<scm>
+		<connection/>
+		<developerConnection/>
+		<tag/>
+		<url/>
+	</scm>
+	<properties>
+		<java.version>21</java.version>
+	</properties>
+	<dependencies>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-jpa</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-web</artifactId>
+		</dependency>
+		<!-- Mensageria (D-2): só a API JMS e o suporte do Spring; a biblioteca do broker entra na implantação -->
+		<dependency>
+			<groupId>org.springframework</groupId>
+			<artifactId>spring-jms</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>jakarta.jms</groupId>
+			<artifactId>jakarta.jms-api</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-core</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-database-postgresql</artifactId>
+		</dependency>
+
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-devtools</artifactId>
+			<scope>runtime</scope>
+			<optional>true</optional>
+		</dependency>
+		<dependency>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.projectlombok</groupId>
+			<artifactId>lombok</artifactId>
+			<optional>true</optional>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springdoc</groupId>
+			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+			<version>2.8.6</version>		
+		</dependency>
+		<dependency>
+			<groupId>com.h2database</groupId>
+			<artifactId>h2</artifactId>
+			<scope>runtime</scope>
+    	</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+				<configuration>
+					<annotationProcessorPaths>
+						<path>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+						</path>
+					</annotationProcessorPaths>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.springframework.boot</groupId>
+				<artifactId>spring-boot-maven-plugin</artifactId>
+				<configuration>
+					<excludes>
+						<exclude>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+						</exclude>
+					</excludes>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+
+</project>
+```
 
 ### api/src/main/java/com/example/demo/config/SecurityConfig.java
-(omitted: exceeds the context cap; read the file if you need it)
+```python
+package com.example.demo.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+public class SecurityConfig {
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http.csrf(AbstractHttpConfigurer::disable)
+            .authorizeHttpRequests(auth -> auth
+                .anyRequest().permitAll()
+            );
+            
+        return http.build();
+    }
+}
+```
 
 ### api/src/main/resources/application.properties
 (omitted: exceeds the context cap; read the file if you need it)
