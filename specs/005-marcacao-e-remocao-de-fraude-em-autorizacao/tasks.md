@@ -29,7 +29,7 @@ Não há pré-requisito P-n: a spec não tem "Supersedes" e não contradiz eleme
   - no `application.properties`, definir `spring.security.oauth2.resourceserver.jwt.jwk-set-uri=${FRAUD_MARKING_JWK_SET_URI:<padrão não resolvível>}`.
 
   Rodar a suíte inteira das funcionalidades 001 a 004, inclusive `ApplicationDefaultContextTest`: o contexto deve subir e esses testes devem continuar passando — covers: AC-18 — component: api — files: api/pom.xml, api/src/main/java/com/example/demo/config/SecurityConfig.java, api/src/main/resources/application.properties — depends on: T-01
-- [ ] **T-06** [P] Implementar `FraudMarkingService.mark(String)` e `FraudMarkingResponseDto` sobre a tabela `authorization_fraud` (pela porta `AuthorizationFraudStore`) e a tabela `error_log` (D-8, D-13). O fluxo é:
+- [x] **T-06** [P] Implementar `FraudMarkingService.mark(String)` e `FraudMarkingResponseDto` sobre a tabela `authorization_fraud` (pela porta `AuthorizationFraudStore`) e a tabela `error_log` (D-8, D-13). O fluxo é:
   - recusa → `INVALID_INPUT`, sem gravar nada e sem Registro de erro;
   - inserção do registro completo com a data de relato do `Clock` → `ADDED`;
   - chave duplicada → atualização só do indicador e da data → `UPDATED`;
