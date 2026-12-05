@@ -1,0 +1,64 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-05T01:24:36+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "4ce160256f3743d6",
+    "reason": "T-01 é sobretudo de testes e define os contratos que todas as tarefas usam, por isso vai para o tester com classe deep. Na onda 2 correm em paralelo o substituto da Master Data e o vocabulário/DTOs (backend) e o adaptador JPA (data). T-05 concentra as regras sutis (ordem, parada, logs, escala) e vai para o backend com deep na onda 3. Na mesma onda roda T-07 (frontend), adiada de propósito para ver os DTOs de T-04 antes de escrever os tipos. Na onda 4 rodam o controller e a segurança (backend) e a tela (frontend). T-09 fica de fora porque não tem arquivos.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Primeira linha do arquivo `// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes` e o slug no Javadoc da classe. Cubra AC-1 a AC-14, um teste citável por critério. No código de produção, só assinaturas sem comportamento: `CustomerDto` ganha `name`, `addressLine1`, `addressLine2` e `phone`, mantendo o construtor `CustomerDto(Long)`; `MasterDataClient.lookupCardXrefByAccount` como `default` que lança `MasterDataAccessException`; a interface `PendingAuthorizationSummaryReader` devolve `Optional`. Os substitutos (`FakeMasterDataClient` com contador e falha simulável, `StubJwtDecoder` com `ACCOUNT_SUMMARY_TOKEN` e escopo `account-authorization-summary`, `ScriptedPendingAuthorizationSummaryReader`) só podem receber mudanças aditivas: os testes de 001 a 005 não podem mudar. Afirme o JSON em snake_case, com nulos omitidos, e um único registro V001 a V004 em `error_log` por falha, sem mensagem nem dados pessoais. Rode `python -m adlc tests api`: os novos testes falham por rota inexistente (e não por erro de compilação) e os de 001 a 005 passam.",
+        "class": "deep"
+      },
+      {
+        "task": "T-02",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "`lookup-card-xref-by-account` devolve o MENOR número de cartão da conta. `get-customer` preenche nome, endereço (linhas 1 e 2) e telefone. Semeie a conta-base com limites que deem 5.000,00 e 1.800,00, com os casos com e sem resumo que os testes de T-01 usam. Torne `lookupCardXrefByAccount` abstrato, sem quebrar outros implementadores fora de `FakeMasterDataClient`. Rode `python -m adlc tests api` e confirme que `ApplicationDefaultContextTest` e os testes de 001 a 005 passam."
+      },
+      {
+        "task": "T-03",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "Implemente a porta `PendingAuthorizationSummaryReader` com `findById(account_id)` sobre `pending_authorization_summary` (ENT-4), em `@Transactional(readOnly = true)`, sem lock e sem gravação (BR-7). Linha ausente devolve `Optional.empty()`; qualquer outra falha de acesso sobe como exceção, sem ser engolida nem virar vazio, porque o serviço a converte em V00x. Use as entidades e repositórios que já existem; não crie migração. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Acrescente V001 a V004 em `ErrorLocation` sem renumerar os códigos existentes. `SummaryScreenOutcome` leva status HTTP, código, modelo da mensagem e campo de foco, conforme o 'Data model' do plano. O resultado `navigation` leva a URL e `invalid_key` leva só a mensagem. Os DTOs usam `@JsonNaming(SnakeCase)` e `@JsonInclude(NON_NULL)`, porque a tela trata os ausentes como branco e nunca como 0. Valores monetários são `BigDecimal`. Use `authorization.main-menu-url=${MAIN_MENU_URL:/menu}` e não altere as outras propriedades. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-05",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Siga a ordem de validação de D-4 e pare no primeiro 'não encontrado' ou na primeira falha da sequência xref → conta → cliente → Resumo (D-5); confirme pelos contadores do fake que nenhuma chamada posterior acontece. Os limites vêm da Conta com `setScale(2, RoundingMode.UNNECESSARY)` e os totais só do Resumo; sem Resumo, os totais ficam nulos e nunca 0 (D-10). Grave exatamente um V001 a V004 por falha técnica, com chave = ID da conta, a operação e as classes da exceção, sem mensagem nem dados pessoais (D-7). Nas mensagens, o ID da conta vai como foi informado e o ID do cliente com 9 dígitos (D-11). PF3 e BACK_TO_MENU navegam para `authorization.main-menu-url`; as demais teclas dão tecla inválida (D-2, D-9). Rode `python -m adlc tests api`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "O controller só delega ao serviço e devolve o status do resultado com o corpo `AuthorizationSummaryScreen`. No `SecurityConfig`, exija `SCOPE_account-authorization-summary` só em `/api/account-authorization-summary/**`, com os textos de 401/403 de D-8. Não altere as regras nem os textos de `/api/fraud-markings`. Rode `python -m adlc tests api`: `FraudMarkingAcceptanceTest`, `ApplicationDefaultContextTest` e AC-1 a AC-14 devem passar."
+      },
+      {
+        "task": "T-07",
+        "agent": "frontend",
+        "wave": 3,
+        "instruction": "Os tipos devem espelhar os DTOs de T-04 (snake_case, campos opcionais quando nulos). `forwardAuthRequest` repassa o cabeçalho `Authorization` para `BACKEND_API_URL`. A rota devolve o corpo e o status recebidos, sem transformá-los, inclusive 401, 403, 404, 422 e 503. `authorizationSummaryService.interact` devolve `{data, status}` e não lança erro nesses status (D-14). Rode `python -m adlc tests web` (lint)."
+      },
+      {
+        "task": "T-08",
+        "agent": "frontend",
+        "wave": 4,
+        "instruction": "Use `ProtectedRoute`. O campo não tem `maxLength`. Capture F1 a F12 com `preventDefault`: F3 → PF3, as demais → PFn. O botão 'Voltar ao menu' aparece sempre. Com `navigation`, chame `router.push(url)`. Com `invalid_key`, troque só a mensagem e mantenha o ID e os dados. Com qualquer outro resultado, substitua a mensagem e os dados, deixando os ausentes em branco e nunca 0. Aplique `focus_field` mantendo o valor. Formate os valores em pt-BR, o ID da conta com 11 dígitos e o ID do cliente com 9 (D-11). A página `/menu` é um substituto com o atalho para a consulta. Rode `python -m adlc tests web` (lint) e faça a verificação manual do plano."
+      }
+    ],
+    "cost_usd": 0.1118
+  }
+]
