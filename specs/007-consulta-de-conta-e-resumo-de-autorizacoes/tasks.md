@@ -42,7 +42,7 @@ Não há pré-requisito P-n. A spec não tem a seção "Supersedes" e não contr
   - um único V001 a V004 em `error_log` por falha técnica, com a chave = ID da conta, a operação e as classes da exceção, sem mensagens nem dados pessoais (D-7);
   - as mensagens com o ID da conta como informado e o ID do cliente com 9 dígitos (D-11).
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13 — component: api — files: api/src/main/java/com/example/demo/service/AccountAuthorizationSummaryService.java — depends on: T-02, T-03, T-04
-- [ ] **T-06** Expor a operação `interact-account-authorization-summary` (`POST /api/account-authorization-summary/interactions`, API-1) no `AccountAuthorizationSummaryController`. Ele devolve o status HTTP do resultado com a forma `AuthorizationSummaryScreen`.
+- [x] **T-06** Expor a operação `interact-account-authorization-summary` (`POST /api/account-authorization-summary/interactions`, API-1) no `AccountAuthorizationSummaryController`. Ele devolve o status HTTP do resultado com a forma `AuthorizationSummaryScreen`.
   - No `SecurityConfig`, exigir `SCOPE_account-authorization-summary` em `/api/account-authorization-summary/**`, com os textos de 401/403 desta rota (D-8). Os textos de `/api/fraud-markings` não mudam.
   - Rodar a suíte inteira, inclusive `FraudMarkingAcceptanceTest` (401/403 da 005) e `ApplicationDefaultContextTest`; os testes AC-1 a AC-14 desta funcionalidade passam.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14 — component: api — files: api/src/main/java/com/example/demo/controller/AccountAuthorizationSummaryController.java, api/src/main/java/com/example/demo/config/SecurityConfig.java — depends on: T-05
@@ -53,7 +53,7 @@ Não há pré-requisito P-n. A spec não tem a seção "Supersedes" e não contr
   - o serviço `authorizationSummaryService.interact`, que não lança erro nesses status.
   - Rodar `npm run lint`.
   - covers: AC-1, AC-4, AC-7, AC-10, AC-12, AC-13, AC-14 — component: web — files: web/src/types/authorization-summary.ts, web/src/lib/auth-middleware.ts, web/src/app/api/authorization-summary/interactions/route.ts, web/src/services/authorizationSummaryService.ts — depends on: T-01
-- [ ] **T-08** No `web`, criar a tela da consulta `/authorization-summary` (D-13), dentro de `ProtectedRoute`.
+- [x] **T-08** No `web`, criar a tela da consulta `/authorization-summary` (D-13), dentro de `ProtectedRoute`.
   - Campo "ID da conta" sem `maxLength`; Enter → ENTER.
   - F1 a F12 capturadas com `preventDefault`: F3 → PF3, as demais → PFn.
   - Botão "Voltar ao menu" sempre renderizado → BACK_TO_MENU.
