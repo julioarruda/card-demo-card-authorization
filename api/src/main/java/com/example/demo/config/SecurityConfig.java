@@ -1,5 +1,6 @@
 package com.example.demo.config;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -24,17 +25,31 @@ public class SecurityConfig {
     /** The caller's own permission for the operation: the scope "fraud-marking" of the corporate identity provider. */
     static final String FRAUD_MARKING_SCOPE = "fraud-marking";
 
+    /** Path prefix of the operation interact-account-authorization-summary (feature 007). */
+    static final String ACCOUNT_SUMMARY_PREFIX = "/api/account-authorization-summary";
+
+    /** The caller's own permission for the account summary: the scope "account-authorization-summary" (D-8). */
+    static final String ACCOUNT_SUMMARY_SCOPE = "account-authorization-summary";
+
+    private static final String ACCOUNT_SUMMARY_UNAUTHENTICATED = "Usuário não autenticado.";
+    private static final String ACCOUNT_SUMMARY_FORBIDDEN =
+            "Usuário sem permissão para a consulta de conta e resumo de autorizações.";
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         AuthenticationEntryPoint unauthenticated = (request, response, exception) ->
-                writeFailure(response, HttpStatus.UNAUTHORIZED, "unauthenticated", "UNAUTHENTICATED CALLER");
+                writeFailure(response, HttpStatus.UNAUTHORIZED, "unauthenticated",
+                        isAccountSummary(request) ? ACCOUNT_SUMMARY_UNAUTHENTICATED : "UNAUTHENTICATED CALLER");
         AccessDeniedHandler forbidden = (request, response, exception) ->
-                writeFailure(response, HttpStatus.FORBIDDEN, "forbidden", "CALLER WITHOUT FRAUD MARKING PERMISSION");
+                writeFailure(response, HttpStatus.FORBIDDEN, "forbidden",
+                        isAccountSummary(request) ? ACCOUNT_SUMMARY_FORBIDDEN
+                                : "CALLER WITHOUT FRAUD MARKING PERMISSION");
 
         http.csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(FRAUD_MARKING_PATH).hasAuthority("SCOPE_" + FRAUD_MARKING_SCOPE)
+                .requestMatchers(ACCOUNT_SUMMARY_PREFIX + "/**").hasAuthority("SCOPE_" + ACCOUNT_SUMMARY_SCOPE)
                 .anyRequest().permitAll()
             )
             .oauth2ResourceServer(oauth2 -> oauth2
@@ -48,6 +63,12 @@ public class SecurityConfig {
             );
 
         return http.build();
+    }
+
+    /** True for the account summary routes, which have their own failure texts (D-8). */
+    private static boolean isAccountSummary(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        return path != null && (path.equals(ACCOUNT_SUMMARY_PREFIX) || path.startsWith(ACCOUNT_SUMMARY_PREFIX + "/"));
     }
 
     /** Writes the failure body {"status":"F","code":...,"message":...} as JSON. Fixed texts: nothing to escape. */

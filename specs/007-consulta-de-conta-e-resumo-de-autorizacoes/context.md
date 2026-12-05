@@ -1447,7 +1447,7 @@ public interface PendingAuthorizationSummaryReader {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/AccountAuthorizationSummaryService.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/controller/AccountAuthorizationSummaryController.java
 (does not exist yet: it will be created)
@@ -1456,16 +1456,16 @@ public interface PendingAuthorizationSummaryReader {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/types/authorization-summary.ts
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/lib/auth-middleware.ts
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/app/api/authorization-summary/interactions/route.ts
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/services/authorizationSummaryService.ts
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/app/authorization-summary/page.tsx
 (does not exist yet: it will be created)
