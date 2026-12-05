@@ -1,0 +1,91 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-05T11:35:44+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "2d28ab2ef69d40fd",
+    "reason": "O tester escreve os testes de aceitação e a porta compartilhada, em classe deep porque todas as tarefas dependem desse contrato. Na onda 2, em paralelo: o data faz as migrações V4/V5 e as consultas do repositório; o backend faz o vocabulário e o formatador; o frontend faz os tipos. Na onda 3 entram o store de navegação (backend) e as telas web (frontend). Na onda 4, o `AuthorizationListService` em classe deep, pelas regras sutis de paginação e de falha. Na onda 5, a ligação à operação e o ajuste do teste da 007, que tem PF7/PF8 substituídos. A T-13 fica fora porque não tem arquivos.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Primeira linha do arquivo `// Feature: 008-lista-paginada-de-autorizacoes-pendentes` e o slug no Javadoc da classe; um teste por AC-1 a AC-24, cada um citando o seu AC. A porta `PendingAuthorizationDetailReader` tem só `readPage(accountId, fromDate, fromTime, limit)` e `findByKey(accountId, date, time)`: as tarefas T-05 e T-08 dependem dessas assinaturas, então nada além delas em `api/src/main`. `ScriptedPendingAuthorizationDetailReader` envolve o bean `jpaPendingAuthorizationDetailReader` por `@Qualifier`, conta as leituras e guarda o limite e as linhas de cada leitura (NFR-4: o limite esperado é 6). A configuração importa `AuthorizationAcceptanceTest.FakePortsConfiguration`, `ScriptedPendingAuthorizationSummaryReader` e `StubJwtDecoder.Registrar`. Semeie por JDBC a conta-base A1..A12 (a mais recente primeiro) e a conta-dois B1..B7. Antes de cada teste, limpe as tabelas de navegação, `error_log`, Detalhe e Resumo. Rode `python -m adlc tests api`: os testes novos devem falhar porque o contexto não sobe, e os de 001 a 007 devem continuar passando.",
+        "class": "deep"
+      },
+      {
+        "task": "T-02",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "A V4 só troca `ck_pad_match_status` para aceitar P, D, E e M (D-12), sem coluna nova e sem mexer em dados. Use DROP CONSTRAINT/ADD CONSTRAINT com o mesmo nome. Rode `python -m adlc tests api`: os testes de 001 a 007 devem continuar passando.",
+        "class": "fast"
+      },
+      {
+        "task": "T-03",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "Na V5, siga exatamente as tabelas `authorization_list_navigation` e `authorization_list_navigation_page` da seção \"Data model\" do plano, sem FK para `pending_authorization_summary` (D-3). A chave composta da página fica em `AuthorizationListNavigationPageId` (Serializable, com equals/hashCode). `AuthorizationListNavigationPageRepository.deleteByUserId` precisa de `@Modifying` e funcionar dentro de uma transação. As chaves são texto de 17 dígitos. Os nomes das colunas devem bater com o mapeamento JPA (o projeto valida o esquema)."
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "O registro `AuthorizationListNavigationState` é o contrato que T-08 usa: conta, página, há próxima, chave de início da próxima e as cinco chaves das linhas, todas como texto de 17 dígitos (vazio/nulo quando a linha não está preenchida). `saveDisplayedPage` grava o cabeçalho e a chave da página numa única transação. `discard` apaga as páginas e o cabeçalho numa única transação. `findPageFirstKey` lê a chave de início de uma página. Não capture nenhuma falha de acesso: ela tem de subir como exceção, porque T-08 depende disso para o V005."
+      },
+      {
+        "task": "T-05",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "Em `PendingAuthorizationDetailRepository`, só acrescente métodos de leitura e não mude `countByAccountId`. A página a partir da chave é inclusiva, na ordem `authorization_date DESC, authorization_time DESC`: uma linha entra quando a data é menor que a da chave, ou quando a data é igual e a hora é menor ou igual. Respeite o limite recebido. O bean `jpaPendingAuthorizationDetailReader` implementa a porta da T-01 sem mudar as assinaturas, com `@Transactional(readOnly = true)` e sem lock. `AuthorizationKey.parse` aceita só 17 dígitos com data válida e rejeita o resto; `toText` faz o caminho inverso. Rode `python -m adlc tests api`: os testes de 001 a 007 devem continuar passando."
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Só vocabulário: o serviço da 007 não muda, e PF7/PF8 continuam respondendo \"Tecla inválida.\". Não altere `isNavigation()`; `isListNavigation()` é novo. Em `selections`, `row` é lido como texto. Na resposta, `authorization_list` e `selected_authorization` vão em snake_case, com nulos omitidos (`@JsonInclude(NON_NULL)`), e os campos da 007 não mudam. A propriedade é `authorization.authorization-detail-url=${AUTHORIZATION_DETAIL_URL:/authorization-detail}`. Use exatamente os nomes de `SummaryScreenOutcome` do plano, porque T-08 e T-10 dependem deles."
+      },
+      {
+        "task": "T-07",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Métodos sobre valores simples. Data original: só com 6 dígitos, mês 01–12 e dia 01–31 vira MM/DD/AA; qualquer outro texto sai como guardado, sem exceção. Status: A só com \"00\" e D com qualquer outro código, inclusive nulo. Valor: formato brasileiro com duas casas, `setScale(2, RoundingMode.UNNECESSARY)`, sem sinal, sem `double` e sem depender do Locale da JVM."
+      },
+      {
+        "task": "T-08",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "Cada leitura usa limite 6: cinco linhas mais uma para saber se há próxima (NFR-4). `end_of_list` e `start_of_list` respondem sem nenhuma leitura. PF7 e PF8 usam as chaves guardadas, sem limite de páginas. `RETURN_FROM_DETAIL` relê a partir da chave da página atual. `no_list_displayed` vale quando não há estado. A seleção segue a ordem de D-7 e relê só por conta e chave, sem consultar a conta nem o Resumo. Na falha técnica: um único V005, com a chave igual ao ID da conta; a página fica mantida e as chaves das linhas são apagadas. Use só as portas: `PendingAuthorizationDetailReader` e `AuthorizationListNavigationStore`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-09",
+        "agent": "backend",
+        "wave": 5,
+        "instruction": "ENTER sem linha marcada descarta o estado e consulta como na 007; com Resumo, devolve `authorization_list` da página 1. Se a lista falhar, responda 503 com os dados da 007 e sem lista. ENTER com marca vai à seleção. PF7, PF8, `OPEN_SCREEN` e `RETURN_FROM_DETAIL` vão ao `AuthorizationListService`. As demais teclas continuam \"Tecla inválida.\" sem tocar o estado, e PF3/BACK_TO_MENU ficam como na 007. O controlador passa `Authentication.getName()`. No teste da 007, ajuste apenas `test_ac13_tecla_sem_funcao_responde_tecla_invalida_sem_consultar`: tire PF7 e PF8, mantenha PF5, PF12 e \"XYZ\", e faça o Javadoc citar AC-7, AC-11, AC-16 e AC-17 da 008. Rode `python -m adlc tests api`: os AC-1 a AC-24 e os testes de 001 a 007 devem passar."
+      },
+      {
+        "task": "T-10",
+        "agent": "frontend",
+        "wave": 2,
+        "instruction": "Só tipos, em `web/src/types/authorization-summary.ts`, espelhando o contrato API-1 em snake_case: as ações `OPEN_SCREEN` e `RETURN_FROM_DETAIL`, `selections` (com `row` como string), `AuthorizationList`, `AuthorizationListRow`, `SelectedAuthorization`, os novos `error_code` e o `target` `authorization_detail`. Não mexa no serviço nem na rota. Rode `python -m adlc tests web` (lint).",
+        "class": "fast"
+      },
+      {
+        "task": "T-11",
+        "agent": "frontend",
+        "wave": 3,
+        "instruction": "Ao abrir, envie `OPEN_SCREEN`; com `?resume=1`, restaure o cabeçalho do `sessionStorage` e envie `RETURN_FROM_DETAIL`. Mostre sempre cinco linhas, com o campo de seleção (maxLength 1) só nas preenchidas, e limpe as linhas e as marcas antes de cada página. `authorization_list` troca só as linhas e põe `account_id` no campo. `authorization_list_unavailable` fora do ENTER limpa as linhas e mantém o cabeçalho. Avisos e recusas mudam só a mensagem. Com `authorization_detail`, guarde a seleção e o cabeçalho e navegue. Permita uma interação por vez. Texto de ajuda: F7 volta, F8 avança, S + Enter abre o detalhe. Use as mesmas chaves de `sessionStorage` da T-12. Rode `python -m adlc tests web`."
+      },
+      {
+        "task": "T-12",
+        "agent": "frontend",
+        "wave": 3,
+        "instruction": "A página fica dentro de `ProtectedRoute`. Leia a seleção do `sessionStorage`, com as mesmas chaves que a T-11 grava, e mostre a conta com 11 dígitos, a chave e o ID da transação, com o aviso de que a página é provisória. \"Voltar à lista\" leva a `/authorization-summary?resume=1`. Sem seleção guardada, volte direto à consulta. Rode `python -m adlc tests web`.",
+        "class": "fast"
+      }
+    ],
+    "cost_usd": 0.1452
+  }
+]
