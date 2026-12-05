@@ -7,12 +7,15 @@ import { Button, Input } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { authorizationSummaryService } from '@/services/authorizationSummaryService';
 import {
+  AuthorizationListRow,
+  AuthorizationRowSelection,
   AuthorizationSummaryAccessError,
   AuthorizationSummaryAccount,
-  AuthorizationSummaryAction,
   AuthorizationSummaryCustomer,
+  AuthorizationSummaryInteraction,
   AuthorizationSummaryScreen,
   AuthorizationSummaryTotals,
+  SelectedAuthorization,
 } from '@/types/authorization-summary';
 
 // D-11: valores com duas casas em pt-BR (5.000,00); contagens como inteiros.
@@ -38,11 +41,42 @@ const formatText = (value?: string | null): string => value ?? '';
 const FUNCTION_KEY = /^F(1[0-2]|[1-9])$/;
 const GENERIC_ERROR_MESSAGE = 'Não foi possível concluir a consulta. Tente novamente.';
 
+// D-13 e BR-9: a tela mostra sempre cinco linhas; só as preenchidas têm o campo de seleção.
+const ROW_NUMBERS = [1, 2, 3, 4, 5];
+const emptyMarks = (): string[] => ROW_NUMBERS.map(() => '');
+
+// D-11: o que a tela guarda no sessionStorage ao abrir o detalhe. A página /authorization-detail
+// lê a seleção com a mesma chave; a volta (?resume=1) restaura o cabeçalho guardado.
+const SELECTED_AUTHORIZATION_STORAGE_KEY = 'authorization-summary.selected-authorization';
+const HEADER_STORAGE_KEY = 'authorization-summary.header';
+
 interface ScreenData {
   customer?: AuthorizationSummaryCustomer;
   account?: AuthorizationSummaryAccount;
   summary?: AuthorizationSummaryTotals;
 }
+
+interface StoredHeader extends ScreenData {
+  account_id?: string;
+}
+
+const saveToSession = (key: string, value: unknown) => {
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Sem sessionStorage a navegação continua; a volta só não restaura o cabeçalho.
+  }
+};
+
+const readStoredHeader = (): StoredHeader | null => {
+  try {
+    const raw = window.sessionStorage.getItem(HEADER_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? (parsed as StoredHeader) : null;
+  } catch {
+    return null;
+  }
+};
 
 function ReadOnlyField({ id, label, value }: { id: string; label: string; value: string }) {
   return (
@@ -59,29 +93,40 @@ function AuthorizationSummaryScreenView() {
   const router = useRouter();
   const { logout } = useAuth();
   const accountIdInput = useRef<HTMLInputElement>(null);
-  // Só a resposta da última interação é aplicada.
-  const lastRequest = useRef(0);
+  // Uma interação por vez (D-15): enquanto há pedido em curso, teclas e ENTER são ignorados.
+  const busy = useRef(false);
+  const opened = useRef(false);
 
   const [accountId, setAccountId] = useState('');
   const [message, setMessage] = useState('');
   const [messageIsError, setMessageIsError] = useState(false);
   const [data, setData] = useState<ScreenData>({});
+  const [rows, setRows] = useState<AuthorizationListRow[]>([]);
+  const [pageNumber, setPageNumber] = useState<number | null>(null);
+  const [marks, setMarks] = useState<string[]>(emptyMarks);
   const [loading, setLoading] = useState(false);
 
+  // O cabeçalho exibido, para guardá-lo no sessionStorage ao abrir o detalhe.
+  const shown = useRef<StoredHeader>({});
   useEffect(() => {
-    accountIdInput.current?.focus();
+    shown.current = { account_id: accountId, ...data };
+  }, [accountId, data]);
+
+  const clearList = useCallback(() => {
+    setRows([]);
+    setPageNumber(null);
+    setMarks(emptyMarks());
   }, []);
 
-  const interact = useCallback(
-    async (action: AuthorizationSummaryAction) => {
-      const request = ++lastRequest.current;
+  const send = useCallback(
+    async (interaction: AuthorizationSummaryInteraction) => {
+      if (busy.current) return;
+      busy.current = true;
       setLoading(true);
+      // ENTER sem linha marcada é a consulta da conta (007); as demais interações só mexem na lista.
+      const isConsult = interaction.action === 'ENTER' && !interaction.selections?.length;
       try {
-        const { data: body, status } = await authorizationSummaryService.interact({
-          action,
-          account_id: accountId,
-        });
-        if (request !== lastRequest.current) return;
+        const { data: body, status } = await authorizationSummaryService.interact(interaction);
 
         // 401: a tela de login, pelo ProtectedRoute e pelo AuthContext.
         if (status === 401) {
@@ -91,39 +136,110 @@ function AuthorizationSummaryScreenView() {
 
         const screen = body as AuthorizationSummaryScreen & Partial<AuthorizationSummaryAccessError>;
 
-        // Navegação (PF3 e BACK_TO_MENU): vai ao endereço recebido, sem dados.
+        // Navegação: o detalhe guarda a seleção e o cabeçalho (D-11); o menu vai sem dados.
         if (screen.navigation?.url) {
+          if (screen.navigation.target === 'authorization_detail') {
+            if (screen.selected_authorization) {
+              saveToSession(
+                SELECTED_AUTHORIZATION_STORAGE_KEY,
+                screen.selected_authorization satisfies SelectedAuthorization
+              );
+            }
+            saveToSession(HEADER_STORAGE_KEY, {
+              ...shown.current,
+              account_id: screen.account_id || shown.current.account_id,
+            });
+          }
           router.push(screen.navigation.url);
           return;
         }
 
-        // Tecla sem função: só a mensagem muda; o ID e os dados ficam (AC-13).
-        if (screen.error_code === 'invalid_key') {
-          setMessage(screen.message || 'Tecla inválida.');
-          setMessageIsError(true);
-          return;
-        }
-
-        // Qualquer outro resultado substitui a mensagem e os dados (BR-8, AC-11).
         const failed = status >= 400;
-        setMessage(screen.message || (failed ? GENERIC_ERROR_MESSAGE : ''));
+        const text = screen.message || (failed ? GENERIC_ERROR_MESSAGE : '');
+        setMessage(text);
         setMessageIsError(failed);
-        setData({ customer: screen.customer, account: screen.account, summary: screen.summary });
+
+        if (isConsult) {
+          // Consulta: substitui o cabeçalho e as linhas, como na 007 (BR-8, AC-11).
+          setData({ customer: screen.customer, account: screen.account, summary: screen.summary });
+          setRows(screen.authorization_list?.rows ?? []);
+          setPageNumber(screen.authorization_list?.page_number ?? null);
+          setMarks(emptyMarks());
+        } else {
+          // Nas demais interações o ID vindo do api (conta exibida) volta ao campo.
+          if (screen.account_id) setAccountId(screen.account_id);
+          if (screen.authorization_list) {
+            // Página nova: troca só as linhas e limpa as marcas.
+            setRows(screen.authorization_list.rows ?? []);
+            setPageNumber(screen.authorization_list.page_number);
+            setMarks(emptyMarks());
+          } else if (screen.error_code === 'authorization_list_unavailable') {
+            // Falha ao ler a lista: sem linhas selecionáveis, cabeçalho mantido (AC-15).
+            clearList();
+          }
+          // Avisos, teclas inválidas e seleções recusadas: só a mensagem.
+        }
 
         // Campo para correção: foco no campo, com o valor digitado mantido.
         if (screen.focus_field === 'account_id') {
           accountIdInput.current?.focus();
         }
       } catch {
-        if (request !== lastRequest.current) return;
         setMessage(GENERIC_ERROR_MESSAGE);
         setMessageIsError(true);
-        setData({});
+        if (isConsult) {
+          setData({});
+          clearList();
+        }
       } finally {
-        if (request === lastRequest.current) setLoading(false);
+        busy.current = false;
+        setLoading(false);
       }
     },
-    [accountId, logout, router]
+    [clearList, logout, router]
+  );
+
+  // Abertura (D-15): OPEN_SCREEN; na volta do detalhe (?resume=1), o cabeçalho guardado e
+  // RETURN_FROM_DETAIL, sem consultar de novo a conta e o resumo (AC-18).
+  useEffect(() => {
+    accountIdInput.current?.focus();
+    if (opened.current) return;
+    opened.current = true;
+    const resume = new URLSearchParams(window.location.search).get('resume') === '1';
+    if (!resume) {
+      send({ action: 'OPEN_SCREEN' });
+      return;
+    }
+    const header = readStoredHeader();
+    const restoredId = header?.account_id ?? '';
+    if (header) {
+      setAccountId(restoredId);
+      setData({ customer: header.customer, account: header.account, summary: header.summary });
+    }
+    send({ action: 'RETURN_FROM_DETAIL', account_id: restoredId });
+  }, [send]);
+
+  const interact = useCallback(
+    (action: AuthorizationSummaryInteraction['action']) => {
+      const interaction: AuthorizationSummaryInteraction = { action, account_id: accountId };
+      if (action === 'ENTER') {
+        // Só as linhas com marca não vazia vão em selections (D-15).
+        const selections: AuthorizationRowSelection[] = [];
+        rows.forEach((row) => {
+          const value = marks[row.row_number - 1] ?? '';
+          if (value.trim() !== '') {
+            selections.push({
+              row: String(row.row_number),
+              value,
+              authorization_key: row.authorization_key,
+            });
+          }
+        });
+        if (selections.length > 0) interaction.selections = selections;
+      }
+      send(interaction);
+    },
+    [accountId, marks, rows, send]
   );
 
   // F1 a F12 capturadas na janela: F3 -> PF3, as demais -> PFn.
@@ -132,7 +248,7 @@ function AuthorizationSummaryScreenView() {
       if (!FUNCTION_KEY.test(event.key)) return;
       event.preventDefault();
       if (event.repeat) return;
-      interact(`P${event.key}` as AuthorizationSummaryAction);
+      interact(`P${event.key}` as AuthorizationSummaryInteraction['action']);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -141,6 +257,10 @@ function AuthorizationSummaryScreenView() {
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     interact('ENTER');
+  };
+
+  const handleMark = (rowNumber: number, value: string) => {
+    setMarks((current) => current.map((mark, index) => (index === rowNumber - 1 ? value : mark)));
   };
 
   const { customer, account, summary } = data;
@@ -174,13 +294,86 @@ function AuthorizationSummaryScreenView() {
               Consultar
             </Button>
             {/* BR-9: sempre renderizado, fora de qualquer condição. */}
-            <Button type="button" variant="outline" onClick={() => interact('BACK_TO_MENU')}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loading}
+              onClick={() => interact('BACK_TO_MENU')}
+            >
               Voltar ao menu
             </Button>
           </div>
           <p className="text-sm text-gray-600">
-            Enter consulta a conta. F3 ou &quot;Voltar ao menu&quot; volta ao menu principal.
+            Enter consulta a conta. F7 volta e F8 avança na lista. S + Enter abre o detalhe da
+            autorização marcada. F3 ou &quot;Voltar ao menu&quot; volta ao menu principal.
           </p>
+
+          <section aria-labelledby="list-title" className="space-y-2">
+            <h2 id="list-title" className="text-xl font-semibold text-gray-900">
+              Autorizações pendentes{pageNumber ? ` (página ${pageNumber})` : ''}
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-gray-300">
+                    <th scope="col" className="px-2 py-1">
+                      Seleção
+                    </th>
+                    <th scope="col" className="px-2 py-1">
+                      ID da transação
+                    </th>
+                    <th scope="col" className="px-2 py-1">
+                      Data
+                    </th>
+                    <th scope="col" className="px-2 py-1">
+                      Hora
+                    </th>
+                    <th scope="col" className="px-2 py-1">
+                      Tipo
+                    </th>
+                    <th scope="col" className="px-2 py-1">
+                      A/D
+                    </th>
+                    <th scope="col" className="px-2 py-1">
+                      Correspondência
+                    </th>
+                    <th scope="col" className="px-2 py-1 text-right">
+                      Valor
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ROW_NUMBERS.map((rowNumber) => {
+                    const row = rows.find((item) => item.row_number === rowNumber);
+                    return (
+                      <tr key={rowNumber} className="h-10 border-b border-gray-200">
+                        <td className="px-2 py-1">
+                          {row ? (
+                            <input
+                              type="text"
+                              maxLength={1}
+                              autoComplete="off"
+                              aria-label={`Seleção da linha ${rowNumber}`}
+                              value={marks[rowNumber - 1] ?? ''}
+                              onChange={(event) => handleMark(rowNumber, event.target.value)}
+                              className="h-8 w-10 rounded-md border border-border bg-background px-2 text-center text-sm uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            />
+                          ) : null}
+                        </td>
+                        <td className="px-2 py-1">{formatText(row?.transaction_id)}</td>
+                        <td className="px-2 py-1">{formatText(row?.original_date)}</td>
+                        <td className="px-2 py-1">{formatText(row?.original_time)}</td>
+                        <td className="px-2 py-1">{formatText(row?.auth_type)}</td>
+                        <td className="px-2 py-1">{formatText(row?.approval_status)}</td>
+                        <td className="px-2 py-1">{formatText(row?.match_status)}</td>
+                        <td className="px-2 py-1 text-right">{formatText(row?.approved_amount)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </form>
 
         <div
