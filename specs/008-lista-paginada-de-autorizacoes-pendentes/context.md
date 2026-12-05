@@ -727,13 +727,170 @@ Files:
 ## Files the tasks touch
 
 ### api/src/test/java/com/example/demo/authorization/PendingAuthorizationListAcceptanceTest.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/test/java/com/example/demo/authorization/support/ScriptedPendingAuthorizationDetailReader.java
-(does not exist yet: it will be created)
+```python
+// Feature: 008-lista-paginada-de-autorizacoes-pendentes
+package com.example.demo.authorization.support;
+
+import com.example.demo.entity.PendingAuthorizationDetail;
+import com.example.demo.service.PendingAuthorizationDetailReader;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.springframework.dao.DataAccessResourceFailureException;
+
+/**
+ * Substituto roteirizável da porta {@link PendingAuthorizationDetailReader} (leitura dos Detalhes de autorização
+ * pendente, ENT-1) para os testes de aceitação da feature 008-lista-paginada-de-autorizacoes-pendentes (plano, D-14).
+ *
+ * <p>É um decorador do adaptador real (o bean {@code jpaPendingAuthorizationDetailReader}, injetado por
+ * {@code @Qualifier}): sem roteiro, cada leitura chega ao banco semeado pelo teste. Com roteiro:
+ * <ul>
+ *   <li>{@link #failReads()}: as leituras falham por motivo técnico ({@link DataAccessResourceFailureException}), sem
+ *       chegar ao banco, até {@link #clearFailure()} ou {@link #reset()} (AC-6, AC-15).
+ * </ul>
+ * Guarda cada leitura pedida, inclusive as que falham: a conta, a chave de início, o limite pedido e quantas linhas a
+ * leitura trouxe, para os testes verificarem quantas leituras foram feitas e que nenhuma página lê mais de seis
+ * Detalhes (NFR-4).
+ */
+public class ScriptedPendingAuthorizationDetailReader implements PendingAuthorizationDetailReader {
+
+    /** Texto da exceção roteirizada; não pode chegar à tela nem ao Registro de erro. */
+    public static final String SCRIPTED_FAILURE_MESSAGE = "falha técnica roteirizada na leitura dos Detalhes";
+
+    /** Uma leitura de página pedida à porta; {@code rowCount} é -1 quando a leitura falhou. */
+    public record PageRead(Long accountId, LocalDate fromDate, String fromTime, int limit, int rowCount) {
+
+        public boolean failed() {
+            return rowCount < 0;
+        }
+    }
+
+    /** Uma leitura por chave pedida à porta; {@code found} é nulo quando a leitura falhou. */
+    public record KeyRead(Long accountId, LocalDate date, String time, Boolean found) {
+    }
+
+    private final PendingAuthorizationDetailReader delegate;
+
+    private final List<PageRead> pageReads = new CopyOnWriteArrayList<>();
+    private final List<KeyRead> keyReads = new CopyOnWriteArrayList<>();
+    private volatile boolean failReads;
+
+    public ScriptedPendingAuthorizationDetailReader(PendingAuthorizationDetailReader delegate) {
+        this.delegate = Objects.requireNonNull(delegate, "delegate");
+    }
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public List<PendingAuthorizationDetail> readPage(Long accountId, LocalDate fromDate, String fromTime, int limit) {
+        if (failReads) {
+            pageReads.add(new PageRead(accountId, fromDate, fromTime, limit, -1));
+            throw new DataAccessResourceFailureException(SCRIPTED_FAILURE_MESSAGE);
+        }
+        List<PendingAuthorizationDetail> rows = delegate.readPage(accountId, fromDate, fromTime, limit);
+        pageReads.add(new PageRead(accountId, fromDate, fromTime, limit, rows == null ? 0 : rows.size()));
+        return rows;
+    }
+
+    @Override
+    public Optional<PendingAuthorizationDetail> findByKey(Long accountId, LocalDate date, String time) {
+        if (failReads) {
+            keyReads.add(new KeyRead(accountId, date, time, null));
+            throw new DataAccessResourceFailureException(SCRIPTED_FAILURE_MESSAGE);
+        }
+        Optional<PendingAuthorizationDetail> found = delegate.findByKey(accountId, date, time);
+        keyReads.add(new KeyRead(accountId, date, time, found != null && found.isPresent()));
+        return found;
+    }
+
+    // --------------------------------------------------------------- roteiro
+
+    /** A partir de agora, as leituras (de página e por chave) falham por motivo técnico (V005). */
+    public void failReads() {
+        failReads = true;
+    }
+
+    /** Desliga a falha roteirizada, mantendo as contagens. */
+    public void clearFailure() {
+        failReads = false;
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    /** As leituras de página pedidas desde o último {@link #clearCalls()}, na ordem, inclusive as que falharam. */
+    public List<PageRead> pageReads() {
+        return Collections.unmodifiableList(new ArrayList<>(pageReads));
+    }
+
+    /** As leituras por chave pedidas desde o último {@link #clearCalls()}, na ordem, inclusive as que falharam. */
+    public List<KeyRead> keyReads() {
+        return Collections.unmodifiableList(new ArrayList<>(keyReads));
+    }
+
+    /** Quantas leituras de página foram pedidas. */
+    public int pageReadCalls() {
+        return pageReads.size();
+    }
+
+    /** Quantas leituras (de página e por chave) foram pedidas. */
+    public int readCalls() {
+        return pageReads.size() + keyReads.size();
+    }
+
+    /** Zera só as contagens. */
+    public void clearCalls() {
+        pageReads.clear();
+        keyReads.clear();
+    }
+
+    /** Limpa o roteiro e as contagens; chamado antes de cada teste. */
+    public void reset() {
+        failReads = false;
+        clearCalls();
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/service/PendingAuthorizationDetailReader.java
-(does not exist yet: it will be created)
+```python
+// Feature: 008-lista-paginada-de-autorizacoes-pendentes
+package com.example.demo.service;
+
+import com.example.demo.entity.PendingAuthorizationDetail;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Porta de leitura dos Detalhes de autorização pendente (ENT-1) da lista paginada da tela de resumo (plano, D-4 e
+ * D-7).
+ *
+ * <p>Só leitura, sem bloqueio e sem gravação (BR-12). A ordem da lista é a da chave da autorização, a mais recente
+ * primeiro: {@code authorization_date DESC, authorization_time DESC} (BR-2). A chave é a data e a hora da autorização
+ * registradas pelo sistema ({@code authorizationDate} + {@code authorizationTime}, {@code HHMMSSmmm}). Qualquer falha
+ * técnica sobe como exceção (V005).
+ */
+public interface PendingAuthorizationDetailReader {
+
+    /**
+     * Até {@code limit} Detalhes da conta, na ordem da lista, a partir da chave dada, inclusive
+     * ({@code authorization_date < fromDate OR (authorization_date = fromDate AND authorization_time <= fromTime)}).
+     * Sem chave ({@code fromDate} e {@code fromTime} nulos), a partir do início da lista. Cada página pede no máximo
+     * seis (NFR-4).
+     */
+    List<PendingAuthorizationDetail> readPage(Long accountId, LocalDate fromDate, String fromTime, int limit);
+
+    /** O Detalhe da conta com a chave dada; vazio se a conta não tem Detalhe com essa chave. */
+    Optional<PendingAuthorizationDetail> findByKey(Long accountId, LocalDate date, String time);
+}
+```
 
 ### api/src/main/resources/db/migration/V4__Allow_all_match_statuses_on_pending_authorization_detail.sql
 (does not exist yet: it will be created)
@@ -1264,141 +1421,7 @@ public class AuthorizationProperties {
 ```
 
 ### api/src/main/resources/application.properties
-```python
-spring.application.name=demo
-
-# =================================================================
-# DATABASE CONFIGURATION
-# =================================================================
-# Update these values for your PostgreSQL database
-# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
-# spring.datasource.username=postgres
-# spring.datasource.password=adminadmin
-# spring.datasource.driver-class-name=org.postgresql.Driver
-
-# =================================================================
-# H2 DATABASE CONFIGURATION
-# =================================================================
-# Update these values for your H2 database
-spring.datasource.url=jdbc:h2:mem:testdb
-spring.datasource.driver-class-name=org.h2.Driver
-spring.h2.console.enabled=true
-
-# =================================================================
-# JPA/HIBERNATE CONFIGURATION
-# =================================================================
-# Hibernate ddl auto (validate in production, create-drop for dev/test)
-spring.jpa.hibernate.ddl-auto=validate
-# Show SQL statements in logs (set to false in production)
-spring.jpa.show-sql=true
-# Format SQL statements for better readability
-spring.jpa.properties.hibernate.format_sql=true
-# PostgreSQL dialect
-# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
-spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
-# Database platform
-# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
-spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
-
-# =================================================================
-# FLYWAY CONFIGURATION
-# =================================================================
-# Flyway migration locations
-spring.flyway.locations=classpath:db/migration
-# Create flyway_schema_history table if it doesn't exist
-spring.flyway.baseline-on-migrate=true
-# Enable flyway
-spring.flyway.enabled=true
-
-# =================================================================
-# LOGGING CONFIGURATION
-# =================================================================
-# Root logging level
-logging.level.root=INFO
-# Application specific logging
-logging.level.com.example.demo=DEBUG
-# Hibernate SQL logging
-logging.level.org.hibernate.SQL=DEBUG
-logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
-
-# =================================================================
-# SERVER CONFIGURATION
-# =================================================================
-# Server port (default is 8080)
-server.port=8080
-# Context path (optional, adds prefix to all endpoints)
-# server.servlet.context-path=/api
-
-# =================================================================
-# ACTUATOR CONFIGURATION
-# =================================================================
-# Enable all actuator endpoints
-management.endpoints.web.exposure.include=*
-# Actuator base path
-management.endpoints.web.base-path=/actuator
-# Show detailed health information
-management.endpoint.health.show-details=always
-
-# =================================================================
-# DEVELOPMENT CONFIGURATION (remove in production)
-# =================================================================
-# Enable DevTools
-spring.devtools.restart.enabled=true
-# Live reload
-spring.devtools.livereload.enabled=true
-
-# =================================================================
-# SWAGGER CONFIGURATION
-# =================================================================
-springdoc.api-docs.path=/api-docs
-springdoc.swagger-ui.path=/swagger-ui.html
-springdoc.swagger-ui.enabled=true
-springdoc.show-actuator=false
-
-# =================================================================
-# AUTHORIZATION CONFIGURATION (feature 001)
-# =================================================================
-# Time to wait for the pending authorization summary when another processing holds the lock (ms)
-authorization.lock-wait-ms=10000
-# Validity of the reply message on the reply queue; replies are non-persistent (ms)
-authorization.reply-validity-ms=50000
-# Accepted size of an inbound request, in characters
-authorization.accepted-size=500
-# Name of the request queue monitored by the trigger (feature 002): when it has requests, a cycle is started
-authorization.request-queue=AUTH.REQUEST
-# The cycle launcher and the JMS adapters do not start on their own unless enabled
-authorization.receiver-enabled=false
-
-# =================================================================
-# AUTHORIZATION CYCLE CONFIGURATION (feature 002)
-# =================================================================
-# Maximum number of cycles running at the same time on the monitored queue
-authorization.max-concurrent-cycles=1
-# Interval between the trigger checks of the monitored queue (ms)
-authorization.trigger-check-interval-ms=1000
-# Trigger data carried to the cycle (no other use); empty by default
-authorization.trigger-data=
-
-# =================================================================
-# FRAUD EVENT CONFIGURATION (feature 004)
-# =================================================================
-# Name of the queue that receives the authorization events with fraud indicators (read only when the receiver is enabled)
-authorization.fraud-event-queue=AUTH.FRAUD.EVENT
-
-# =================================================================
-# FRAUD MARKING SECURITY CONFIGURATION (feature 005)
-# =================================================================
-# JWKS of the corporate identity provider that signs the tokens of POST /api/fraud-markings (scope fraud-marking).
-# The default does not resolve (".invalid" TLD): the decoder is lazy, so the context starts without network;
-# set FRAUD_MARKING_JWK_SET_URI in the deployment.
-spring.security.oauth2.resourceserver.jwt.jwk-set-uri=${FRAUD_MARKING_JWK_SET_URI:https://identity-provider.invalid/.well-known/jwks.json}
-
-# =================================================================
-# ACCOUNT AND AUTHORIZATION SUMMARY VIEW CONFIGURATION (feature 007)
-# =================================================================
-# Address of the main menu returned by PF3 / BACK_TO_MENU; the default is the substitute page of the web component
-authorization.main-menu-url=${MAIN_MENU_URL:/menu}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/AuthorizationListRowFormatter.java
 (does not exist yet: it will be created)
