@@ -51,7 +51,7 @@ A entrega depende da funcionalidade 008 (lista paginada), que deve ser entregue 
   - `updateDetailFraudStatus`: `UPDATE` só de `auth_fraud` e `fraud_report_date` de `pending_authorization_detail` (ENT-1) pelo `id`, com `flush`; uma linha, senão falha.
   - Nenhuma operação engole exceção.
   - covers: AC-17, AC-18, AC-19, AC-20, AC-21, AC-22 — component: api — files: api/src/main/java/com/example/demo/repository/JpaScreenFraudMarkingWriter.java — depends on: T-01
-- [ ] **T-05** Criar a unidade de trabalho de PF5, `ScreenFraudMarkingUnit.toggle` (`@Transactional`), e `ScreenFraudMarkingException` (D-7):
+- [x] **T-05** Criar a unidade de trabalho de PF5, `ScreenFraudMarkingUnit.toggle` (`@Transactional`), e `ScreenFraudMarkingException` (D-7):
   - bloqueia o Detalhe (`findSelectedForUpdate`); "não encontrado" é um resultado, não uma falha;
   - decide a ação pelo `auth_fraud` gravado: em branco → F/Y; F ou R → R/N;
   - lê o `customer_id` de `pending_authorization_summary` (ENT-2);
@@ -86,7 +86,7 @@ A entrega depende da funcionalidade 008 (lista paginada), que deve ser entregue 
 
   Rodar `npm run lint`.
   - covers: AC-1, AC-5, AC-6, AC-7, AC-8, AC-9, AC-13, AC-14, AC-16, AC-20, AC-23 — component: web — files: web/src/types/authorization-detail.ts, web/src/app/api/authorization-detail/interactions/route.ts, web/src/services/authorizationDetailService.ts — depends on: T-01
-- [ ] **T-09** No `web`, criar a tela `/authorization-detail` (D-11), dentro de `ProtectedRoute`:
+- [x] **T-09** No `web`, criar a tela `/authorization-detail` (D-11), dentro de `ProtectedRoute`:
   - Lê `account_id` e `authorization_key` do endereço e envia ENTER ao abrir.
   - `keydown` na janela com `preventDefault`: Enter → ENTER, F3 → PF3, F5 → PF5, F8 → PF8, as demais F → PFn. Sem botões de ação.
   - Campos somente leitura:
