@@ -24,7 +24,7 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
   - Sem FK para `pending_authorization_summary` (D-3).
   - `AuthorizationListNavigationPageRepository.deleteByUserId`.
   - covers: AC-7, AC-12, AC-13, AC-14, AC-18 — component: api — files: api/src/main/resources/db/migration/V5__Create_authorization_list_navigation_tables.sql, api/src/main/java/com/example/demo/entity/AuthorizationListNavigation.java, api/src/main/java/com/example/demo/entity/AuthorizationListNavigationPage.java, api/src/main/java/com/example/demo/entity/AuthorizationListNavigationPageId.java, api/src/main/java/com/example/demo/repository/AuthorizationListNavigationRepository.java, api/src/main/java/com/example/demo/repository/AuthorizationListNavigationPageRepository.java — depends on: T-01
-- [ ] **T-04** Criar a porta `AuthorizationListNavigationStore` e o adaptador `JpaAuthorizationListNavigationStore` sobre as tabelas `authorization_list_navigation` e `authorization_list_navigation_page`.
+- [x] **T-04** Criar a porta `AuthorizationListNavigationStore` e o adaptador `JpaAuthorizationListNavigationStore` sobre as tabelas `authorization_list_navigation` e `authorization_list_navigation_page`.
   - A porta tem o registro `AuthorizationListNavigationState`: conta, página, há próxima, chave de início da próxima e as cinco chaves das linhas, como texto de 17 dígitos.
   - Operações: `find`, `findPageFirstKey`, `saveDisplayedPage` (cabeçalho + chave da página, uma transação), `saveRows` e `discard` (páginas e cabeçalho, uma transação).
   - Falhas de acesso sobem como exceção.
@@ -85,7 +85,7 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
 
   O serviço e a rota de repasse não mudam: já devolvem o corpo e o status, inclusive 409. Rodar `npm run lint`.
   - covers: AC-1, AC-7, AC-16, AC-18 — component: web — files: web/src/types/authorization-summary.ts — depends on: T-01
-- [ ] **T-11** No `web`, estender a tela `/authorization-summary` (D-15):
+- [x] **T-11** No `web`, estender a tela `/authorization-summary` (D-15):
   - **Abertura:** `OPEN_SCREEN`, ou, com `?resume=1`, o cabeçalho restaurado do `sessionStorage` e `RETURN_FROM_DETAIL`.
   - **Lista:** cinco linhas fixas, com o campo de seleção (1 caractere) só nas preenchidas; as linhas e as marcas são limpas antes de cada página.
   - **ENTER:** com marcas, envia `selections`.
@@ -105,7 +105,7 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
     - F5 → "Tecla inválida." com a página mantida;
     - S em duas linhas → "Selecione apenas uma autorização.".
   - covers: AC-1, AC-3, AC-7, AC-8, AC-9, AC-11, AC-16, AC-17, AC-18, AC-19, AC-21 — component: web — files: web/src/app/authorization-summary/page.tsx — depends on: T-10
-- [ ] **T-12** [P] No `web`, criar a página substituta do detalhe da autorização, `/authorization-detail` (D-11), dentro de `ProtectedRoute`.
+- [x] **T-12** [P] No `web`, criar a página substituta do detalhe da autorização, `/authorization-detail` (D-11), dentro de `ProtectedRoute`.
   - Ela lê a seleção do `sessionStorage` e mostra a conta com 11 dígitos, a chave e o ID da transação, com o aviso de que é provisória.
   - "Voltar à lista" leva a `/authorization-summary?resume=1`. Sem seleção guardada, volta direto à consulta.
   - Rodar `npm run lint` e fazer a verificação manual: S na linha 2 da página 2 → a conta 12345678901, a chave de A7 e "TX0000000007"; voltar → página 2 com A6 a A10 e o cabeçalho da conta.
