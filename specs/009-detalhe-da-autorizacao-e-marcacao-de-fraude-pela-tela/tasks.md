@@ -60,7 +60,7 @@ A entrega depende da funcionalidade 008 (lista paginada), que deve ser entregue 
   - qualquer falha sai como `ScreenFraudMarkingException(operação, detalhe)` e desfaz tudo; sem nova tentativa;
   - nunca põe o número do cartão nem a mensagem das exceções no detalhe da falha.
   - covers: AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-24 — component: api — files: api/src/main/java/com/example/demo/service/ScreenFraudMarkingUnit.java, api/src/main/java/com/example/demo/service/ScreenFraudMarkingException.java — depends on: T-02, T-04
-- [ ] **T-06** Implementar `AuthorizationDetailService.interact(request, canMarkFraud)`:
+- [x] **T-06** Implementar `AuthorizationDetailService.interact(request, canMarkFraud)`:
   - a ordem de avaliação de D-4: PF3, sem seleção, tecla, seleção;
   - ENTER (D-5) e PF8 (D-6) pela porta de leitura;
   - PF5 (D-7, D-8): a permissão e depois a unidade;
