@@ -1,0 +1,58 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "high",
+          "title": "Chave do sessionStorage diferente entre a tela de resumo e o substituto do detalhe (AC-18 não funciona)",
+          "problem": "A tela de resumo grava a autorização escolhida em 'authorization-summary.selected-authorization' (com ponto). A página /authorization-detail lê de 'authorization-summary:selected-authorization' (com dois-pontos). Com isso, readSelection() sempre devolve null e o efeito chama router.replace('/authorization-summary') sem `?resume=1`. A tela de resumo então envia OPEN_SCREEN, que descarta o estado de navegação. O usuário nunca vê a conta, a chave e 'TX0000000007' no substituto e não volta à página 2 com A6 a A10, como pedem AC-18 e BR-10. Os testes do api não cobrem o web, por isso a suíte passa.",
+          "evidence": "web/src/app/authorization-summary/page.tsx:50 (SELECTED_AUTHORIZATION_STORAGE_KEY = 'authorization-summary.selected-authorization'), web/src/app/authorization-detail/page.tsx:11 (SELECTED_AUTHORIZATION_KEY = 'authorization-summary:selected-authorization'), web/src/app/authorization-detail/page.tsx:63-69 (sem seleção faz router.replace(SUMMARY_URL)), web/src/app/authorization-summary/page.tsx:209-211 (sem resume=1 envia OPEN_SCREEN)",
+          "fix": "Usar a mesma chave nas duas páginas, de preferência numa constante exportada de um único módulo (por exemplo, em web/src/types/authorization-summary.ts ou num pequeno web/src/lib/authorization-session.ts) e importada pelas duas telas. Por exemplo, 'authorization-summary.selected-authorization' nas duas. Depois, refazer a verificação manual de T-12: S na linha 2 da página 2 mostra a conta 12345678901, a chave de A7 e 'TX0000000007', e 'Voltar à lista' volta à página 2 com A6 a A10 e o cabeçalho.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        },
+        {
+          "id": "R-2",
+          "source": "review",
+          "severity": "medium",
+          "title": "O web envia `selections[].row` como texto, mas o contrato define inteiro",
+          "problem": "Em RowSelection, o contrato API-1 define `row` como `type: integer, minimum: 1, maximum: 5`. O tipo do web declara `row: string`, e a tela envia `String(row.row_number)`. O api aceita os dois, porque o ScalarAsTextDeserializer lê número ou texto, mas o cliente está fora do formato aprovado do pedido.",
+          "evidence": "web/src/types/authorization-summary.ts:25 (`row: string;`), web/src/app/authorization-summary/page.tsx:232 (`row: String(row.row_number)`)",
+          "fix": "Declarar `row: number` em AuthorizationRowSelection e enviar `row: row.row_number` em page.tsx. O api já aceita inteiros, e o contrato não muda.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-05T13:41:56+00:00",
+          "commit": "23cdbc7547f28a061668ca11f6136ad41562cbf1",
+          "verdict": "fail",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1",
+            "R-2"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}

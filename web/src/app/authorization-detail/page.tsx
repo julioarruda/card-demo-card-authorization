@@ -8,7 +8,7 @@ import { SelectedAuthorization } from '@/types/authorization-summary';
 
 // Chave do sessionStorage em que a tela de resumo guarda a autorização escolhida
 // (JSON de SelectedAuthorization). Deve ser a mesma que a tela de resumo grava.
-const SELECTED_AUTHORIZATION_KEY = 'authorization-summary:selected-authorization';
+const SELECTED_AUTHORIZATION_KEY = 'authorization-summary.selected-authorization';
 
 const SUMMARY_URL = '/authorization-summary';
 // D-11: a volta pede à tela de resumo que restaure o cabeçalho e releia a página atual.

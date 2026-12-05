@@ -21,8 +21,8 @@ export type AuthorizationSummaryAction =
 
 // Uma linha da lista marcada pelo usuário (só em ENTER; marca em branco não conta).
 export interface AuthorizationRowSelection {
-  // Número da linha como texto (1 a 5); fora disso, ou linha sem autorização, o api recusa com invalid_selection.
-  row: string;
+  // Número da linha, inteiro de 1 a 5; fora disso, ou linha sem autorização, o api recusa com invalid_selection.
+  row: number;
   // Só S ou s seleciona.
   value: string;
   // Chave da linha como recebida em AuthorizationListRow.

@@ -229,7 +229,7 @@ function AuthorizationSummaryScreenView() {
           const value = marks[row.row_number - 1] ?? '';
           if (value.trim() !== '') {
             selections.push({
-              row: String(row.row_number),
+              row: row.row_number,
               value,
               authorization_key: row.authorization_key,
             });

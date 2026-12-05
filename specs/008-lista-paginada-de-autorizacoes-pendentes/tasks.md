@@ -110,4 +110,4 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
   - "Voltar à lista" leva a `/authorization-summary?resume=1`. Sem seleção guardada, volta direto à consulta.
   - Rodar `npm run lint` e fazer a verificação manual: S na linha 2 da página 2 → a conta 12345678901, a chave de A7 e "TX0000000007"; voltar → página 2 com A6 a A10 e o cabeçalho da conta.
   - covers: AC-18 — component: web — files: web/src/app/authorization-detail/page.tsx — depends on: T-10
-- [ ] **T-13** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api` (001 a 007 e os AC-1 a AC-24 desta funcionalidade) e `npm run lint` no `web` — depends on: T-01, T-02, T-03, T-04, T-05, T-06, T-07, T-08, T-09, T-10, T-11, T-12
+- [x] **T-13** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api` (001 a 007 e os AC-1 a AC-24 desta funcionalidade) e `npm run lint` no `web` — depends on: T-01, T-02, T-03, T-04, T-05, T-06, T-07, T-08, T-09, T-10, T-11, T-12

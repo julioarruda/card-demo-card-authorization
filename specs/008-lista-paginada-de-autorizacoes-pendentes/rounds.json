@@ -142,6 +142,49 @@
     ],
     "reason": "O teste de AC-4 falha porque conta 1 leitura da lista onde espera 0. Essa leitura vem de um passo de preparação do próprio teste, e não do serviço. O diagnóstico confirmou com evidência que o serviço só lê a lista quando há Resumo. O defeito está no teste de aceitação (T-01): ele não zera o contador entre o passo de preparação e a consulta verificada. Por isso a tarefa volta ao tester com a correção que o diagnóstico propôs: zerar o contador nos quatro cenários do teste de AC-4, sem mexer no helper que outros testes usam.",
     "stopped": null,
-    "cost_usd": 0.121
+    "cost_usd": 0.121,
+    "outcome": "fixed"
+  },
+  {
+    "round": 3,
+    "at": "2026-12-05T13:41:56+00:00",
+    "step": "implement",
+    "kind": "review",
+    "tasks": [
+      "T-10",
+      "T-11",
+      "T-12"
+    ],
+    "signature": "889c5b713f27382d",
+    "run": "2026-12-05T12:42:26+00:00",
+    "actions": [
+      {
+        "task": "T-12",
+        "action": "again",
+        "agent": "frontend",
+        "instruction": "Achado R-1 (alto) da revisão: a página /authorization-detail lê a seleção na chave 'authorization-summary:selected-authorization' (com dois-pontos, linha 11). A tela de resumo grava em 'authorization-summary.selected-authorization' (com ponto, web/src/app/authorization-summary/page.tsx:50). Por isso readSelection() sempre devolve null, a página volta à consulta sem ?resume=1 e o estado da lista é descartado, o que quebra AC-18. Correção: em web/src/app/authorization-detail/page.tsx, usar exatamente a chave 'authorization-summary.selected-authorization'. Confira também que o formato do objeto lido (conta, chave, ID da transação) é o mesmo que a tela de resumo grava, e que 'Voltar à lista' leva a '/authorization-summary?resume=1'. Altere só esse arquivo. Rode `npm run lint` no web e refaça a verificação manual: S na linha 2 da página 2 mostra a conta 12345678901, a chave de A7 e 'TX0000000007'; 'Voltar à lista' volta à página 2 com A6 a A10 e o cabeçalho da conta.",
+        "files": [],
+        "llm_class": ""
+      },
+      {
+        "task": "T-10",
+        "action": "again",
+        "agent": "frontend",
+        "instruction": "Achado R-2 (médio) da revisão: o contrato API-1 define `selections[].row` como inteiro de 1 a 5, mas web/src/types/authorization-summary.ts:25 declara `row: string`. Troque para `row: number` em AuthorizationRowSelection. Não mude mais nada no contrato. Altere só esse arquivo e rode `npm run lint` no web. A T-11 vai passar a enviar o número.",
+        "files": [],
+        "llm_class": "fast"
+      },
+      {
+        "task": "T-11",
+        "action": "again",
+        "agent": "frontend",
+        "instruction": "Achado R-2 (médio) da revisão: em web/src/app/authorization-summary/page.tsx:232, a tela envia `row: String(row.row_number)`, mas o contrato API-1 define `row` como inteiro. Envie `row: row.row_number` (número), de acordo com o tipo `row: number` que a T-10 passa a declarar. Mantenha a chave de gravação da seleção como 'authorization-summary.selected-authorization': a T-12 vai ler essa mesma chave. Altere só esse arquivo e rode `npm run lint` no web.",
+        "files": [],
+        "llm_class": "fast"
+      }
+    ],
+    "reason": "A revisão encontrou dois problemas no web e nenhum no api. Os dois se resolvem com as tarefas que já são donas dos arquivos. - **R-1 (alto):** a tela de resumo grava a autorização escolhida com uma chave, e a página do detalhe lê com outra. Por isso a seleção nunca é encontrada e AC-18 não funciona. A T-12 passa a ler a mesma chave que a tela de resumo grava. - **R-2 (médio):** o contrato aprovado define o número da linha selecionada como inteiro, mas o web envia texto. A T-10 corrige o tipo e a T-11 corrige o envio. Nenhuma dessas correções muda o contrato.",
+    "stopped": null,
+    "cost_usd": 0.1293
   }
 ]
