@@ -617,6 +617,12 @@ This project modernizes the legacy domain Card Authorization (IMS/DB2/MQ). Each 
 | Account & Card Master Data (`account_and_card`) | CVACT01Y.cpy, CVACT02Y.cpy, CVACT03Y.cpy, CVCUS01Y.cpy | — |
 | Security & Navigation (`security_and_navigation`) | COSGN00C.cbl | — |
 
+## Elements of other features this feature supersedes
+
+A person decided that this feature replaces these elements of other features. Their tests no longer hold: the task that changes the behaviour adjusts the tests that cite exactly these elements to this feature's criteria, or removes them. Every other test of those features keeps what it expects.
+
+- 005-marcacao-e-remocao-de-fraude-em-autorizacao: BR-13, replaced by AC-23, BR-10 of this feature (009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela:spec, aprovador aprovador: BR-13 — replaced by AC-23 and BR-10 of this spec, só na parte "só o sistema de Gestão de fraude pode reportar ou remover a fraude de uma autorização": o pedido de negócio desta funcionalidade pede que o usuário da tela reporte ou remova a fraude com PF5, e a DEC-0178 decidiu usar a mesma permissão de marcação de fraude da 005, atribuída também aos perfis humanos que devem marcar fraude [DEC-0178]. A operação chamada pela Gestão de fraude continua com a mesma permissão e a mesma recusa (AC-18 da 005 continua valendo).)
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
