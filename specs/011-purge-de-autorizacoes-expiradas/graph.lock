@@ -1,11 +1,14 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "011-purge-de-autorizacoes-expiradas",
-  "graph_commit": "950452e8595f7e0f56113068d6e9ffadbea5c9bfb57bba6374352815f81cad8d",
+  "graph_commit": "75b39a67fe4c6c091ee3a5ecc6ae7bf6905bb87baa0194d2cfa5aca2d26ffc8e",
   "documents": {
     "answers.md": "ad1a357dbf62552d21adbf2a45ffbd20606c877d59bfab8a962c8b5c385656c6",
+    "contracts.yaml": "7896bdf2f6f3ae16b25abaffca5c68d8ef63cf4372a6c9f28352bef48c720314",
+    "plan.md": "df3205d0bbd4aa83780937c95df80a77997c65c877645c0b6fd6c26da7c0b9e7",
     "request.md": "6e884afa490933cf325a109f16a5ef2947a925850bd5f3d26c3aa5c197be652f",
-    "spec.md": "c403d434cec4e8f03d1b225fbfbaa7ad20181bc6e65f9d8c27bc9907b50d3674"
+    "spec.md": "c403d434cec4e8f03d1b225fbfbaa7ad20181bc6e65f9d8c27bc9907b50d3674",
+    "tasks.md": "312c4ba1bd4bc3c24b1cab0bdb558949f60712611adf9440cb993a58650bb553"
   },
   "approvals": [
     [
