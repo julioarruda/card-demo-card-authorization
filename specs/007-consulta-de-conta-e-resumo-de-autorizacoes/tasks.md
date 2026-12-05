@@ -19,16 +19,16 @@ Não há pré-requisito P-n. A spec não tem a seção "Supersedes" e não contr
     - a porta `PendingAuthorizationSummaryReader`.
   - Rodar a suíte inteira: os testes novos falham (rota inexistente) e os de 001 a 005 continuam passando, porque as mudanças nos substitutos e nos DTOs são aditivas.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14 — component: api — files: api/src/test/java/com/example/demo/authorization/AccountAuthorizationSummaryAcceptanceTest.java, api/src/test/java/com/example/demo/authorization/support/FakeMasterDataClient.java, api/src/test/java/com/example/demo/authorization/support/StubJwtDecoder.java, api/src/test/java/com/example/demo/authorization/support/ScriptedPendingAuthorizationSummaryReader.java, api/src/main/java/com/example/demo/dto/CustomerDto.java, api/src/main/java/com/example/demo/service/MasterDataClient.java, api/src/main/java/com/example/demo/service/PendingAuthorizationSummaryReader.java
-- [ ] **T-02** Implementar no substituto em memória da Account & Card Master Data (API-2) as operações `lookup-card-xref-by-account` e `get-customer`.
+- [x] **T-02** Implementar no substituto em memória da Account & Card Master Data (API-2) as operações `lookup-card-xref-by-account` e `get-customer`.
   - `lookup-card-xref-by-account` devolve o menor número de cartão da conta.
   - `get-customer` devolve o cliente com nome, endereço e telefone.
   - Semear os dados fictícios da consulta.
   - Tornar `lookupCardXrefByAccount` abstrato em `MasterDataClient`.
   - Rodar a suíte inteira, porque a partida do contexto de 001 a 005 usa esse bean (`ApplicationDefaultContextTest`).
   - covers: AC-1, AC-6, AC-7, AC-8, AC-9 — component: api — files: api/src/main/java/com/example/demo/service/MasterDataClient.java, api/src/main/java/com/example/demo/client/StandInMasterDataClient.java — depends on: T-01
-- [ ] **T-03** [P] Criar o adaptador `JpaPendingAuthorizationSummaryReader` da porta `PendingAuthorizationSummaryReader`. Ele lê a tabela `pending_authorization_summary` (ENT-4) por `account_id` com `findById`, em transação `readOnly`, sem bloqueio e sem gravação (BR-7). "Não encontrado" é `Optional.empty()`; qualquer outra falha sobe como exceção.
+- [x] **T-03** [P] Criar o adaptador `JpaPendingAuthorizationSummaryReader` da porta `PendingAuthorizationSummaryReader`. Ele lê a tabela `pending_authorization_summary` (ENT-4) por `account_id` com `findById`, em transação `readOnly`, sem bloqueio e sem gravação (BR-7). "Não encontrado" é `Optional.empty()`; qualquer outra falha sobe como exceção.
   - covers: AC-2, AC-3, AC-10 — component: api — files: api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationSummaryReader.java — depends on: T-01
-- [ ] **T-04** [P] Criar o vocabulário da tela e a configuração do menu:
+- [x] **T-04** [P] Criar o vocabulário da tela e a configuração do menu:
   - os códigos V001 a V004 em `ErrorLocation`;
   - os enums `SummaryScreenAction` e `SummaryScreenOutcome`, com status, código, modelo da mensagem e campo para correção (plano, "Data model");
   - os DTOs do pedido e da resposta da operação `interact-account-authorization-summary`, em snake_case e com nulos omitidos;
