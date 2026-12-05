@@ -1,0 +1,194 @@
+# Contratos de 008-lista-paginada-de-autorizacoes-pendentes
+# A funcionalidade estende a operação HTTP síncrona da consulta de conta e resumo (interact-account-authorization-summary,
+# entregue pela 007, mesmo método e mesmo caminho), chamada pela tela de resumo do componente web. A operação passa a:
+# - devolver, junto com os dados da conta e do resumo, a página 1 da lista de autorizações pendentes (ENTER);
+# - navegar na lista com PF8 e PF7, voltar à página atual depois do detalhe (RETURN_FROM_DETAIL) e abrir a tela sem
+#   lista (OPEN_SCREEN);
+# - receber a seleção S de uma linha no ENTER e devolver o destino do detalhe da autorização escolhida.
+# A permissão continua a da 007 (escopo account-authorization-summary). Não consome API nova e não publica nem consome
+# eventos. Lê a tabela existente pending_authorization_detail (ENT-1, V1; a restrição do status de correspondência passa
+# a aceitar P, D, E e M pela migração V4, sem coluna nova), grava o estado de navegação (ENT-3) em duas tabelas novas
+# (migração V5) e grava error_log (ENT-4, V2, sem mudança de esquema) só nas falhas técnicas.
+format: contracts-1
+database: postgresql
+
+apis:
+  - id: API-1
+    title: "Consulta de conta e resumo de autorizações pendentes (CPVS) com a lista paginada de autorizações"
+    direction: exposed
+    realizes: [UC-1, UC-2, UC-3, US-1, US-2, US-3]
+    operations:
+      - id: interact-account-authorization-summary
+        method: POST
+        path: /api/account-authorization-summary/interactions
+        summary: "Processa uma interação da tela de resumo: ENTER sem linha marcada consulta a conta como na 007 e devolve a página 1 da lista; ENTER com uma linha marcada abre o detalhe da autorização escolhida; PF8 e PF7 navegam na lista da conta exibida; RETURN_FROM_DETAIL exibe de novo a página atual; OPEN_SCREEN abre a tela sem lista; PF3 e BACK_TO_MENU levam ao menu; as demais teclas respondem Tecla inválida."
+        realizes: [AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24]
+        request: AuthorizationSummaryInteraction
+        responses: {"200": AuthorizationSummaryScreen, "404": AuthorizationSummaryScreen, "409": AuthorizationSummaryScreen, "422": AuthorizationSummaryScreen, "503": AuthorizationSummaryScreen, "401": AccessError, "403": AccessError}
+        errors:
+          - {code: authorization_list_unavailable, status: 503, when: "A leitura das autorizações pendentes falha por motivo técnico ao exibir a página 1 (AC-6), ao navegar com PF7 ou PF8 (AC-15), ao exibir de novo a página atual ou ao ler a autorização escolhida; um único erro crítico V005 no Registro de erro com o ID da conta como chave do evento; nenhuma linha; o número da página não muda; mensagem Erro de sistema ao consultar as autorizações pendentes da conta <ID>. Tente novamente."}
+          - {code: end_of_list, status: 409, when: "PF8 na última página da lista, inclusive com um múltiplo exato de cinco autorizações (BR-5, AC-9, AC-10); nada é lido e a página é mantida; mensagem Você já está no fim da lista de autorizações."}
+          - {code: start_of_list, status: 409, when: "PF7 na página 1 (BR-6, AC-11, AC-14); nada é lido e a página é mantida; mensagem Você já está no início da lista de autorizações."}
+          - {code: no_list_displayed, status: 409, when: "PF7, PF8 ou RETURN_FROM_DETAIL sem lista aberta: nenhuma conta consultada desde a abertura da tela, ou a última consulta terminou sem lista (BR-13, AC-16); nada é lido; mensagem Consulte uma conta para ver as autorizações pendentes."}
+          - {code: invalid_selection, status: 422, when: "ENTER com uma única linha marcada cujo valor não é S nem s, cuja linha não tem autorização, cuja chave não é a da linha exibida, ou sem lista aberta (BR-10, AC-19, AC-20, AC-22, AC-4, AC-6); nenhum detalhe é aberto e a página é mantida; mensagem Seleção inválida. Marque S em uma autorização da lista."}
+          - {code: multiple_selection, status: 422, when: "ENTER com mais de uma linha marcada (BR-10, AC-21); nenhum detalhe é aberto e a página é mantida; mensagem Selecione apenas uma autorização."}
+          - {code: invalid_key, status: 422, when: "Ação sem função na tela de resumo, por exemplo PF5 ou PF12, ausente ou desconhecida (BR-13, AC-17); nada é lido e o estado de navegação não muda; mensagem Tecla inválida."}
+          - {code: account_id_required, status: 422, when: "Como na funcionalidade 007: ENTER sem linha marcada e com o ID da conta em branco; sem lista (AC-4)."}
+          - {code: account_id_not_numeric, status: 422, when: "Como na funcionalidade 007: ENTER sem linha marcada e com o ID da conta não numérico; sem lista (AC-4)."}
+          - {code: account_id_invalid_length, status: 422, when: "Como na funcionalidade 007: ENTER sem linha marcada e com o ID da conta sem 11 dígitos; sem lista (AC-4)."}
+          - {code: account_not_found_in_xref, status: 404, when: "Como na funcionalidade 007: conta não encontrada na referência cruzada; sem lista (AC-4)."}
+          - {code: account_not_found, status: 404, when: "Como na funcionalidade 007: conta não encontrada no cadastro de contas; sem lista (AC-4)."}
+          - {code: customer_not_found, status: 404, when: "Como na funcionalidade 007: cliente não encontrado; sem lista (AC-4)."}
+          - {code: xref_unavailable, status: 503, when: "Como na funcionalidade 007: falha técnica na referência cruzada; sem lista (AC-4)."}
+          - {code: account_unavailable, status: 503, when: "Como na funcionalidade 007: falha técnica na conta; sem lista (AC-4)."}
+          - {code: customer_unavailable, status: 503, when: "Como na funcionalidade 007: falha técnica no cliente; sem lista (AC-4)."}
+          - {code: summary_unavailable, status: 503, when: "Como na funcionalidade 007: falha técnica no Resumo; sem lista (AC-4)."}
+          - {code: unauthenticated, status: 401, when: "Usuário não autenticado pelo provedor de identidade corporativo ao exibir a lista, navegar ou selecionar (BR-14, AC-22); nada é lido."}
+          - {code: forbidden, status: 403, when: "Usuário autenticado sem a permissão de consulta de conta e resumo de autorizações (BR-14, AC-22); nada é lido."}
+
+events: []
+
+shapes:
+  AuthorizationSummaryInteraction:
+    fields:
+      - {name: action, type: string, required: true, enum: ["ENTER", "PF3", "BACK_TO_MENU", "PF7", "PF8", "OPEN_SCREEN", "RETURN_FROM_DETAIL", "PF1", "PF2", "PF4", "PF5", "PF6", "PF9", "PF10", "PF11", "PF12"], description: "ENTER confirma (consulta ou seleção); PF8 avança e PF7 volta na lista; OPEN_SCREEN abre a tela sem lista; RETURN_FROM_DETAIL volta do detalhe para a página atual; PF3 e BACK_TO_MENU levam ao menu; as demais não têm função. Ausente ou fora da lista é tecla inválida (invalid_key)."}
+      - {name: account_id, type: string, description: "O ID da conta como digitado. Só é lido em ENTER sem linha marcada; em PF7, PF8 e na seleção vale a conta exibida (BR-8)."}
+      - {name: selections, type: array, shape: RowSelection, description: "As linhas da lista marcadas pelo usuário, só em ENTER; uma marca em branco não conta. Sem nenhuma linha marcada, o ENTER é uma nova consulta (UC-3)."}
+  RowSelection:
+    fields:
+      - {name: row, type: integer, required: true, minimum: 1, maximum: 5, description: "A linha marcada (1 a 5). Um valor fora de 1 a 5, ou de uma linha sem autorização, é recusado com invalid_selection, nunca com outro erro."}
+      - {name: value, type: string, required: true, description: "O valor marcado; só S ou s seleciona (BR-10)."}
+      - {name: authorization_key, type: string, description: "A chave da autorização exibida na linha, como recebida em AuthorizationListRow; quando presente, precisa ser a chave guardada dessa linha da conta exibida, ou a seleção é recusada com invalid_selection (NFR-3, AC-22)."}
+  AuthorizationSummaryScreen:
+    fields:
+      - {name: account_id, type: string, description: "Em ENTER sem linha marcada, o ID como recebido (como na 007); em PF7, PF8, RETURN_FROM_DETAIL e na seleção, o ID da conta exibida com 11 dígitos, para a tela mostrá-lo de novo no campo (BR-8, AC-16)."}
+      - {name: message, type: string, description: "A mensagem da tela, em português e sem códigos técnicos (NFR-6); ausente quando uma página é exibida sem aviso."}
+      - {name: error_code, type: string, enum: ["account_id_required", "account_id_not_numeric", "account_id_invalid_length", "invalid_key", "account_not_found_in_xref", "account_not_found", "customer_not_found", "xref_unavailable", "account_unavailable", "customer_unavailable", "summary_unavailable", "authorization_list_unavailable", "end_of_list", "start_of_list", "no_list_displayed", "invalid_selection", "multiple_selection"], description: "Código técnico do resultado, para a tela decidir o comportamento; nunca é exibido."}
+      - {name: focus_field, type: string, enum: ["account_id"], description: "Campo pronto para correção ou nova consulta; presente também em authorization_list_unavailable (BR-11)."}
+      - {name: navigation, type: object, shape: Navigation, description: "Em PF3 e BACK_TO_MENU, o menu principal; numa seleção válida, o detalhe da autorização (AC-18)."}
+      - {name: customer, type: object, shape: SummaryCustomer, description: "Como na 007; só na resposta de ENTER sem linha marcada (inclusive em authorization_list_unavailable de AC-6)."}
+      - {name: account, type: object, shape: SummaryAccount, description: "Como na 007; só na resposta de ENTER sem linha marcada."}
+      - {name: summary, type: object, shape: SummaryTotals, description: "Como na 007; só na resposta de ENTER sem linha marcada e com Resumo."}
+      - {name: authorization_list, type: object, shape: AuthorizationList, description: "A página da lista exibida: em ENTER com Resumo, em PF7 e PF8 que mudam de página e em RETURN_FROM_DETAIL. Ausente quando não há lista (AC-4, AC-6) e quando a página não muda (avisos, tecla inválida, seleção recusada)."}
+      - {name: selected_authorization, type: object, shape: SelectedAuthorization, description: "Só numa seleção válida: a identificação da autorização escolhida (AC-18)."}
+  Navigation:
+    fields:
+      - {name: target, type: string, required: true, enum: ["main_menu", "authorization_detail"], description: "main_menu: o menu principal (007); authorization_detail: o detalhe da autorização escolhida, ou o seu substituto enquanto ele não existir (DEC-0169)."}
+      - {name: url, type: string, required: true, description: "Endereço do destino: authorization.main-menu-url (padrão /menu) ou authorization.authorization-detail-url (padrão /authorization-detail, a página substituta do componente web); sem dado de conta no endereço."}
+  AuthorizationList:
+    fields:
+      - {name: page_number, type: integer, required: true, minimum: 1, entity: "ENT-3.número da página atual", description: "Sem limite de páginas (DEC-0055)."}
+      - {name: has_next_page, type: boolean, required: true, entity: "ENT-3.há próxima página", description: "Verdadeiro quando foi lida uma sexta autorização depois das cinco da página (BR-5)."}
+      - {name: rows, type: array, shape: AuthorizationListRow, required: true, description: "De zero a cinco linhas, na ordem da lista (a mais recente primeiro, BR-2), só as que têm autorização; as linhas que faltam até a quinta ficam vazias e sem seleção na tela (BR-9)."}
+  AuthorizationListRow:
+    fields:
+      - {name: row_number, type: integer, required: true, minimum: 1, maximum: 5}
+      - {name: authorization_key, type: string, required: true, pattern: "^[0-9]{17}$", entity: "ENT-3.chaves das autorizações das linhas exibidas", description: "A chave da autorização: a data (AAAAMMDD) e a hora (HHMMSSmmm) da autorização registradas pelo sistema; usada só para a seleção, não exibida."}
+      - {name: transaction_id, type: string, required: true, entity: "ENT-1.ID da transação", description: "Como guardado."}
+      - {name: original_date, type: string, required: true, entity: "ENT-1.PAAUTHORIGDATE", description: "Guardada como AAMMDD, exibida como MM/DD/AA (261203 vira 12/03/26); fora do formato AAMMDD, como guardada (DEC-0174)."}
+      - {name: original_time, type: string, required: true, entity: "ENT-1.PAAUTHORIGTIME", description: "Como guardada (HHMMSS), sem validação nem modificação."}
+      - {name: auth_type, type: string, entity: "ENT-1.tipo de autorização", description: "Como guardado; ausente quando não houver (em branco na tela)."}
+      - {name: approval_status, type: string, required: true, enum: ["A", "D"], description: "A quando o código de resposta é 00; D com qualquer outro (BR-4). Só de exibição: não é guardado."}
+      - {name: match_status, type: string, required: true, enum: ["P", "D", "E", "M"], entity: "ENT-1.status de correspondência", description: "A letra guardada (BR-3, DEC-0173)."}
+      - {name: approved_amount, type: string, required: true, pattern: "^[0-9]{1,3}([.][0-9]{3})*,[0-9]{2}$", entity: "ENT-1.PAAPPROVEDAMT", description: "O valor aprovado, e não o da transação, no formato brasileiro com duas casas e sem sinal, por exemplo 1.250,00 (DEC-0170, DEC-0048)."}
+  SelectedAuthorization:
+    fields:
+      - {name: account_id, type: integer, required: true, minimum: 0, maximum: 99999999999, entity: "ENT-2.ID da conta", description: "A conta exibida; exibida com 11 dígitos."}
+      - {name: authorization_key, type: string, required: true, pattern: "^[0-9]{17}$", description: "A chave da autorização escolhida (data e hora da autorização registradas pelo sistema)."}
+      - {name: transaction_id, type: string, required: true, entity: "ENT-1.ID da transação"}
+  SummaryCustomer:
+    fields:
+      - {name: customer_id, type: integer, required: true, minimum: 0, maximum: 999999999, description: "Sem mudança em relação à 007."}
+      - {name: name, type: string, required: true}
+      - {name: address_line_1, type: string}
+      - {name: address_line_2, type: string}
+      - {name: phone, type: string}
+  SummaryAccount:
+    fields:
+      - {name: account_id, type: integer, required: true, minimum: 0, maximum: 99999999999, description: "Sem mudança em relação à 007."}
+      - {name: credit_limit, type: number, required: true}
+      - {name: cash_credit_limit, type: number, required: true}
+  SummaryTotals:
+    fields:
+      - {name: approved_auth_count, type: integer, required: true, minimum: 0, description: "Sem mudança em relação à 007."}
+      - {name: approved_auth_amount, type: number, required: true}
+      - {name: declined_auth_count, type: integer, required: true, minimum: 0}
+      - {name: declined_auth_amount, type: number, required: true}
+      - {name: credit_balance, type: number, required: true}
+      - {name: cash_balance, type: number, required: true}
+  AccessError:
+    fields:
+      - {name: status, type: string, required: true, enum: ["F"]}
+      - {name: code, type: string, required: true, enum: ["unauthenticated", "forbidden"]}
+      - {name: message, type: string, description: "Os textos da 007 para esta rota, sem mudança."}
+
+stores:
+  - entity: ENT-3
+    table: authorization_list_navigation
+    columns:
+      - {name: user_id, type: "varchar(255)", primary_key: true}
+      - {name: account_id, type: bigint, nullable: false, attribute: "conta exibida"}
+      - {name: page_number, type: integer, nullable: false, attribute: "número da página atual"}
+      - {name: has_next_page, type: boolean, nullable: false, attribute: "há próxima página"}
+      - {name: next_page_start_key, type: "char(17)", nullable: true, attribute: "chave de início da próxima página"}
+      - {name: row_key_1, type: "char(17)", nullable: true, attribute: "chaves das autorizações das linhas exibidas"}
+      - {name: row_key_2, type: "char(17)", nullable: true, attribute: "chaves das autorizações das linhas exibidas"}
+      - {name: row_key_3, type: "char(17)", nullable: true, attribute: "chaves das autorizações das linhas exibidas"}
+      - {name: row_key_4, type: "char(17)", nullable: true, attribute: "chaves das autorizações das linhas exibidas"}
+      - {name: row_key_5, type: "char(17)", nullable: true, attribute: "chaves das autorizações das linhas exibidas"}
+  - entity: ENT-3
+    table: authorization_list_navigation_page
+    columns:
+      - {name: user_id, type: "varchar(255)", primary_key: true, references: authorization_list_navigation.user_id}
+      - {name: page_number, type: integer, primary_key: true}
+      - {name: first_key, type: "char(17)", nullable: false, attribute: "chave da primeira autorização de cada página exibida"}
+  - entity: ENT-1
+    table: pending_authorization_detail
+    source: api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: account_id, type: bigint, nullable: false, references: pending_authorization_summary.account_id, attribute: "resumo da conta"}
+      - {name: authorization_date, type: date, nullable: false, attribute: "data da autorização"}
+      - {name: authorization_time, type: "char(9)", nullable: false, attribute: "hora da autorização"}
+      - {name: original_auth_date, type: "varchar(500)", nullable: false, attribute: PAAUTHORIGDATE}
+      - {name: original_auth_time, type: "varchar(500)", nullable: false, attribute: PAAUTHORIGTIME}
+      - {name: card_number, type: "char(16)", nullable: false}
+      - {name: transaction_id, type: "varchar(500)", nullable: false, attribute: "ID da transação"}
+      - {name: transaction_amount, type: "numeric(12,2)", nullable: false}
+      - {name: auth_response_code, type: "char(2)", nullable: false, attribute: PAAUTHRESPCODE}
+      - {name: auth_response_reason, type: "char(4)", nullable: false}
+      - {name: approved_amount, type: "numeric(12,2)", nullable: false, attribute: PAAPPROVEDAMT}
+      - {name: match_status, type: "char(1)", nullable: false, attribute: "status de correspondência"}
+      - {name: credit_limit, type: "numeric(12,2)", nullable: false}
+      - {name: credit_balance, type: "numeric(15,2)", nullable: false}
+      - {name: auth_type, type: "varchar(500)", nullable: true, attribute: "tipo de autorização"}
+      - {name: card_expiry_date, type: "varchar(500)", nullable: true}
+      - {name: message_type, type: "varchar(500)", nullable: true}
+      - {name: message_source, type: "varchar(500)", nullable: true}
+      - {name: processing_code, type: "varchar(500)", nullable: true}
+      - {name: merchant_category_code, type: "varchar(500)", nullable: true}
+      - {name: acquirer_country_code, type: "varchar(500)", nullable: true}
+      - {name: pos_entry_mode, type: "varchar(500)", nullable: true}
+      - {name: merchant_id, type: "varchar(500)", nullable: true}
+      - {name: merchant_name, type: "varchar(500)", nullable: true}
+      - {name: merchant_city, type: "varchar(500)", nullable: true}
+      - {name: merchant_state, type: "varchar(500)", nullable: true}
+      - {name: merchant_zip, type: "varchar(500)", nullable: true}
+      - {name: auth_fraud, type: "char(1)", nullable: true}
+      - {name: fraud_report_date, type: date, nullable: true}
+  - entity: ENT-4
+    table: error_log
+    source: api/src/main/resources/db/migration/V2__Create_error_log_table.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: log_date, type: date, nullable: false, attribute: data}
+      - {name: log_time, type: "char(9)", nullable: false, attribute: hora}
+      - {name: program_id, type: "varchar(8)", nullable: false}
+      - {name: transaction_id, type: "varchar(4)", nullable: false}
+      - {name: location_code, type: "char(4)", nullable: false}
+      - {name: level, type: "varchar(8)", nullable: false, attribute: "nível"}
+      - {name: subsystem, type: "varchar(4)", nullable: false}
+      - {name: error_code_1, type: "varchar(100)", nullable: true}
+      - {name: error_code_2, type: "varchar(100)", nullable: true}
+      - {name: message, type: "varchar(50)", nullable: false, attribute: mensagem}
+      - {name: event_key, type: "varchar(500)", nullable: true, attribute: "chave do evento"}
