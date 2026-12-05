@@ -632,6 +632,12 @@ This project modernizes the legacy domain Card Authorization (IMS/DB2/MQ). Each 
 | Account & Card Master Data (`account_and_card`) | CVACT01Y.cpy, CVACT02Y.cpy, CVACT03Y.cpy, CVCUS01Y.cpy | — |
 | Security & Navigation (`security_and_navigation`) | COSGN00C.cbl | — |
 
+## Elements of other features this feature supersedes
+
+A person decided that this feature replaces these elements of other features. Their tests no longer hold: the task that changes the behaviour adjusts the tests that cite exactly these elements to this feature's criteria, or removes them. Every other test of those features keeps what it expects.
+
+- 007-consulta-de-conta-e-resumo-de-autorizacoes: AC-13, BR-9, replaced by AC-7, AC-11, AC-16, AC-17, BR-13 of this feature (008-lista-paginada-de-autorizacoes-pendentes:spec, administrator: AC-13, BR-9 — replaced by AC-7, AC-11, AC-16, AC-17 and BR-13 of this spec. PF7 e PF8 deixam de ser teclas sem função na tela de resumo e passam a navegar na lista. A spec 007 deixou a lista, PF7, PF8 e a seleção "S" para uma funcionalidade própria futura (sua Q-4 e "Out of scope"), e este pedido é essa funcionalidade. As outras teclas sem função (PF5, PF12 etc.), F3 e "Voltar ao menu" continuam como a 007 define.)
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
