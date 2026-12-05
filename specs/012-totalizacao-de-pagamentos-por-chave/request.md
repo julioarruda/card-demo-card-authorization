@@ -1,0 +1,1 @@
+O sistema lê os detalhes de pagamento e acumula, por chave de 14 caracteres, a contagem, o total de créditos, o de débitos e o líquido. Tipo C é crédito e qualquer outro é débito. Os totais são somados ao resumo existente ou criam um novo, preservando a hierarquia resumo e detalhe e sem validação adicional.
