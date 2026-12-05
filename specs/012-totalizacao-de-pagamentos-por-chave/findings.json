@@ -34,6 +34,41 @@
           "incremental": false
         }
       ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "low",
+          "title": "A chave de pagamento pode aparecer no log do Hibernate quando o INSERT dos totais falha",
+          "problem": "O perfil payment-totals baixa para WARN só os loggers de SQL e de parâmetros. O org.hibernate.engine.jdbc.spi.SqlExceptionHelper continua registrando em WARN e ERROR a mensagem do banco quando um comando falha. No PostgreSQL, uma violação de chave primária no INSERT de payment_totals traz o valor no detalhe ('Key (payment_key)=(...) already exists'). A NFR-3 trata a chave como dado pessoal e pede que ela fique fora dos erros registrados. O error_log está correto; o vazamento fica só no log da aplicação e num caso raro (a chave criada entre o UPDATE com 0 linhas e o INSERT).",
+          "evidence": "api/src/main/resources/application-payment-totals.properties:1-6 (só org.hibernate.SQL, BasicBinder e orm.jdbc.bind são silenciados); api/src/main/java/com/example/demo/repository/JpaPaymentTotalsStore.java:41-44 (UPDATE e depois INSERT nativo); V4__Create_payment_tables.sql:16 (PK em payment_key).",
+          "fix": "Acrescentar em application-payment-totals.properties a linha logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper=OFF. O T002 no error_log já registra a falha, com o SQLState e as classes, sem a chave.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-05T23:23:22+00:00",
+          "commit": "585cf22a07fdc33ca28027f17766292ce3bea8d8",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
     }
   },
   "version": 1
