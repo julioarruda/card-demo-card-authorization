@@ -1083,14 +1083,37 @@ public class PurgeDetailDto {
 // Feature: 011-purge-de-autorizacoes-expiradas
 package com.example.demo.service;
 
+import com.example.demo.dto.PurgeDetailDto;
+import com.example.demo.enums.ErrorLocation;
+import com.example.demo.enums.ResponseCode;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
 
 /**
  * Purge das autorizações pendentes expiradas (spec 011, UC-1; plano, D-3, D-6, D-7 e D-8).
  *
- * <p>Só a superfície por enquanto (T-01): a assinatura e os códigos de retorno do plano. O comportamento vem em T-05.
+ * <p>Percorre os Resumos de autorizações pendentes em ordem de conta e, para cada um, os seus Detalhes do mais antigo
+ * para o mais novo, pela porta {@link PurgeStore}. Exclui cada detalhe com idade em dias corridos maior que o prazo
+ * (BR-2, BR-3) e acumula o que deve ser subtraído do resumo (BR-5). No fim do resumo, exclui o resumo sem detalhes
+ * restantes ou grava os totais ajustados (BR-6).
+ *
+ * <p>O trabalho fica numa transação programática por grupo de resumos, confirmada a cada grupo do tamanho da
+ * frequência de confirmação e no fim dos dados (BR-7, BR-9). A cada número de confirmações de grupo igual à
+ * frequência da mensagem de acompanhamento, grava um P007 (BR-10). Numa falha, desfaz a transação corrente, grava um
+ * único erro crítico (P001 a P006) e a mensagem de término anormal (P008) e devolve 16 (BR-8).
  */
 @Service
+@RequiredArgsConstructor
+@Slf4j
 public class ExpiredAuthorizationPurgeService {
 
     /** Código de retorno do fim normal (BR-7). */
@@ -1098,6 +1121,14 @@ public class ExpiredAuthorizationPurgeService {
 
     /** Código de retorno do término anormal (BR-8). */
     public static final int RETURN_CODE_ABEND = 16;
+
+    private static final String SUMMARIES_READ = "summaries_read=";
+    private static final String DETAILS_READ = "details_read=";
+
+    private final PurgeStore store;
+    private final PlatformTransactionManager transactionManager;
+    private final ErrorLogService errorLogService;
+    private final Clock clock;
 
     /**
      * Executa o purge uma vez.
@@ -1108,7 +1139,173 @@ public class ExpiredAuthorizationPurgeService {
      * @return {@link #RETURN_CODE_NORMAL} ou {@link #RETURN_CODE_ABEND}
      */
     public int run(String expiryDays, String commitFrequency, String progressMessageFrequency) {
-        throw new UnsupportedOperationException("Purge das autorizações expiradas ainda não implementado (T-05)");
+        PurgeParameters parameters = PurgeParameters.resolve(expiryDays, commitFrequency, progressMessageFrequency);
+        LocalDate today = LocalDate.now(clock);
+        return new Execution(parameters, today).run();
+    }
+
+    /** O estado de uma execução: contadores da execução inteira, conta corrente e a transação do grupo. */
+    private final class Execution {
+
+        private final PurgeParameters parameters;
+        private final LocalDate today;
+
+        /** Resumos lidos com sucesso desde o início (CLM-0319). */
+        private int summariesRead;
+        /** Detalhes lidos com sucesso desde o início (CLM-0323, DEC-0034). */
+        private int detailsRead;
+        /** Conta do último resumo lido com sucesso; {@code null} antes do primeiro. */
+        private Long lastAccountId;
+        /** Confirmações de grupo desde a última mensagem de acompanhamento (D-7). */
+        private int commitsSinceProgressMessage;
+        /** A operação em curso: o código do erro se ela falhar (D-8). */
+        private ErrorLocation step;
+        /** A transação do grupo corrente. */
+        private TransactionStatus transaction;
+
+        Execution(PurgeParameters parameters, LocalDate today) {
+            this.parameters = parameters;
+            this.today = today;
+        }
+
+        int run() {
+            transaction = transactionManager.getTransaction(new DefaultTransactionDefinition());
+            try {
+                int summariesInGroup = 0;
+                while (true) {
+                    step = ErrorLocation.P001;
+                    Optional<Long> next = store.readNextSummary(lastAccountId);
+                    if (next.isEmpty()) {
+                        break;
+                    }
+                    long accountId = next.get();
+                    summariesRead++;
+                    lastAccountId = accountId;
+
+                    purgeSummary(accountId);
+
+                    summariesInGroup++;
+                    if (summariesInGroup >= parameters.commitFrequency()) {
+                        commit();
+                        summariesInGroup = 0;
+                        countCommitForProgressMessage();
+                        transaction = transactionManager.getTransaction(new DefaultTransactionDefinition());
+                    }
+                }
+                // Fim dos dados (BR-7): confirma o que falta; não conta para a mensagem de acompanhamento (D-6).
+                commit();
+                return RETURN_CODE_NORMAL;
+            } catch (RuntimeException failure) {
+                rollback();
+                recordFailure(failure);
+                record(ErrorLocation.P008, null, null, null);
+                return RETURN_CODE_ABEND;
+            }
+        }
+
+        /** Avalia todos os detalhes da conta, exclui os expirados e, no fim, exclui ou ajusta o resumo (D-3). */
+        private void purgeSummary(long accountId) {
+            int read = 0;
+            int deleted = 0;
+            int approvedCount = 0;
+            BigDecimal approvedAmount = BigDecimal.ZERO;
+            int declinedCount = 0;
+            BigDecimal declinedAmount = BigDecimal.ZERO;
+
+            PurgeDetailDto previous = null;
+            while (true) {
+                step = ErrorLocation.P002;
+                Optional<PurgeDetailDto> next = store.readNextDetail(accountId, previous);
+                if (next.isEmpty()) {
+                    break;
+                }
+                PurgeDetailDto detail = next.get();
+                detailsRead++;
+                read++;
+
+                if (isExpired(detail)) {
+                    step = ErrorLocation.P003;
+                    store.deleteDetail(detail.getId());
+                    deleted++;
+                    if (ResponseCode.APPROVED.getCode().equals(detail.getAuthResponseCode())) {
+                        approvedCount++;
+                        approvedAmount = approvedAmount.add(detail.getApprovedAmount());
+                    } else {
+                        declinedCount++;
+                        declinedAmount = declinedAmount.add(detail.getTransactionAmount());
+                    }
+                }
+                previous = detail;
+            }
+
+            if (deleted == read) {
+                // Nenhum detalhe restante, inclusive sem nenhum detalhe lido (BR-6, AC-9): exclui, sem aviso.
+                step = ErrorLocation.P005;
+                store.deleteSummary(accountId);
+            } else if (deleted > 0) {
+                step = ErrorLocation.P004;
+                store.subtractTotals(accountId, approvedCount, approvedAmount, declinedCount, declinedAmount);
+            }
+        }
+
+        /** Idade em dias corridos, sem a hora (BR-2), estritamente maior que o prazo (BR-3). */
+        private boolean isExpired(PurgeDetailDto detail) {
+            return ChronoUnit.DAYS.between(detail.getAuthorizationDate(), today) > parameters.expiryDays();
+        }
+
+        private void commit() {
+            step = ErrorLocation.P006;
+            transactionManager.commit(transaction);
+        }
+
+        /** D-7: cada confirmação de grupo soma 1; na frequência, um P007 e a contagem volta a zero. */
+        private void countCommitForProgressMessage() {
+            commitsSinceProgressMessage++;
+            if (commitsSinceProgressMessage >= parameters.progressMessageFrequency()) {
+                commitsSinceProgressMessage = 0;
+                record(ErrorLocation.P007, accountKey(lastAccountId), null, SUMMARIES_READ + summariesRead);
+            }
+        }
+
+        /** Desfaz a transação corrente, se o {@code commit} que falhou já não a desfez. */
+        private void rollback() {
+            if (transaction == null || transaction.isCompleted()) {
+                return;
+            }
+            try {
+                transactionManager.rollback(transaction);
+            } catch (RuntimeException e) {
+                log.error("purge_rollback_failed account_id={} detail={}", accountKey(lastAccountId),
+                        ScreenFraudMarkingException.detailOf(e));
+            }
+        }
+
+        /** Um único P001 a P006 com a conta e o total da tabela "Data model" do plano (D-8). */
+        private void recordFailure(RuntimeException failure) {
+            String technicalDescription = ScreenFraudMarkingException.detailOf(failure);
+            switch (step) {
+                case P001, P006 -> record(step, accountKey(lastAccountId), technicalDescription,
+                        SUMMARIES_READ + summariesRead);
+                case P002 -> record(step, accountKey(lastAccountId), technicalDescription,
+                        DETAILS_READ + detailsRead);
+                default -> record(step, accountKey(lastAccountId), technicalDescription, null);
+            }
+        }
+
+        /** Grava no Registro de erro; se a própria gravação falha, só o log fica, sem a mensagem da exceção. */
+        private void record(ErrorLocation location, String eventKey, String errorCode1, String errorCode2) {
+            try {
+                errorLogService.record(location, eventKey, errorCode1, errorCode2);
+            } catch (RuntimeException e) {
+                log.error("error_log_write_failed location_code={} error_code_1={} error_code_2={} event_key={} "
+                        + "write_exception={}", location.getCode(), errorCode1, errorCode2, eventKey,
+                        e.getClass().getSimpleName());
+            }
+        }
+
+        private static String accountKey(Long accountId) {
+            return accountId == null ? "" : String.valueOf(accountId);
+        }
     }
 }
 ```
@@ -1139,223 +1336,10 @@ public enum ErrorLevel {
 ```
 
 ### api/src/main/java/com/example/demo/service/ErrorLogService.java
-```python
-package com.example.demo.service;
-
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
-
-import com.example.demo.entity.ErrorLog;
-import com.example.demo.enums.ErrorLocation;
-import com.example.demo.repository.ErrorLogRepository;
-
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-
-/**
- * Grava o Registro de erro (ENT-7) em transacao propria, para o registro sobreviver ao rollback da
- * unidade de trabalho da solicitacao (D-5), e emite um log estruturado equivalente, sem o numero do
- * cartao em claro (no log, so os quatro ultimos caracteres da chave do evento aparecem).
- */
-@Service
-@RequiredArgsConstructor
-@Slf4j
-public class ErrorLogService {
-
-    public static final String PROGRAM_ID = "COPAUA0C";
-    public static final String TRANSACTION_ID = "CP00";
-
-    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HHmmssSSS");
-    private static final int MAX_CODE_LENGTH = 100;
-    private static final int MAX_EVENT_KEY_LENGTH = 500;
-    private static final int MAX_MESSAGE_LENGTH = 50;
-    private static final int VISIBLE_KEY_CHARS = 4;
-
-    private final ErrorLogRepository errorLogRepository;
-
-    /**
-     * Registra uma ocorrencia sem codigos de erro de fila.
-     */
-    public ErrorLog record(ErrorLocation location, String eventKey) {
-        return record(location, eventKey, null, null);
-    }
-
-    /**
-     * Registra uma ocorrencia do catalogo, com a chave do evento (numero do cartao ou ID da conta,
-     * como chegou; vazia se ausente) e os dois codigos de erro devolvidos pela fila, se houver.
-     */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public ErrorLog record(ErrorLocation location, String eventKey, String errorCode1, String errorCode2) {
-        return write(location, eventKey, location.getMessage(), errorCode1, errorCode2);
-    }
-
-    /**
-     * Registra uma ocorrencia do catalogo com a mensagem informada no lugar da mensagem do
-     * catalogo (truncada em 50 caracteres), a chave do evento e os dois codigos de erro.
-     */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public ErrorLog record(ErrorLocation location, String eventKey, String message, String errorCode1,
-            String errorCode2) {
-        return write(location, eventKey, truncate(message, MAX_MESSAGE_LENGTH), errorCode1, errorCode2);
-    }
-
-    private ErrorLog write(ErrorLocation location, String eventKey, String message, String errorCode1,
-            String errorCode2) {
-        LocalDateTime now = LocalDateTime.now();
-
-        ErrorLog entry = new ErrorLog();
-        entry.setLogDate(now.toLocalDate());
-        entry.setLogTime(now.format(TIME_FORMAT));
-        entry.setProgramId(PROGRAM_ID);
-        entry.setTransactionId(TRANSACTION_ID);
-        entry.setLocationCode(location.getCode());
-        entry.setLevel(location.getLevel());
-        entry.setSubsystem(location.getSubsystem());
-        entry.setErrorCode1(truncate(errorCode1, MAX_CODE_LENGTH));
-        entry.setErrorCode2(truncate(errorCode2, MAX_CODE_LENGTH));
-        entry.setMessage(message);
-        entry.setEventKey(truncate(eventKey, MAX_EVENT_KEY_LENGTH));
-
-        ErrorLog saved = errorLogRepository.saveAndFlush(entry);
-        emit(saved);
-        return saved;
-    }
-
-    private void emit(ErrorLog entry) {
-        String line = "error_log program_id={} transaction_id={} location_code={} level={} subsystem={} "
-                + "error_code_1={} error_code_2={} message=\"{}\" event_key={}";
-        Object[] fields = {entry.getProgramId(), entry.getTransactionId(), entry.getLocationCode(),
-                entry.getLevel(), entry.getSubsystem(), entry.getErrorCode1(), entry.getErrorCode2(),
-                entry.getMessage(), mask(entry.getEventKey())};
-        switch (entry.getLevel()) {
-            case CRITICAL -> log.error(line, fields);
-            case WARNING -> log.warn(line, fields);
-            case INFO -> log.info(line, fields);
-        }
-    }
-
-    /**
-     * Esconde a chave do evento (pode ser o numero do cartao): mantem so os ultimos caracteres.
-     */
-    static String mask(String eventKey) {
-        if (eventKey == null || eventKey.isEmpty()) {
-            return "";
-        }
-        if (eventKey.length() <= VISIBLE_KEY_CHARS) {
-            return "*".repeat(eventKey.length());
-        }
-        int hidden = eventKey.length() - VISIBLE_KEY_CHARS;
-        return "*".repeat(hidden) + eventKey.substring(hidden);
-    }
-
-    private static String truncate(String value, int max) {
-        if (value == null || value.length() <= max) {
-            return value;
-        }
-        return value.substring(0, max);
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/ErrorLocation.java
-```python
-package com.example.demo.enums;
-
-import static com.example.demo.enums.ErrorLevel.CRITICAL;
-import static com.example.demo.enums.ErrorLevel.INFO;
-import static com.example.demo.enums.ErrorLevel.WARNING;
-import static com.example.demo.enums.ErrorSubsystem.APP;
-import static com.example.demo.enums.ErrorSubsystem.CICS;
-import static com.example.demo.enums.ErrorSubsystem.DB;
-import static com.example.demo.enums.ErrorSubsystem.IMS;
-import static com.example.demo.enums.ErrorSubsystem.MQ;
-
-/**
- * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
- * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
- */
-public enum ErrorLocation {
-
-    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
-    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
-    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
-    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
-    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
-    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
-
-    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
-    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
-    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
-    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
-
-    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
-    D002("D002", "FRAUD MARK WRITE FAILED", CRITICAL, DB),
-
-    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
-    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
-    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
-    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
-    I005("I005", "IMS TERM FAILED", WARNING, IMS),
-
-    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
-    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
-    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
-    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ),
-
-    // Feature 007: consulta de conta e resumo de autorizacoes (D-7); mensagem de ate 50 caracteres.
-    V001("V001", "SUMMARY VIEW XREF READ FAILED", CRITICAL, CICS),
-    V002("V002", "SUMMARY VIEW ACCT READ FAILED", CRITICAL, CICS),
-    V003("V003", "SUMMARY VIEW CUST READ FAILED", CRITICAL, CICS),
-    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB),
-
-    // Feature 009: detalhe da autorizacao e marcacao de fraude pela tela; mensagem de ate 50 caracteres.
-    W001("W001", "AUTH DETAIL VIEW READ FAILED", CRITICAL, DB),
-    W002("W002", "AUTH DETAIL NEXT READ FAILED", CRITICAL, DB),
-    W003("W003", "AUTH DETAIL FRAUD MARK FAILED", CRITICAL, DB),
-
-    // Feature 011: purge das autorizacoes expiradas (plano, "Data model"); mensagem de ate 50 caracteres.
-    P001("P001", "PURGE SUMMARY READ FAILED", CRITICAL, DB),
-    P002("P002", "PURGE DETAIL READ FAILED", CRITICAL, DB),
-    P003("P003", "PURGE DETAIL DELETE FAILED", CRITICAL, DB),
-    P004("P004", "PURGE SUMMARY UPDATE FAILED", CRITICAL, DB),
-    P005("P005", "PURGE SUMMARY DELETE FAILED", CRITICAL, DB),
-    P006("P006", "PURGE COMMIT FAILED", CRITICAL, DB),
-    P007("P007", "PURGE COMMIT PROGRESS", INFO, APP),
-    P008("P008", "CBPAUP0C ABENDING", INFO, APP);
-
-    private final String code;
-    private final String message;
-    private final ErrorLevel level;
-    private final ErrorSubsystem subsystem;
-
-    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
-        this.code = code;
-        this.message = message;
-        this.level = level;
-        this.subsystem = subsystem;
-    }
-
-    public String getCode() {
-        return code;
-    }
-
-    public String getMessage() {
-        return message;
-    }
-
-    public ErrorLevel getLevel() {
-        return level;
-    }
-
-    public ErrorSubsystem getSubsystem() {
-        return subsystem;
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/repository/PendingAuthorizationSummaryRepository.java
 (omitted: exceeds the context cap; read the file if you need it)
@@ -1449,10 +1433,12 @@ public class JpaPurgeStore implements PurgeStore {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeLauncher.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/resources/application-purge.properties
-(does not exist yet: it will be created)
+```python
+spring.main.web-application-type=none
+```
 
 ### api/src/main/java/com/example/demo/DemoApplication.java
 ```python
@@ -1460,12 +1446,18 @@ package com.example.demo;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.Profiles;
 
 @SpringBootApplication
 public class DemoApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(DemoApplication.class, args);
+		ConfigurableApplicationContext context = SpringApplication.run(DemoApplication.class, args);
+		// Execução em lote do purge (011, D-2): o processo termina com o código de retorno do lançador.
+		if (context.getEnvironment().acceptsProfiles(Profiles.of("purge"))) {
+			System.exit(SpringApplication.exit(context));
+		}
 	}
 
 }
