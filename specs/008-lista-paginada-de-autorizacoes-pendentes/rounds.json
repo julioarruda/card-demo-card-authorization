@@ -87,5 +87,29 @@
       }
     ],
     "cost_usd": 0.1452
+  },
+  {
+    "round": 1,
+    "at": "2026-12-05T13:31:05+00:00",
+    "step": "implement",
+    "kind": "verification",
+    "tasks": [
+      "T-01"
+    ],
+    "signature": "9d96c60627867b7a",
+    "run": "2026-12-05T12:42:26+00:00",
+    "actions": [
+      {
+        "task": "DIAG-1-1",
+        "action": "diagnose",
+        "agent": "backend",
+        "instruction": "Descobrir por que `PendingAuthorizationListAcceptanceTest.test_ac4_sem_dados_da_conta_ou_sem_resumo_nao_exibe_lista` acusa 1 leitura da lista em vez de 0 (asserção em `assertNoListAndNothingReadThenSelectionRefused`, linha 1187, chamada na linha 324). Verificar: (1) qual cenário do teste (conta inexistente, sem dados da conta ou sem Resumo) leva à leitura e qual pedido o precede; (2) se `AccountAuthorizationSummaryService` pede a página 1 ao `AuthorizationListService` quando a conta não tem dados ou não tem Resumo, ou quando a consulta não é exibida por completo (a lista só pode ser lida com Resumo, AC-4); (3) se o contador de leituras do `ScriptedPendingAuthorizationDetailReader` é zerado entre os passos do teste, ou se a leitura contada vem de um passo anterior do mesmo teste (ex.: um ENTER de preparação com a conta-base). Responder com a causa, a evidência (linhas do serviço e do teste) e a correção proposta, dizendo se ela fica no serviço (T-09) ou no teste (T-01). Rodar os testes com `mvn -q test` no `api`.",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "O teste de AC-4 espera nenhuma leitura da lista quando a conta não tem dados ou não tem Resumo, mas conta 1 leitura. A evidência não mostra se é o serviço da T-09 que lê a lista sem Resumo ou se o teste da T-01 conta uma leitura de um passo anterior por não zerar o contador. Antes de decidir quem corrige, peço um diagnóstico.",
+    "stopped": null,
+    "cost_usd": 0.113
   }
 ]
