@@ -3,6 +3,7 @@ package com.example.demo.service;
 
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
@@ -25,7 +26,7 @@ public class PurgeRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        exit(purgeService.runPurge().getExitCode());
     }
 
     /**
@@ -34,6 +35,6 @@ public class PurgeRunner implements ApplicationRunner {
      * @param code o código de término
      */
     protected void exit(int code) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        System.exit(SpringApplication.exit(context, () -> code));
     }
 }
