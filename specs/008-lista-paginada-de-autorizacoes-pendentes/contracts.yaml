@@ -85,12 +85,12 @@ shapes:
       - {name: row_number, type: integer, required: true, minimum: 1, maximum: 5}
       - {name: authorization_key, type: string, required: true, pattern: "^[0-9]{17}$", entity: "ENT-3.chaves das autorizações das linhas exibidas", description: "A chave da autorização: a data (AAAAMMDD) e a hora (HHMMSSmmm) da autorização registradas pelo sistema; usada só para a seleção, não exibida."}
       - {name: transaction_id, type: string, required: true, entity: "ENT-1.ID da transação", description: "Como guardado."}
-      - {name: original_date, type: string, required: true, entity: "ENT-1.PAAUTHORIGDATE", description: "Guardada como AAMMDD, exibida como MM/DD/AA (261203 vira 12/03/26); fora do formato AAMMDD, como guardada (DEC-0174)."}
-      - {name: original_time, type: string, required: true, entity: "ENT-1.PAAUTHORIGTIME", description: "Como guardada (HHMMSS), sem validação nem modificação."}
+      - {name: original_date, type: string, required: true, entity: "ENT-1.PAAUTHORIGDATE (data original da autorização)", description: "Guardada como AAMMDD, exibida como MM/DD/AA (261203 vira 12/03/26); fora do formato AAMMDD, como guardada (DEC-0174)."}
+      - {name: original_time, type: string, required: true, entity: "ENT-1.PAAUTHORIGTIME (hora original da autorização)", description: "Como guardada (HHMMSS), sem validação nem modificação."}
       - {name: auth_type, type: string, entity: "ENT-1.tipo de autorização", description: "Como guardado; ausente quando não houver (em branco na tela)."}
       - {name: approval_status, type: string, required: true, enum: ["A", "D"], description: "A quando o código de resposta é 00; D com qualquer outro (BR-4). Só de exibição: não é guardado."}
       - {name: match_status, type: string, required: true, enum: ["P", "D", "E", "M"], entity: "ENT-1.status de correspondência", description: "A letra guardada (BR-3, DEC-0173)."}
-      - {name: approved_amount, type: string, required: true, pattern: "^[0-9]{1,3}([.][0-9]{3})*,[0-9]{2}$", entity: "ENT-1.PAAPPROVEDAMT", description: "O valor aprovado, e não o da transação, no formato brasileiro com duas casas e sem sinal, por exemplo 1.250,00 (DEC-0170, DEC-0048)."}
+      - {name: approved_amount, type: string, required: true, pattern: "^[0-9]{1,3}([.][0-9]{3})*,[0-9]{2}$", entity: "ENT-1.PAAPPROVEDAMT (valor aprovado)", description: "O valor aprovado, e não o da transação, no formato brasileiro com duas casas e sem sinal, por exemplo 1.250,00 (DEC-0170, DEC-0048)."}
   SelectedAuthorization:
     fields:
       - {name: account_id, type: integer, required: true, minimum: 0, maximum: 99999999999, entity: "ENT-2.ID da conta", description: "A conta exibida; exibida com 11 dígitos."}
@@ -150,14 +150,14 @@ stores:
       - {name: account_id, type: bigint, nullable: false, references: pending_authorization_summary.account_id, attribute: "resumo da conta"}
       - {name: authorization_date, type: date, nullable: false, attribute: "data da autorização"}
       - {name: authorization_time, type: "char(9)", nullable: false, attribute: "hora da autorização"}
-      - {name: original_auth_date, type: "varchar(500)", nullable: false, attribute: PAAUTHORIGDATE}
-      - {name: original_auth_time, type: "varchar(500)", nullable: false, attribute: PAAUTHORIGTIME}
+      - {name: original_auth_date, type: "varchar(500)", nullable: false, attribute: "PAAUTHORIGDATE (data original da autorização)"}
+      - {name: original_auth_time, type: "varchar(500)", nullable: false, attribute: "PAAUTHORIGTIME (hora original da autorização)"}
       - {name: card_number, type: "char(16)", nullable: false}
       - {name: transaction_id, type: "varchar(500)", nullable: false, attribute: "ID da transação"}
       - {name: transaction_amount, type: "numeric(12,2)", nullable: false}
-      - {name: auth_response_code, type: "char(2)", nullable: false, attribute: PAAUTHRESPCODE}
+      - {name: auth_response_code, type: "char(2)", nullable: false, attribute: "PAAUTHRESPCODE (código de resposta)"}
       - {name: auth_response_reason, type: "char(4)", nullable: false}
-      - {name: approved_amount, type: "numeric(12,2)", nullable: false, attribute: PAAPPROVEDAMT}
+      - {name: approved_amount, type: "numeric(12,2)", nullable: false, attribute: "PAAPPROVEDAMT (valor aprovado)"}
       - {name: match_status, type: "char(1)", nullable: false, attribute: "status de correspondência"}
       - {name: credit_limit, type: "numeric(12,2)", nullable: false}
       - {name: credit_balance, type: "numeric(15,2)", nullable: false}

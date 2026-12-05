@@ -638,6 +638,43 @@ A person decided that this feature replaces these elements of other features. Th
 
 - 007-consulta-de-conta-e-resumo-de-autorizacoes: AC-13, BR-9, replaced by AC-7, AC-11, AC-16, AC-17, BR-13 of this feature (008-lista-paginada-de-autorizacoes-pendentes:spec, administrator: AC-13, BR-9 — replaced by AC-7, AC-11, AC-16, AC-17 and BR-13 of this spec. PF7 e PF8 deixam de ser teclas sem função na tela de resumo e passam a navegar na lista. A spec 007 deixou a lista, PF7, PF8 e a seleção "S" para uma funcionalidade própria futura (sua Q-4 e "Out of scope"), e este pedido é essa funcionalidade. As outras teclas sem função (PF5, PF12 etc.), F3 e "Voltar ao menu" continuam como a 007 define.)
 
+## The plan's contracts
+
+`contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
+
+It has problems (the plan cannot be approved until they are fixed):
+- The shape AuthorizationListRow's field original_date carries ENT-1.PAAUTHORIGDATE, which is not an attribute of ENT-1.
+- The shape AuthorizationListRow's field original_time carries ENT-1.PAAUTHORIGTIME, which is not an attribute of ENT-1.
+- The shape AuthorizationListRow's field approved_amount carries ENT-1.PAAPPROVEDAMT, which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column original_auth_date carries ENT-1.PAAUTHORIGDATE, which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column original_auth_time carries ENT-1.PAAUTHORIGTIME, which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column auth_response_code carries ENT-1.PAAUTHRESPCODE, which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column approved_amount carries ENT-1.PAAPPROVEDAMT, which is not an attribute of ENT-1.
+
+### API-1 Consulta de conta e resumo de autorizações pendentes (CPVS) com a lista paginada de autorizações (we offer it)
+- `POST /api/account-authorization-summary/interactions` (interact-account-authorization-summary): Processa uma interação da tela de resumo: ENTER sem linha marcada consulta a conta como na 007 e devolve a página 1 da lista; ENTER com uma linha marcada abre o detalhe da autorização escolhida; PF8 e PF7 navegam na lista da conta exibida; RETURN_FROM_DETAIL exibe de novo a página atual; OPEN_SCREEN abre a tela sem lista; PF3 e BACK_TO_MENU levam ao menu; as demais teclas respondem Tecla inválida. Sends AuthorizationSummaryInteraction. Answers 200 AuthorizationSummaryScreen, 404 AuthorizationSummaryScreen, 409 AuthorizationSummaryScreen, 422 AuthorizationSummaryScreen, 503 AuthorizationSummaryScreen, 401 AccessError, 403 AccessError. Errors: authorization_list_unavailable 503, end_of_list 409, start_of_list 409, no_list_displayed 409, invalid_selection 422, multiple_selection 422, invalid_key 422, account_id_required 422, account_id_not_numeric 422, account_id_invalid_length 422, account_not_found_in_xref 404, account_not_found 404, customer_not_found 404, xref_unavailable 503, account_unavailable 503, customer_unavailable 503, summary_unavailable 503, unauthenticated 401, forbidden 403. Serves AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24.
+
+### Shapes
+
+- AuthorizationSummaryInteraction: action string, account_id string?, selections array?
+- RowSelection: row integer, value string, authorization_key string?
+- AuthorizationSummaryScreen: account_id string?, message string?, error_code string?, focus_field string?, navigation object?, customer object?, account object?, summary object?, authorization_list object?, selected_authorization object?
+- Navigation: target string, url string
+- AuthorizationList: page_number integer (ENT-3.número da página atual), has_next_page boolean (ENT-3.há próxima página), rows array
+- AuthorizationListRow: row_number integer, authorization_key string (ENT-3.chaves das autorizações das linhas exibidas), transaction_id string (ENT-1.ID da transação), original_date string (ENT-1.PAAUTHORIGDATE), original_time string (ENT-1.PAAUTHORIGTIME), auth_type string? (ENT-1.tipo de autorização), approval_status string, match_status string (ENT-1.status de correspondência), approved_amount string (ENT-1.PAAPPROVEDAMT)
+- SelectedAuthorization: account_id integer (ENT-2.ID da conta), authorization_key string, transaction_id string (ENT-1.ID da transação)
+- SummaryCustomer: customer_id integer, name string, address_line_1 string?, address_line_2 string?, phone string?
+- SummaryAccount: account_id integer, credit_limit number, cash_credit_limit number
+- SummaryTotals: approved_auth_count integer, approved_auth_amount number, declined_auth_count integer, declined_auth_amount number, credit_balance number, cash_balance number
+- AccessError: status string, code string, message string?
+
+### Tables (postgresql)
+
+- authorization_list_navigation (ENT-3): user_id varchar(255) PK, account_id bigint NOT NULL, page_number integer NOT NULL, has_next_page boolean NOT NULL, next_page_start_key char(17), row_key_1 char(17), row_key_2 char(17), row_key_3 char(17), row_key_4 char(17), row_key_5 char(17)
+- authorization_list_navigation_page (ENT-3): user_id varchar(255) PK -> authorization_list_navigation.user_id, page_number integer PK, first_key char(17) NOT NULL
+- pending_authorization_detail (ENT-1, follows `api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql`): id bigint PK, account_id bigint NOT NULL -> pending_authorization_summary.account_id, authorization_date date NOT NULL, authorization_time char(9) NOT NULL, original_auth_date varchar(500) NOT NULL, original_auth_time varchar(500) NOT NULL, card_number char(16) NOT NULL, transaction_id varchar(500) NOT NULL, transaction_amount numeric(12,2) NOT NULL, auth_response_code char(2) NOT NULL, auth_response_reason char(4) NOT NULL, approved_amount numeric(12,2) NOT NULL, match_status char(1) NOT NULL, credit_limit numeric(12,2) NOT NULL, credit_balance numeric(15,2) NOT NULL, auth_type varchar(500), card_expiry_date varchar(500), message_type varchar(500), message_source varchar(500), processing_code varchar(500), merchant_category_code varchar(500), acquirer_country_code varchar(500), pos_entry_mode varchar(500), merchant_id varchar(500), merchant_name varchar(500), merchant_city varchar(500), merchant_state varchar(500), merchant_zip varchar(500), auth_fraud char(1), fraud_report_date date
+- error_log (ENT-4, follows `api/src/main/resources/db/migration/V2__Create_error_log_table.sql`): id bigint PK, log_date date NOT NULL, log_time char(9) NOT NULL, program_id varchar(8) NOT NULL, transaction_id varchar(4) NOT NULL, location_code char(4) NOT NULL, level varchar(8) NOT NULL, subsystem varchar(4) NOT NULL, error_code_1 varchar(100), error_code_2 varchar(100), message varchar(50) NOT NULL, event_key varchar(500)
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
@@ -695,3 +732,842 @@ Criterion IDs (AC-n; CA-n in older specs) are per feature: each acceptance test 
 Fixtures:
 
 Files:
+
+## Files the tasks touch
+
+### api/src/test/java/com/example/demo/authorization/PendingAuthorizationListAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/ScriptedPendingAuthorizationDetailReader.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/PendingAuthorizationDetailReader.java
+(does not exist yet: it will be created)
+
+### api/src/main/resources/db/migration/V4__Allow_all_match_statuses_on_pending_authorization_detail.sql
+(does not exist yet: it will be created)
+
+### api/src/main/resources/db/migration/V5__Create_authorization_list_navigation_tables.sql
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/entity/AuthorizationListNavigation.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/entity/AuthorizationListNavigationPage.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/entity/AuthorizationListNavigationPageId.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/repository/AuthorizationListNavigationRepository.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/repository/AuthorizationListNavigationPageRepository.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthorizationListNavigationStore.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/repository/JpaAuthorizationListNavigationStore.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.repository;
+
+import com.example.demo.entity.PendingAuthorizationDetail;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Acesso aos detalhes das autorizações pendentes. Um resumo pode ter 100 000 detalhes (AC-33): não há leitura que
+ * traga a lista inteira de uma conta; só a gravação de um novo detalhe e a contagem.
+ */
+@Repository
+public interface PendingAuthorizationDetailRepository extends JpaRepository<PendingAuthorizationDetail, Long> {
+
+    long countByAccountId(Long accountId);
+}
+```
+
+### api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationDetailReader.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthorizationKey.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/ErrorLocation.java
+```python
+package com.example.demo.enums;
+
+import static com.example.demo.enums.ErrorLevel.CRITICAL;
+import static com.example.demo.enums.ErrorLevel.WARNING;
+import static com.example.demo.enums.ErrorSubsystem.APP;
+import static com.example.demo.enums.ErrorSubsystem.CICS;
+import static com.example.demo.enums.ErrorSubsystem.DB;
+import static com.example.demo.enums.ErrorSubsystem.IMS;
+import static com.example.demo.enums.ErrorSubsystem.MQ;
+
+/**
+ * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
+ * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
+ */
+public enum ErrorLocation {
+
+    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
+    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
+    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
+    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
+    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
+    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
+
+    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
+    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
+    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
+    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
+
+    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
+    D002("D002", "FRAUD MARK WRITE FAILED", CRITICAL, DB),
+
+    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
+    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
+    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
+    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
+    I005("I005", "IMS TERM FAILED", WARNING, IMS),
+
+    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
+    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
+    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
+    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ),
+
+    // Feature 007: consulta de conta e resumo de autorizacoes (D-7); mensagem de ate 50 caracteres.
+    V001("V001", "SUMMARY VIEW XREF READ FAILED", CRITICAL, CICS),
+    V002("V002", "SUMMARY VIEW ACCT READ FAILED", CRITICAL, CICS),
+    V003("V003", "SUMMARY VIEW CUST READ FAILED", CRITICAL, CICS),
+    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB);
+
+    private final String code;
+    private final String message;
+    private final ErrorLevel level;
+    private final ErrorSubsystem subsystem;
+
+    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
+        this.code = code;
+        this.message = message;
+        this.level = level;
+        this.subsystem = subsystem;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public ErrorLevel getLevel() {
+        return level;
+    }
+
+    public ErrorSubsystem getSubsystem() {
+        return subsystem;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/enums/SummaryScreenAction.java
+```python
+// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes
+package com.example.demo.enums;
+
+/**
+ * Tecla ou ação da tela de consulta de conta e resumo de autorizações (API-1, D-2), como o EIBAID do legado.
+ *
+ * <p>{@link #ENTER} consulta; {@link #PF3} e {@link #BACK_TO_MENU} levam ao menu principal; as demais teclas não
+ * têm função ("Tecla inválida.").
+ */
+public enum SummaryScreenAction {
+
+    ENTER,
+    PF3,
+    BACK_TO_MENU,
+    PF1,
+    PF2,
+    PF4,
+    PF5,
+    PF6,
+    PF7,
+    PF8,
+    PF9,
+    PF10,
+    PF11,
+    PF12;
+
+    /**
+     * Lê o texto do pedido: só os nomes exatos, com diferença entre maiúsculas e minúsculas. Valor ausente, vazio ou
+     * fora da lista devolve {@code null}, que a regra trata como tecla sem função.
+     */
+    public static SummaryScreenAction fromRequest(String value) {
+        if (value == null) {
+            return null;
+        }
+        for (SummaryScreenAction action : values()) {
+            if (action.name().equals(value)) {
+                return action;
+            }
+        }
+        return null;
+    }
+
+    /** Se a ação leva ao menu principal (PF3 ou BACK_TO_MENU). */
+    public boolean isNavigation() {
+        return this == PF3 || this == BACK_TO_MENU;
+    }
+
+    /** Se a ação é uma tecla sem função (PF1, PF2 e PF4 a PF12). */
+    public boolean isWithoutFunction() {
+        return !isNavigation() && this != ENTER;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/enums/SummaryScreenOutcome.java
+```python
+// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes
+package com.example.demo.enums;
+
+/**
+ * Resultados da tela de consulta de conta e resumo de autorizações (API-1, D-3): status HTTP, código técnico
+ * ({@code error_code}; nulo nos sucessos), modelo da mensagem e indicador do campo para correção.
+ *
+ * <p>No modelo da mensagem, {@code {conta}} é o ID da conta como informado (11 dígitos) e {@code {cliente}} é o ID do
+ * cliente da referência cruzada com 9 dígitos. {@link #NAVIGATE_TO_MENU} leva a URL no corpo ({@code navigation}) e
+ * {@link #INVALID_KEY} só a mensagem, porque a tela mantém os seus dados.
+ */
+public enum SummaryScreenOutcome {
+
+    FOUND(200, null, null, false),
+    FOUND_WITHOUT_SUMMARY(200, null, "Não há autorizações pendentes para a conta {conta}.", false),
+    NAVIGATE_TO_MENU(200, null, null, false),
+
+    ACCOUNT_ID_REQUIRED(422, "account_id_required", "Informe o ID da conta.", true),
+    ACCOUNT_ID_NOT_NUMERIC(422, "account_id_not_numeric", "O ID da conta deve ser numérico.", true),
+    ACCOUNT_ID_INVALID_LENGTH(422, "account_id_invalid_length", "O ID da conta deve ter 11 dígitos.", true),
+    INVALID_KEY(422, "invalid_key", "Tecla inválida.", false),
+
+    ACCOUNT_NOT_FOUND_IN_XREF(404, "account_not_found_in_xref", "Conta {conta} não encontrada.", true),
+    ACCOUNT_NOT_FOUND(404, "account_not_found", "Conta {conta} não encontrada no cadastro de contas.", true),
+    CUSTOMER_NOT_FOUND(404, "customer_not_found", "Cliente {cliente} não encontrado.", true),
+
+    XREF_UNAVAILABLE(503, "xref_unavailable",
+            "Erro de sistema ao consultar a referência cruzada da conta {conta}. Tente novamente.", false),
+    ACCOUNT_UNAVAILABLE(503, "account_unavailable",
+            "Erro de sistema ao consultar a conta {conta}. Tente novamente.", false),
+    CUSTOMER_UNAVAILABLE(503, "customer_unavailable",
+            "Erro de sistema ao consultar o cliente {cliente}. Tente novamente.", false),
+    SUMMARY_UNAVAILABLE(503, "summary_unavailable",
+            "Erro de sistema ao consultar o resumo de autorizações da conta {conta}. Tente novamente.", false);
+
+    /** Nome do campo para correção (único campo da tela). */
+    public static final String ACCOUNT_ID_FIELD = "account_id";
+
+    private final int httpStatus;
+    private final String errorCode;
+    private final String messageTemplate;
+    private final boolean focusAccountId;
+
+    SummaryScreenOutcome(int httpStatus, String errorCode, String messageTemplate, boolean focusAccountId) {
+        this.httpStatus = httpStatus;
+        this.errorCode = errorCode;
+        this.messageTemplate = messageTemplate;
+        this.focusAccountId = focusAccountId;
+    }
+
+    public int getHttpStatus() {
+        return httpStatus;
+    }
+
+    /** {@code error_code} da resposta; nulo nos sucessos. */
+    public String getErrorCode() {
+        return errorCode;
+    }
+
+    /** Modelo da mensagem, com {@code {conta}} e {@code {cliente}}; nulo quando o resultado não tem mensagem. */
+    public String getMessageTemplate() {
+        return messageTemplate;
+    }
+
+    /** {@code focus_field} da resposta ({@code account_id}) ou nulo quando não há campo para correção. */
+    public String getFocusField() {
+        return focusAccountId ? ACCOUNT_ID_FIELD : null;
+    }
+
+    /**
+     * Monta a mensagem a partir do modelo.
+     *
+     * @param account  ID da conta como informado (11 dígitos); pode ser nulo se o modelo não o usa
+     * @param customer ID do cliente com 9 dígitos; pode ser nulo se o modelo não o usa
+     * @return a mensagem, ou nulo quando o resultado não tem mensagem
+     */
+    public String message(String account, String customer) {
+        if (messageTemplate == null) {
+            return null;
+        }
+        String text = messageTemplate;
+        if (account != null) {
+            text = text.replace("{conta}", account);
+        }
+        if (customer != null) {
+            text = text.replace("{cliente}", customer);
+        }
+        return text;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/dto/AuthorizationSummaryInteractionDto.java
+```python
+// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes
+package com.example.demo.dto;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Pedido da operação {@code interact-account-authorization-summary} ({@code AuthorizationSummaryInteraction} de
+ * API-1): a ação e o ID da conta exatamente como digitado.
+ *
+ * <p>Leitura tolerante: campos desconhecidos são ignorados e os ausentes ficam nulos. A ação chega como texto para que
+ * um valor ausente ou desconhecido vire "Tecla inválida." e nunca outro erro; o ID da conta chega como texto cru para
+ * as três mensagens da BR-1.
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class AuthorizationSummaryInteractionDto {
+
+    /** ENTER, PF3, BACK_TO_MENU, PF1 a PF12; ausente ou fora da lista é tecla inválida. */
+    private String action;
+
+    /** ID da conta como digitado, sem ajuste; só é lido em ENTER. */
+    private String accountId;
+}
+```
+
+### api/src/main/java/com/example/demo/dto/AuthorizationSummaryScreenDto.java
+```python
+// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes
+package com.example.demo.dto;
+
+import com.example.demo.enums.SummaryScreenOutcome;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Resposta da operação {@code interact-account-authorization-summary} ({@code AuthorizationSummaryScreen} de API-1):
+ * a forma da tela, com mensagem, dados ou nenhum dado, campo para correção e navegação.
+ *
+ * <p>Nomes JSON em snake_case e campos sem valor omitidos: a tela trata o ausente como branco e nunca como 0 (BR-4).
+ * Os valores monetários são {@link BigDecimal} e saem como números JSON com duas casas. O resultado interno
+ * ({@link SummaryScreenOutcome}) não sai no corpo: dá o status HTTP.
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public class AuthorizationSummaryScreenDto {
+
+    /** O ID da conta como recebido no pedido, para a tela manter o campo. */
+    private String accountId;
+
+    /** Mensagem da tela, em português e sem códigos técnicos; ausente quando há todos os dados com resumo. */
+    private String message;
+
+    /** Código técnico do resultado, para a tela decidir o comportamento; ausente nos sucessos. */
+    private String errorCode;
+
+    /** Campo pronto para correção ({@code account_id}); ausente quando não há. */
+    private String focusField;
+
+    /** Só em PF3 e BACK_TO_MENU: o destino da navegação. */
+    private Navigation navigation;
+
+    /** Dados do cliente; ausente em qualquer erro. */
+    private Customer customer;
+
+    /** ID e limites da Conta; ausente em qualquer erro. */
+    private Account account;
+
+    /** Totais do Resumo; ausente quando não há resumo e em qualquer erro. */
+    private Totals summary;
+
+    /** Resultado interno, para o status HTTP; não faz parte do corpo. */
+    @JsonIgnore
+    private SummaryScreenOutcome outcome;
+
+    /** Status HTTP do resultado (200, 404, 422 ou 503); não faz parte do corpo. */
+    @JsonIgnore
+    public int getHttpStatus() {
+        return outcome.getHttpStatus();
+    }
+
+    /** Destino da navegação: o menu principal (ou o seu substituto), sem dado de conta no endereço. */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class Navigation {
+
+        /** Sempre {@code main_menu}. */
+        private String target;
+
+        /** Endereço do menu principal ({@code authorization.main-menu-url}). */
+        private String url;
+    }
+
+    /** Dados do cliente (ENT-3); a tela exibe o ID com 9 dígitos. */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class Customer {
+
+        private Long customerId;
+
+        private String name;
+
+        /** Nome explícito: a estratégia snake_case não separa o dígito final ({@code address_line1}). */
+        @JsonProperty("address_line_1")
+        private String addressLine1;
+
+        @JsonProperty("address_line_2")
+        private String addressLine2;
+
+        private String phone;
+    }
+
+    /** ID e limites da Conta (ENT-1); decimais exatos com duas casas. */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class Account {
+
+        private Long accountId;
+
+        private BigDecimal creditLimit;
+
+        private BigDecimal cashCreditLimit;
+    }
+
+    /** Totais do Resumo de autorizações pendentes (ENT-4); valores decimais exatos com duas casas. */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class Totals {
+
+        private Integer approvedAuthCount;
+
+        private BigDecimal approvedAuthAmount;
+
+        private Integer declinedAuthCount;
+
+        private BigDecimal declinedAuthAmount;
+
+        private BigDecimal creditBalance;
+
+        private BigDecimal cashBalance;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.config;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/**
+ * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
+ *
+ * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
+ * faltar por completo.
+ */
+@Data
+@Component
+@ConfigurationProperties(prefix = "authorization")
+public class AuthorizationProperties {
+
+    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
+    private long lockWaitMs = 10_000L;
+
+    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
+    private long replyValidityMs = 50_000L;
+
+    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
+    private int acceptedSize = 500;
+
+    /**
+     * Nome da fila de requisição monitorada pelo gatilho (EXT-1, D-4): o lançador verifica, sem consumir, se há
+     * solicitações nela e, havendo, inicia um ciclo com essa fila no gatilho. O ciclo só usa a fila do gatilho,
+     * nunca esta propriedade (AC-8).
+     */
+    private String requestQueue = "AUTH.REQUEST";
+
+    /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
+    private int maxConcurrentCycles = 1;
+
+    /** Intervalo, em ms, entre as verificações do gatilho (D-4); padrão 1 000. */
+    private long triggerCheckIntervalMs = 1_000L;
+
+    /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
+    private String triggerData = "";
+
+    /**
+     * Nome da fila de eventos de autorização com indicadores de fraude (EVT-1, feature 004, D-2), lida pelo
+     * {@code JmsFraudEventListener}; padrão AUTH.FRAUD.EVENT.
+     */
+    private String fraudEventQueue = "AUTH.FRAUD.EVENT";
+
+    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
+    private boolean receiverEnabled = false;
+
+    /**
+     * Endereço do menu principal da Security &amp; Navigation devolvido por PF3 e BACK_TO_MENU na consulta de conta e
+     * resumo de autorizações (feature 007, D-9); padrão {@code /menu}, a página substituta do componente web.
+     */
+    private String mainMenuUrl = "/menu";
+}
+```
+
+### api/src/main/resources/application.properties
+```python
+spring.application.name=demo
+
+# =================================================================
+# DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your PostgreSQL database
+# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
+# spring.datasource.username=postgres
+# spring.datasource.password=adminadmin
+# spring.datasource.driver-class-name=org.postgresql.Driver
+
+# =================================================================
+# H2 DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your H2 database
+spring.datasource.url=jdbc:h2:mem:testdb
+spring.datasource.driver-class-name=org.h2.Driver
+spring.h2.console.enabled=true
+
+# =================================================================
+# JPA/HIBERNATE CONFIGURATION
+# =================================================================
+# Hibernate ddl auto (validate in production, create-drop for dev/test)
+spring.jpa.hibernate.ddl-auto=validate
+# Show SQL statements in logs (set to false in production)
+spring.jpa.show-sql=true
+# Format SQL statements for better readability
+spring.jpa.properties.hibernate.format_sql=true
+# PostgreSQL dialect
+# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
+# Database platform
+# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
+
+# =================================================================
+# FLYWAY CONFIGURATION
+# =================================================================
+# Flyway migration locations
+spring.flyway.locations=classpath:db/migration
+# Create flyway_schema_history table if it doesn't exist
+spring.flyway.baseline-on-migrate=true
+# Enable flyway
+spring.flyway.enabled=true
+
+# =================================================================
+# LOGGING CONFIGURATION
+# =================================================================
+# Root logging level
+logging.level.root=INFO
+# Application specific logging
+logging.level.com.example.demo=DEBUG
+# Hibernate SQL logging
+logging.level.org.hibernate.SQL=DEBUG
+logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
+
+# =================================================================
+# SERVER CONFIGURATION
+# =================================================================
+# Server port (default is 8080)
+server.port=8080
+# Context path (optional, adds prefix to all endpoints)
+# server.servlet.context-path=/api
+
+# =================================================================
+# ACTUATOR CONFIGURATION
+# =================================================================
+# Enable all actuator endpoints
+management.endpoints.web.exposure.include=*
+# Actuator base path
+management.endpoints.web.base-path=/actuator
+# Show detailed health information
+management.endpoint.health.show-details=always
+
+# =================================================================
+# DEVELOPMENT CONFIGURATION (remove in production)
+# =================================================================
+# Enable DevTools
+spring.devtools.restart.enabled=true
+# Live reload
+spring.devtools.livereload.enabled=true
+
+# =================================================================
+# SWAGGER CONFIGURATION
+# =================================================================
+springdoc.api-docs.path=/api-docs
+springdoc.swagger-ui.path=/swagger-ui.html
+springdoc.swagger-ui.enabled=true
+springdoc.show-actuator=false
+
+# =================================================================
+# AUTHORIZATION CONFIGURATION (feature 001)
+# =================================================================
+# Time to wait for the pending authorization summary when another processing holds the lock (ms)
+authorization.lock-wait-ms=10000
+# Validity of the reply message on the reply queue; replies are non-persistent (ms)
+authorization.reply-validity-ms=50000
+# Accepted size of an inbound request, in characters
+authorization.accepted-size=500
+# Name of the request queue monitored by the trigger (feature 002): when it has requests, a cycle is started
+authorization.request-queue=AUTH.REQUEST
+# The cycle launcher and the JMS adapters do not start on their own unless enabled
+authorization.receiver-enabled=false
+
+# =================================================================
+# AUTHORIZATION CYCLE CONFIGURATION (feature 002)
+# =================================================================
+# Maximum number of cycles running at the same time on the monitored queue
+authorization.max-concurrent-cycles=1
+# Interval between the trigger checks of the monitored queue (ms)
+authorization.trigger-check-interval-ms=1000
+# Trigger data carried to the cycle (no other use); empty by default
+authorization.trigger-data=
+
+# =================================================================
+# FRAUD EVENT CONFIGURATION (feature 004)
+# =================================================================
+# Name of the queue that receives the authorization events with fraud indicators (read only when the receiver is enabled)
+authorization.fraud-event-queue=AUTH.FRAUD.EVENT
+
+# =================================================================
+# FRAUD MARKING SECURITY CONFIGURATION (feature 005)
+# =================================================================
+# JWKS of the corporate identity provider that signs the tokens of POST /api/fraud-markings (scope fraud-marking).
+# The default does not resolve (".invalid" TLD): the decoder is lazy, so the context starts without network;
+# set FRAUD_MARKING_JWK_SET_URI in the deployment.
+spring.security.oauth2.resourceserver.jwt.jwk-set-uri=${FRAUD_MARKING_JWK_SET_URI:https://identity-provider.invalid/.well-known/jwks.json}
+
+# =================================================================
+# ACCOUNT AND AUTHORIZATION SUMMARY VIEW CONFIGURATION (feature 007)
+# =================================================================
+# Address of the main menu returned by PF3 / BACK_TO_MENU; the default is the substitute page of the web component
+authorization.main-menu-url=${MAIN_MENU_URL:/menu}
+```
+
+### api/src/main/java/com/example/demo/service/AuthorizationListRowFormatter.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthorizationListService.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AccountAuthorizationSummaryService.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/java/com/example/demo/controller/AccountAuthorizationSummaryController.java
+```python
+// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes
+package com.example.demo.controller;
+
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.example.demo.dto.AuthorizationSummaryInteractionDto;
+import com.example.demo.dto.AuthorizationSummaryScreenDto;
+import com.example.demo.service.AccountAuthorizationSummaryService;
+
+import lombok.RequiredArgsConstructor;
+
+/**
+ * Operação {@code interact-account-authorization-summary} (API-1): processa uma interação da consulta de conta e
+ * resumo de autorizações pendentes (ENTER, PF3, BACK_TO_MENU ou PF1 a PF12) e devolve a forma da tela.
+ *
+ * <p>O controlador só delega ao {@link AccountAuthorizationSummaryService}, que valida e consulta. O status HTTP
+ * acompanha o resultado (200, 404, 422 ou 503); o corpo é sempre o {@link AuthorizationSummaryScreenDto}. A
+ * autenticação e a permissão (401 e 403, D-8) são da cadeia de segurança, antes deste método.
+ */
+@RestController
+@RequiredArgsConstructor
+public class AccountAuthorizationSummaryController {
+
+    private final AccountAuthorizationSummaryService accountAuthorizationSummaryService;
+
+    /**
+     * Processa uma interação da consulta.
+     *
+     * @param request a ação e o ID da conta como digitado; pode ser nulo (tratado como tecla inválida)
+     * @return a forma da tela, com o status HTTP do resultado
+     */
+    @PostMapping(value = "/api/account-authorization-summary/interactions",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AuthorizationSummaryScreenDto> interactAccountAuthorizationSummary(
+            @RequestBody(required = false) AuthorizationSummaryInteractionDto request) {
+        AuthorizationSummaryScreenDto screen = accountAuthorizationSummaryService.interact(request);
+        return ResponseEntity.status(screen.getHttpStatus()).body(screen);
+    }
+}
+```
+
+### api/src/test/java/com/example/demo/authorization/AccountAuthorizationSummaryAcceptanceTest.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### web/src/types/authorization-summary.ts
+```python
+// Tipos da operação interact-account-authorization-summary (API-1 da 007).
+// Espelham os DTOs do api: nomes em snake_case e campo sem valor omitido (opcional).
+
+export type AuthorizationSummaryAction =
+  | 'ENTER'
+  | 'PF3'
+  | 'BACK_TO_MENU'
+  | 'PF1'
+  | 'PF2'
+  | 'PF4'
+  | 'PF5'
+  | 'PF6'
+  | 'PF7'
+  | 'PF8'
+  | 'PF9'
+  | 'PF10'
+  | 'PF11'
+  | 'PF12';
+
+export interface AuthorizationSummaryInteraction {
+  action: AuthorizationSummaryAction;
+  // Texto como digitado, sem tratamento.
+  account_id: string;
+}
+
+export interface AuthorizationSummaryNavigation {
+  target: 'main_menu';
+  url: string;
+}
+
+export interface AuthorizationSummaryCustomer {
+  customer_id?: number;
+  name?: string;
+  address_line_1?: string;
+  address_line_2?: string;
+  phone?: string;
+}
+
+export interface AuthorizationSummaryAccount {
+  account_id?: number;
+  credit_limit?: number;
+  cash_credit_limit?: number;
+}
+
+export interface AuthorizationSummaryTotals {
+  approved_auth_count?: number;
+  approved_auth_amount?: number;
+  declined_auth_count?: number;
+  declined_auth_amount?: number;
+  credit_balance?: number;
+  cash_balance?: number;
+}
+
+export type AuthorizationSummaryErrorCode =
+  | 'account_id_required'
+  | 'account_id_not_numeric'
+  | 'account_id_invalid_length'
+  | 'invalid_key'
+  | 'account_not_found_in_xref'
+  | 'account_not_found'
+  | 'customer_not_found'
+  | 'xref_unavailable'
+  | 'account_unavailable'
+  | 'customer_unavailable'
+  | 'summary_unavailable';
+
+// Corpo de 200, 404, 422 e 503.
+export interface AuthorizationSummaryScreen {
+  account_id?: string;
+  message?: string;
+  error_code?: AuthorizationSummaryErrorCode;
+  focus_field?: 'account_id';
+  navigation?: AuthorizationSummaryNavigation;
+  customer?: AuthorizationSummaryCustomer;
+  account?: AuthorizationSummaryAccount;
+  summary?: AuthorizationSummaryTotals;
+}
+
+// Corpo de 401 e 403.
+export interface AuthorizationSummaryAccessError {
+  status: 'F';
+  code: 'unauthenticated' | 'forbidden';
+  message?: string;
+}
+
+export type AuthorizationSummaryResponseBody =
+  | AuthorizationSummaryScreen
+  | AuthorizationSummaryAccessError;
+
+// O que o serviço devolve: o corpo recebido e o status, sem lançar erro nos status da API-1.
+export interface AuthorizationSummaryResult {
+  data: AuthorizationSummaryResponseBody;
+  status: number;
+}
+```
+
+### web/src/app/authorization-summary/page.tsx
+(omitted: exceeds the context cap; read the file if you need it)
+
+### web/src/app/authorization-detail/page.tsx
+(does not exist yet: it will be created)
