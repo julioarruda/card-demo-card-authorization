@@ -318,6 +318,7 @@ class PendingAuthorizationListAcceptanceTest {
     void test_ac4_sem_dados_da_conta_ou_sem_resumo_nao_exibe_lista() {
         // ID inválido (007)
         displayBasePage1();
+        detailReader.clearCalls();
         HttpResult invalidId = enter("123");
         assertThat(invalidId.status()).as("corpo: %s", invalidId.raw()).isEqualTo(422);
         assertThat(invalidId.body().path("error_code").asText()).isEqualTo("account_id_invalid_length");
@@ -325,6 +326,7 @@ class PendingAuthorizationListAcceptanceTest {
 
         // Conta não encontrada (007)
         displayBasePage1();
+        detailReader.clearCalls();
         HttpResult notFound = enter(UNKNOWN_ACCOUNT);
         assertThat(notFound.status()).as("corpo: %s", notFound.raw()).isEqualTo(404);
         assertThat(notFound.body().path("error_code").asText()).isEqualTo("account_not_found_in_xref");
@@ -332,6 +334,7 @@ class PendingAuthorizationListAcceptanceTest {
 
         // Erro de sistema (007)
         displayBasePage1();
+        detailReader.clearCalls();
         masterData.failGetAccount();
         HttpResult failure = enter(ACCOUNT);
         masterData.clearFailures();
@@ -341,6 +344,7 @@ class PendingAuthorizationListAcceptanceTest {
 
         // Dados da conta sem Resumo: a mensagem da 007 continua
         displayBasePage1();
+        detailReader.clearCalls();
         jdbc.update("DELETE FROM pending_authorization_detail WHERE account_id = ?", ACCOUNT_ID);
         jdbc.update("DELETE FROM pending_authorization_summary WHERE account_id = ?", ACCOUNT_ID);
         HttpResult noSummary = enter(ACCOUNT);

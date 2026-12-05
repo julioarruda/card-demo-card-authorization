@@ -110,6 +110,38 @@
     ],
     "reason": "O teste de AC-4 espera nenhuma leitura da lista quando a conta não tem dados ou não tem Resumo, mas conta 1 leitura. A evidência não mostra se é o serviço da T-09 que lê a lista sem Resumo ou se o teste da T-01 conta uma leitura de um passo anterior por não zerar o contador. Antes de decidir quem corrige, peço um diagnóstico.",
     "stopped": null,
-    "cost_usd": 0.113
+    "cost_usd": 0.113,
+    "outcome": "diagnosed",
+    "diagnosis": [
+      {
+        "task": "DIAG-1-1",
+        "agent": "backend",
+        "text": "**Cause:** The failing count comes from the test's own preparation step, not from the service. Line 320 calls `displayBasePage1()`, which does an ENTER with the base account and reads page 1 of the list. The counter on `ScriptedPendingAuthorizationDetailReader` is not cleared before the AC-4 query at line 321. So `assertNoListAndNothingReadThenSelectionRefused` (line 1187) sees that earlier read as `pageReadCalls() == 1`.\n\n**Evidence:**\n- **Scenario:** The failure is at line 324, in the first scenario, invalid ID `\"123\"`. The ENTER with `\"123\"` precedes it and is answered with 422 `account_id_invalid_length` and no `authorization_list`. The test's request/response log shows exactly this, and the assertion at line 1186 passed.\n- **Service:** `AccountAuthorizationSummaryService.interact` (lines 112–122) reads nothing for that ENTER.\n  - `select` is called first (line 115).\n  - `discardOnNewConsultation` follows (line 120).\n  - `consult` returns at lines 141–144, on the ID validation failure, before any lookup.\n  - The only call that reads the list is `displayFirstPage` at line 192, and it sits inside `if (summary.isPresent())` (line 190). That branch is reached only after the xref, account, customer and summary steps have all succeeded.\n  - So with an invalid ID, a missing account, a system error or no Summary, the service never asks for page 1. This matches AC-4.\n- **Counter:** `ScriptedPendingAuthorizationDetailReader.clearCalls()` runs only in `reset()` before each test and when the tests call it explicitly. `displayBasePage1()` (lines 1026–1028) does not call it. The test never clears it between line 320 and line 324.\n- **Same flaw later:** The helper also asserts `detailReader.readCalls() == 0` at line 1190. `readCalls()` is `pageReads + keyReads`, so it counts the same stale read. The other scenarios call `displayBasePage1()` at lines 327, 334 and 343 and then use the same helper at lines 331, 340 and 352. They would fail the same way once the first one is fixed.\n\n**Fix:** This is a test fix (T-01, tester), and the service (T-09) stays as it is.\n- **Where:** In `test_ac4_...`, call `detailReader.clearCalls()` right after each `displayBasePage1()` (lines 320, 327, 334, 343), before the query being checked.\n- **Why not in the helper:** Do not put the clear inside `displayBasePage1()` itself. Other tests use it and then count reads, for example the `isEqualTo(1)` checks at lines 422, 699 and 717.\n- **Alternative:** Add a `displayBasePage1ThenClearCalls()` helper (or similar) and use it in this test.\n- **Optional:** The `detailReader.clearCalls()` at the start of `assertNoListAndNothingReadThenSelectionRefused` would be wrong, because it would hide reads made by the query being checked.\n\n**Confidence:** high. The reading is based on the service and test code plus the logged output. I did not run `mvn -q test` again, because the log already shows the failing step. Rerunning after adding `clearCalls()` to the four scenarios would settle it."
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "at": "2026-12-05T13:31:52+00:00",
+    "step": "implement",
+    "kind": "verification",
+    "tasks": [
+      "T-01"
+    ],
+    "signature": "9d96c60627867b7a",
+    "run": "2026-12-05T12:42:26+00:00",
+    "actions": [
+      {
+        "task": "T-01",
+        "action": "again",
+        "agent": "tester",
+        "instruction": "O teste `PendingAuthorizationListAcceptanceTest.test_ac4_sem_dados_da_conta_ou_sem_resumo_nao_exibe_lista` falha com [nenhuma leitura da lista nesta consulta] expected 0 but was 1. O diagnóstico mostrou que o erro é do próprio teste. A leitura contada vem do passo de preparação `displayBasePage1()` (linha 320): ele faz ENTER na conta-base e lê a página 1, e o contador do `ScriptedPendingAuthorizationDetailReader` não é zerado antes da consulta verificada. O serviço não lê a lista com ID inválido, sem conta ou sem Resumo, e não deve mudar. Correção: em `test_ac4_...`, chamar `detailReader.clearCalls()` logo depois de cada `displayBasePage1()` (linhas 320, 327, 334 e 343) e antes da consulta que é verificada. Outra opção é criar um helper `displayBasePage1ThenClearCalls()` e usá-lo só nesse teste. NÃO coloque o clear dentro de `displayBasePage1()`, porque outros testes contam leituras depois dele (`isEqualTo(1)` nas linhas 422, 699 e 717). NÃO coloque o clear no início de `assertNoListAndNothingReadThenSelectionRefused`, porque isso esconderia leituras da própria consulta. Mantenha as asserções de AC-4 como estão. Altere apenas o arquivo do teste e rode `mvn -q test` no `api`: os 24 testes desta funcionalidade e os de 001 a 007 devem passar.",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "O teste de AC-4 falha porque conta 1 leitura da lista onde espera 0. Essa leitura vem de um passo de preparação do próprio teste, e não do serviço. O diagnóstico confirmou com evidência que o serviço só lê a lista quando há Resumo. O defeito está no teste de aceitação (T-01): ele não zera o contador entre o passo de preparação e a consulta verificada. Por isso a tarefa volta ao tester com a correção que o diagnóstico propôs: zerar o contador nos quatro cenários do teste de AC-4, sem mexer no helper que outros testes usam.",
+    "stopped": null,
+    "cost_usd": 0.121
   }
 ]
