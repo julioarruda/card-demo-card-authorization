@@ -1,0 +1,84 @@
+# Contratos de 011-purge-de-autorizacoes-expiradas
+# O purge é uma execução em lote do componente api, sem interação com usuário (BR-1, NFR-3): não expõe nem consome API,
+# não publica nem consome eventos e não troca dados com outro sistema (NFR-2). É disparado ao iniciar a aplicação com o
+# perfil Spring "purge" e recebe por execução o prazo de expiração e as frequências de confirmação e de mensagem como
+# propriedades (authorization.purge.expiry-days, authorization.purge.commit-frequency,
+# authorization.purge.progress-message-frequency), lidas como texto e validadas pelo próprio purge (BR-4, BR-9, BR-10).
+# O código de retorno do processo é 0 no fim normal e 16 em falha (BR-7, BR-8).
+# Usa só tabelas existentes, sem mudança de esquema e sem migração (NFR-1): exclui linhas de pending_authorization_detail
+# (ENT-2) e de pending_authorization_summary (ENT-1), altera no resumo só as contagens e os valores de aprovadas e de
+# recusadas e grava error_log (ENT-3) só nas falhas e nas mensagens de acompanhamento.
+format: contracts-1
+database: postgresql
+
+apis: []
+
+events: []
+
+shapes: {}
+
+stores:
+  - entity: ENT-1
+    table: pending_authorization_summary
+    source: api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql
+    columns:
+      - {name: account_id, type: bigint, primary_key: true, attribute: "ID da conta"}
+      - {name: customer_id, type: bigint, nullable: false, description: "Não muda pelo purge (AC-6)."}
+      - {name: credit_limit, type: "numeric(12,2)", nullable: false, description: "Não muda pelo purge (AC-6)."}
+      - {name: cash_limit, type: "numeric(12,2)", nullable: false, description: "Não muda pelo purge (AC-6)."}
+      - {name: credit_balance, type: "numeric(15,2)", nullable: false, description: "Não muda pelo purge (AC-6)."}
+      - {name: cash_balance, type: "numeric(15,2)", nullable: false, description: "Não muda pelo purge (AC-6)."}
+      - {name: approved_auth_count, type: integer, nullable: false, attribute: "contagem de aprovadas", description: "Diminuída em 1 por detalhe aprovado excluído (BR-5)."}
+      - {name: approved_auth_amount, type: "numeric(15,2)", nullable: false, attribute: "valor aprovado", description: "Diminuído do valor aprovado de cada detalhe aprovado excluído (BR-5)."}
+      - {name: declined_auth_count, type: integer, nullable: false, attribute: "contagem de recusadas", description: "Diminuída em 1 por detalhe recusado excluído (BR-5)."}
+      - {name: declined_auth_amount, type: "numeric(15,2)", nullable: false, attribute: "valor recusado", description: "Diminuído do valor da transação de cada detalhe recusado excluído (BR-5)."}
+  - entity: ENT-2
+    table: pending_authorization_detail
+    source: api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: account_id, type: bigint, nullable: false, references: pending_authorization_summary.account_id, attribute: "conta"}
+      - {name: authorization_date, type: date, nullable: false, attribute: "data da autorização"}
+      - {name: authorization_time, type: "char(9)", nullable: false, attribute: "hora da autorização", description: "Só ordena a leitura dos detalhes; não entra na idade (BR-2)."}
+      - {name: original_auth_date, type: "varchar(500)", nullable: false, description: "Não lida pelo purge."}
+      - {name: original_auth_time, type: "varchar(500)", nullable: false, description: "Não lida pelo purge."}
+      - {name: card_number, type: "char(16)", nullable: false, description: "Nunca lida pelo purge (NFR-3)."}
+      - {name: transaction_id, type: "varchar(500)", nullable: false, description: "Não lida pelo purge."}
+      - {name: transaction_amount, type: "numeric(12,2)", nullable: false, attribute: "valor da transação"}
+      - {name: auth_response_code, type: "char(2)", nullable: false, attribute: "código de resposta (PAAUTHRESPCODE)"}
+      - {name: auth_response_reason, type: "char(4)", nullable: false, description: "Não lida pelo purge."}
+      - {name: approved_amount, type: "numeric(12,2)", nullable: false, attribute: "valor aprovado (PAAPPROVEDAMT)"}
+      - {name: match_status, type: "char(1)", nullable: false, description: "Não lida nem alterada pelo purge (DEC-0194)."}
+      - {name: credit_limit, type: "numeric(12,2)", nullable: false, description: "Não lida pelo purge."}
+      - {name: credit_balance, type: "numeric(15,2)", nullable: false, description: "Não lida pelo purge."}
+      - {name: auth_type, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: card_expiry_date, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: message_type, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: message_source, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: processing_code, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: merchant_category_code, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: acquirer_country_code, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: pos_entry_mode, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: merchant_id, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: merchant_name, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: merchant_city, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: merchant_state, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: merchant_zip, type: "varchar(500)", nullable: true, description: "Não lida pelo purge."}
+      - {name: auth_fraud, type: "char(1)", nullable: true, description: "Não lida pelo purge; autorizações com fraude são tratadas como as demais (fora do escopo)."}
+      - {name: fraud_report_date, type: date, nullable: true, description: "Não lida pelo purge."}
+  - entity: ENT-3
+    table: error_log
+    source: api/src/main/resources/db/migration/V2__Create_error_log_table.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: log_date, type: date, nullable: false}
+      - {name: log_time, type: "char(9)", nullable: false}
+      - {name: program_id, type: "varchar(8)", nullable: false, description: "O de ErrorLogService, sem mudança."}
+      - {name: transaction_id, type: "varchar(4)", nullable: false, description: "O de ErrorLogService, sem mudança."}
+      - {name: location_code, type: "char(4)", nullable: false, description: "P001 a P006 nas falhas, P007 na mensagem de acompanhamento e P008 na mensagem de término anormal."}
+      - {name: level, type: "varchar(8)", nullable: false, attribute: "nível", description: "CRITICAL (crítico) nas falhas P001 a P006; INFO (informação), valor novo do enum sem mudança de coluna, em P007 e P008."}
+      - {name: subsystem, type: "varchar(4)", nullable: false}
+      - {name: error_code_1, type: "varchar(100)", nullable: true, attribute: "descrição técnica da falha", description: "SQLState da primeira SQLException da cadeia, se houver, e os nomes simples das classes da exceção e da causa raiz; nunca a mensagem da exceção."}
+      - {name: error_code_2, type: "varchar(100)", nullable: true, description: "O total de resumos lidos (summaries_read=<n>) em P001, P006 e P007, ou o total de detalhes lidos (details_read=<n>) em P002; vazio nos demais."}
+      - {name: message, type: "varchar(50)", nullable: false, attribute: "mensagem"}
+      - {name: event_key, type: "varchar(500)", nullable: true, description: "O ID da conta do resumo em processamento (em P001 e P007, o do último resumo lido com sucesso); vazio em P008 e quando nenhum resumo foi lido."}
