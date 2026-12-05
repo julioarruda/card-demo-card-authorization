@@ -185,6 +185,7 @@
     ],
     "reason": "A revisão encontrou dois problemas no web e nenhum no api. Os dois se resolvem com as tarefas que já são donas dos arquivos. - **R-1 (alto):** a tela de resumo grava a autorização escolhida com uma chave, e a página do detalhe lê com outra. Por isso a seleção nunca é encontrada e AC-18 não funciona. A T-12 passa a ler a mesma chave que a tela de resumo grava. - **R-2 (médio):** o contrato aprovado define o número da linha selecionada como inteiro, mas o web envia texto. A T-10 corrige o tipo e a T-11 corrige o envio. Nenhuma dessas correções muda o contrato.",
     "stopped": null,
-    "cost_usd": 0.1293
+    "cost_usd": 0.1293,
+    "outcome": "fixed"
   }
 ]

@@ -12,11 +12,11 @@
           "fix": "Usar a mesma chave nas duas páginas, de preferência numa constante exportada de um único módulo (por exemplo, em web/src/types/authorization-summary.ts ou num pequeno web/src/lib/authorization-session.ts) e importada pelas duas telas. Por exemplo, 'authorization-summary.selected-authorization' nas duas. Depois, refazer a verificação manual de T-12: S na linha 2 da página 2 mostra a conta 12345678901, a chave de A7 e 'TX0000000007', e 'Voltar à lista' volta à página 2 com A6 a A10 e o cabeçalho.",
           "origin": "change",
           "pattern": false,
-          "status": "open",
+          "status": "resolved",
           "first_round": 1,
           "last_round": 1,
-          "resolved_round": null,
-          "resolution": "",
+          "resolved_round": 2,
+          "resolution": "web/src/app/authorization-summary/page.tsx:50 e web/src/app/authorization-detail/page.tsx:11 usam agora a mesma chave, 'authorization-summary.selected-authorization'. Com isso, o substituto lê a seleção gravada pela tela de resumo e volta com ?resume=1.",
           "needs_person": false
         },
         {
@@ -29,11 +29,11 @@
           "fix": "Declarar `row: number` em AuthorizationRowSelection e enviar `row: row.row_number` em page.tsx. O api já aceita inteiros, e o contrato não muda.",
           "origin": "change",
           "pattern": false,
-          "status": "open",
+          "status": "resolved",
           "first_round": 1,
           "last_round": 1,
-          "resolved_round": null,
-          "resolution": "",
+          "resolved_round": 2,
+          "resolution": "web/src/types/authorization-summary.ts:25 declara `row: number;` e web/src/app/authorization-summary/page.tsx:232 envia `row: row.row_number`, como o contrato define (RowSelection.row, integer).",
           "needs_person": false
         }
       ],
@@ -50,6 +50,19 @@
           ],
           "resolved": [],
           "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-05T13:46:44+00:00",
+          "commit": "5ed29c0ea7b7822812a377d19327cda978933fde",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [
+            "R-1",
+            "R-2"
+          ],
+          "incremental": true
         }
       ]
     }
