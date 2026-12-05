@@ -35,7 +35,7 @@ public class PurgeParametersResolver {
                 parse(expiryDays, "[0-9]{1,2}", 99, DEFAULT_EXPIRY_DAYS),
                 parse(checkpointFrequency, "[0-9]{1,5}", 99_999, DEFAULT_CHECKPOINT_FREQUENCY),
                 parse(checkpointDisplayFrequency, "[0-9]{1,5}", 99_999, DEFAULT_CHECKPOINT_DISPLAY_FREQUENCY),
-                "Y".equals(debug));
+                "Y".equals(debug) ? "Y" : "N");
     }
 
     /** O número de {@code raw} se ele casa com o formato e vai de 1 a {@code max}; senão o padrão. */

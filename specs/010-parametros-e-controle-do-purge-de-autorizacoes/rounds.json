@@ -57,5 +57,38 @@
       }
     ],
     "cost_usd": 0.1239
+  },
+  {
+    "round": 1,
+    "at": "2026-12-05T19:31:19+00:00",
+    "step": "implement",
+    "kind": "review",
+    "tasks": [
+      "T-02",
+      "T-04"
+    ],
+    "signature": "a7d7b97809c4e9c2",
+    "run": "2026-12-05T18:46:05+00:00",
+    "actions": [
+      {
+        "task": "T-02",
+        "action": "again",
+        "agent": "developer",
+        "instruction": "Achado R-1 da revisão: em api/src/main/java/com/example/demo/dto/PurgeParametersDto.java o campo `debug` é `boolean`, mas o contrato aprovado (shapes.PurgeEffectiveParameters.debug) é string com enum [\"Y\",\"N\"]. Troque o campo para `String debug` (valor \"Y\" ou \"N\"; padrão \"N\"), com getter/setter de String, e mantenha um método derivado `public boolean isDebug() { return \"Y\".equals(debug); }` para que AuthorizationPurgeService (trace) e os testes que usam `isDebug()` continuem compilando sem mudança. Cuidado com conflito de getters se usar Lombok: o `getDebug()` devolve String e o `isDebug()` é escrito à mão. Não mexa em outros arquivos. Rode `mvn -q test` em `api` para conferir que a suíte compila e passa.",
+        "files": [],
+        "llm_class": "fast"
+      },
+      {
+        "task": "T-04",
+        "action": "again",
+        "agent": "backend",
+        "instruction": "Achado R-1 da revisão: depois que a T-02 tornar `PurgeParametersDto.debug` uma String \"Y\"/\"N\" (com `isDebug()` derivado), ajuste api/src/main/java/com/example/demo/service/PurgeParametersResolver.java (linha ~38, `\"Y\".equals(debug)`) para preencher o DTO com \"Y\" só quando o valor informado for exatamente \"Y\" e \"N\" em qualquer outro caso (vazio, nulo, \"y\", \" Y\", etc.), sem mensagem para valor inválido. Não altere padrões 5/5/10 nem as demais regras. Só os arquivos da T-04. Rode `mvn -q test` em `api` e confirme que os testes AC-1 a AC-12 e o restante da suíte passam.",
+        "files": [],
+        "llm_class": "fast"
+      }
+    ],
+    "reason": "A revisão encontrou (R-1, médio) que o indicador de debug efetivo está guardado como boolean, e não como a string \"Y\"/\"N\" definida no contrato aprovado. Para corrigir não é preciso mudar a spec nem o contrato: basta alinhar o código a eles. Por isso a correção fica com as tarefas donas dos arquivos citados. A T-02 muda o DTO e mantém um isDebug() derivado, para não quebrar o serviço nem os testes. A T-04 faz o resolver devolver \"Y\" só para \"Y\" exato e \"N\" em qualquer outro caso.",
+    "stopped": null,
+    "cost_usd": 0.0879
   }
 ]
