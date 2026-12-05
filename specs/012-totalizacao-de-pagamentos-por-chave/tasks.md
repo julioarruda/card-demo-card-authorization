@@ -11,7 +11,7 @@ Não há pré-requisito P-n:
 - A DEC-0207 substitui a DEC-0009 só para esta totalização. A 001 cita o domínio de pagamentos apenas em "Out of scope", sem critério nem regra, e nenhum teste de 001 a 011 depende disso (plano, "Impacto em funcionalidades entregues").
 - As mudanças em arquivos compartilhados (`ErrorLocation`, `DemoApplication`) são aditivas e não quebram testes de outra funcionalidade. As tarefas que mexem nesses arquivos, ou que acrescentam migração e entidades validadas em todos os contextos, rodam a suíte inteira.
 
-- [ ] **T-01** Escrever os testes de aceitação de AC-1 a AC-11, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 012-totalizacao-de-pagamentos-por-chave` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
+- [x] **T-01** Escrever os testes de aceitação de AC-1 a AC-11, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 012-totalizacao-de-pagamentos-por-chave` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
   - Criar o substituto `ScriptedPaymentTotalsStore` (`@Primary`, D-7):
     - delega ao bean `jpaPaymentTotalsStore`;
     - falha uma vez quando roteirizado: na n-ésima leitura de registro, sem chegar ao banco; na gravação de uma chave, depois de delegar, para forçar o *rollback* da transação da chave;
