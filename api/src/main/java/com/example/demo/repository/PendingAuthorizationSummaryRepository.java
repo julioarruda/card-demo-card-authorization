@@ -1,4 +1,5 @@
 // Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+// Feature: 011-purge-de-autorizacoes-expiradas
 package com.example.demo.repository;
 
 import com.example.demo.config.AuthorizationProperties;
@@ -6,6 +7,7 @@ import com.example.demo.entity.PendingAuthorizationSummary;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceContext;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -13,6 +15,9 @@ import java.util.Map;
 import java.util.Optional;
 import org.hibernate.Session;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -31,6 +36,27 @@ public interface PendingAuthorizationSummaryRepository extends JpaRepository<Pen
      * Lê o resumo da conta com {@code SELECT ... FOR UPDATE} e espera limitada; vazio se a conta não tem resumo.
      */
     Optional<PendingAuthorizationSummary> findByAccountIdForUpdate(Long accountId);
+
+    /** O próximo resumo do purge (011, D-5): o de menor conta maior que a dada. Sem bloqueio. */
+    Optional<PendingAuthorizationSummary> findFirstByAccountIdGreaterThanOrderByAccountIdAsc(Long accountId);
+
+    /**
+     * Subtrai os totais no resumo da conta (011, D-5), num {@code UPDATE} relativo que só toca as quatro colunas de
+     * totais. Devolve o número de linhas afetadas.
+     */
+    @Modifying
+    @Query("update PendingAuthorizationSummary s set s.approvedAuthCount = s.approvedAuthCount - :approvedCount,"
+            + " s.approvedAuthAmount = s.approvedAuthAmount - :approvedAmount,"
+            + " s.declinedAuthCount = s.declinedAuthCount - :declinedCount,"
+            + " s.declinedAuthAmount = s.declinedAuthAmount - :declinedAmount where s.accountId = :accountId")
+    int subtractTotals(@Param("accountId") Long accountId, @Param("approvedCount") int approvedCount,
+            @Param("approvedAmount") BigDecimal approvedAmount, @Param("declinedCount") int declinedCount,
+            @Param("declinedAmount") BigDecimal declinedAmount);
+
+    /** Exclui o resumo da conta (011, D-5). Devolve o número de linhas afetadas. */
+    @Modifying
+    @Query("delete from PendingAuthorizationSummary s where s.accountId = :accountId")
+    int deleteSummary(@Param("accountId") Long accountId);
 }
 
 /**

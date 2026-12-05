@@ -1,0 +1,28 @@
+{
+  "hash_profile": "adlc-hash-1",
+  "feature": "011-purge-de-autorizacoes-expiradas",
+  "graph_commit": "bed1fa1f6c7f3b00bc5a6af6a1651202b67e744e61d53bd5cac4472bb22da0e8",
+  "documents": {
+    "answers.md": "ad1a357dbf62552d21adbf2a45ffbd20606c877d59bfab8a962c8b5c385656c6",
+    "conformance.md": "7f0c57d872d485575b4dcdb61cfd393e4c50e7c18a1a4679f44d0dc448eeab79",
+    "contracts.yaml": "7896bdf2f6f3ae16b25abaffca5c68d8ef63cf4372a6c9f28352bef48c720314",
+    "plan.md": "df3205d0bbd4aa83780937c95df80a77997c65c877645c0b6fd6c26da7c0b9e7",
+    "request.md": "6e884afa490933cf325a109f16a5ef2947a925850bd5f3d26c3aa5c197be652f",
+    "spec.md": "c403d434cec4e8f03d1b225fbfbaa7ad20181bc6e65f9d8c27bc9907b50d3674",
+    "tasks.md": "e7d6baf96840e7455b6713807df76a849483442d4cabf4bdb2a8981f980e2f75"
+  },
+  "approvals": [
+    [
+      "delivery",
+      "24981e49188cd26277d473bb7c801ce705f2fd1614e85d1591c744200f2a7110"
+    ],
+    [
+      "plan",
+      "daf5db1a16493c3c79312365fbde6cfe2c78973b582e7d6967b15bb6b29886bf"
+    ],
+    [
+      "spec",
+      "e65d7d3eddc0514f522449bce4f12784b82b8dca9a7298e20b30e4a9f3caed8c"
+    ]
+  ]
+}

@@ -1,6 +1,7 @@
 package com.example.demo.enums;
 
 import static com.example.demo.enums.ErrorLevel.CRITICAL;
+import static com.example.demo.enums.ErrorLevel.INFO;
 import static com.example.demo.enums.ErrorLevel.WARNING;
 import static com.example.demo.enums.ErrorSubsystem.APP;
 import static com.example.demo.enums.ErrorSubsystem.CICS;
@@ -49,7 +50,17 @@ public enum ErrorLocation {
     // Feature 009: detalhe da autorizacao e marcacao de fraude pela tela; mensagem de ate 50 caracteres.
     W001("W001", "AUTH DETAIL VIEW READ FAILED", CRITICAL, DB),
     W002("W002", "AUTH DETAIL NEXT READ FAILED", CRITICAL, DB),
-    W003("W003", "AUTH DETAIL FRAUD MARK FAILED", CRITICAL, DB);
+    W003("W003", "AUTH DETAIL FRAUD MARK FAILED", CRITICAL, DB),
+
+    // Feature 011: purge das autorizacoes expiradas (plano, "Data model"); mensagem de ate 50 caracteres.
+    P001("P001", "PURGE SUMMARY READ FAILED", CRITICAL, DB),
+    P002("P002", "PURGE DETAIL READ FAILED", CRITICAL, DB),
+    P003("P003", "PURGE DETAIL DELETE FAILED", CRITICAL, DB),
+    P004("P004", "PURGE SUMMARY UPDATE FAILED", CRITICAL, DB),
+    P005("P005", "PURGE SUMMARY DELETE FAILED", CRITICAL, DB),
+    P006("P006", "PURGE COMMIT FAILED", CRITICAL, DB),
+    P007("P007", "PURGE COMMIT PROGRESS", INFO, APP),
+    P008("P008", "CBPAUP0C ABENDING", INFO, APP);
 
     private final String code;
     private final String message;

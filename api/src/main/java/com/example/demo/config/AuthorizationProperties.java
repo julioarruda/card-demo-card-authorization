@@ -61,4 +61,26 @@ public class AuthorizationProperties {
      * autorização (feature 009, D-10); padrão {@code /pending-authorizations}.
      */
     private String pendingAuthorizationListUrl = "/pending-authorizations";
+
+    /**
+     * Parâmetros do purge de autorizações pendentes expiradas (feature 011, D-4): {@code authorization.purge.*}.
+     */
+    private Purge purge = new Purge();
+
+    /**
+     * Parâmetros de uma execução do purge, como texto: o valor ausente, em branco ou fora de 1 a 99 vale o padrão
+     * ({@code PurgeParameters.resolve}). Padrão vazio.
+     */
+    @Data
+    public static class Purge {
+
+        /** Prazo de expiração, em dias (BR-4); vazio vale 5. */
+        private String expiryDays = "";
+
+        /** Frequência de confirmação, em resumos (BR-9); vazio vale 5. */
+        private String commitFrequency = "";
+
+        /** Frequência da mensagem de acompanhamento, em confirmações (BR-10); vazio vale 10. */
+        private String progressMessageFrequency = "";
+    }
 }

@@ -1,0 +1,112 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-05T20:44:55+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "491cb5f88dfc7574",
+    "reason": "T-01 vai para o tester: escreve os testes de aceitação, o substituto roteirizado e só a superfície que eles compilam. Usa a classe deep porque o roteiro com `beforeCommit` é sutil e os contratos da porta e do DTO são compartilhados. Na segunda onda, em paralelo e sem arquivos em comum: o vocabulário de erros (T-02, backend, fast), o acesso a dados (T-03, data) e os parâmetros (T-04, backend). Na terceira onda: o serviço (T-05, backend, deep, pela lógica de transação e de falhas) e o lançador (T-06, backend), que não compartilham arquivos. A T-07 não tem arquivos e fica com a plataforma.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Primeira linha do teste: `// Feature: 011-purge-de-autorizacoes-expiradas` e o slug no Javadoc da classe. Cubra AC-1 a AC-23, cada teste citando seu AC. `ScriptedPurgeStore` é `@Primary`, delega ao bean nomeado `jpaPurgeStore` (por `@Qualifier`), falha uma única vez em cada ponto roteirizado (n-ésimo resumo, n-ésima leitura de detalhe de uma conta, exclusão de detalhe por conta + data, gravação dos totais, exclusão do resumo), e roteiriza a falha da confirmação via `TransactionSynchronization.beforeCommit` depois do n-ésimo resumo; conte as chamadas e reinicie o roteiro entre os testes. Na parte de produção, crie só a superfície: a porta `PurgeStore` com as assinaturas exatas do plano, o `PurgeDetailDto` com construtor de todos os campos (sem número do cartão) e `ExpiredAuthorizationPurgeService` (`@Service`) com `public int run(String, String, String)` lançando `UnsupportedOperationException` e as constantes 0 e 16 — T-03 e T-05 dependem desses contratos. Rode `python -m adlc tests api`: os testes novos devem falhar (contexto sem `jpaPurgeStore`) e os de 001 a 009 continuar passando.",
+        "class": "deep"
+      },
+      {
+        "task": "T-02",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Adicione `ErrorLevel.INFO(\"Information\")`, só o caso `INFO -> log.info(...)` em `ErrorLogService.emit` (nada mais muda) e os códigos P001 a P008 em `ErrorLocation`, com mensagem, nível e subsistema exatamente como na tabela \"Data model\" do plano (P007 é o informativo de progresso). Sem migração. Os três arquivos são compartilhados: rode `python -m adlc tests api` e confirme que 001 a 009 continuam passando.",
+        "class": "fast"
+      },
+      {
+        "task": "T-03",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "Siga D-5. No resumo: `findFirstByAccountIdGreaterThanOrderByAccountIdAsc`, `subtractTotals` (`@Modifying`, UPDATE relativo só das quatro colunas de totais) e `deleteSummary` por `account_id`. Não toque em `findByAccountIdForUpdate` nem na `...Impl`. No detalhe: o primeiro e o próximo detalhe da conta em ordem crescente de (`authorization_date`, `authorization_time`), com JPQL `select new ...PurgeDetailDto(...)` (nome qualificado completo) e `Limit.of(1)`, e `deleteDetailById` `@Modifying`. Os métodos da 001 e da 009 ficam como estão. `JpaPurgeStore` deve ser o bean `jpaPurgeStore`, implementar a porta `PurgeStore` de T-01 sem mudar suas assinaturas, ter todos os métodos em `Propagation.MANDATORY`, lançar exceção quando exclusão ou UPDATE não afetar exatamente 1 linha, não engolir exceções e nunca ler o número do cartão. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "`PurgeParameters.resolve(String, String, String)` apara as pontas e aceita só dígitos ASCII (cuidado: `Character.isDigit` aceita outros dígitos Unicode) de 1 a 99. Caso contrário, usa os padrões 5, 5 e 10, nessa ordem (expiryDays, commitFrequency, progressMessageFrequency). Nunca lança exceção, nem com null, vazio, sinal ou valor que estoura int. Em `AuthorizationProperties`, crie o aninhado `purge` com três `String`, padrão vazio, sem mexer no resto. Em `application.properties`, crie a seção da 011 com as três chaves `authorization.purge.*` vazias. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-05",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Implemente `run` conforme D-3, D-6, D-7 e D-8, mantendo a assinatura e as constantes de T-01. Leia a data uma única vez com `LocalDate.now(clock)`. Use transação programática por grupo com `PlatformTransactionManager`, porque o `JpaPurgeStore` é MANDATORY. A idade é em dias corridos e a comparação com o prazo é estrita (`>`). Acumule o valor aprovado quando o código for `ResponseCode.APPROVED` e o valor da transação nos outros casos. No fim de cada resumo: se não sobrou detalhe, exclua o resumo; se algo foi excluído, chame `subtractTotals`. Confirme a cada grupo e no fim dos dados. Grave P007 a cada N confirmações de grupo; a confirmação final não conta, e uma falha ao gravar P007 não muda o processamento. Em qualquer falha: rollback, um único P001 a P006 com a conta, `error_code_1` com SQLState e classes (nunca a mensagem da exceção) e o total, seguido de P008 e retorno 16. O fim normal retorna 0. Inclua as falhas no commit, que chegam por `beforeCommit`. Rode `python -m adlc tests api` até AC-1 a AC-23 passarem.",
+        "class": "deep"
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "`ExpiredAuthorizationPurgeLauncher` é `@Component @Profile(\"purge\")`, `ApplicationRunner` e `ExitCodeGenerator`. Ele chama o serviço com os três textos de `AuthorizationProperties.getPurge()` e devolve o código guardado em `getExitCode()`. O `application-purge.properties` tem só `spring.main.web-application-type=none`. Em `DemoApplication.main`, chame `System.exit(SpringApplication.exit(context))` somente com o perfil `purge` ativo. Sem o perfil, o comportamento atual não muda. Rode `python -m adlc tests api`, incluindo `ApplicationDefaultContextTest`."
+      }
+    ],
+    "cost_usd": 0.1095
+  },
+  {
+    "round": 1,
+    "at": "2026-12-05T21:20:07+00:00",
+    "step": "implement",
+    "kind": "verification",
+    "tasks": [
+      "T-01"
+    ],
+    "signature": "78981b0d7039fddb",
+    "run": "2026-12-05T20:44:29+00:00",
+    "actions": [
+      {
+        "task": "DIAG-1-1",
+        "action": "diagnose",
+        "agent": "backend",
+        "instruction": "Descobrir por que o ApplicationContext de ExpiredAuthorizationPurgeAcceptanceTest não sobe (a primeira falha está em test_ac14_falha_na_leitura_do_terceiro_resumo_desfaz_e_retorna_16: 'Failed to load ApplicationContext', com a configuração aninhada PurgeS... da classe de teste). Rodar só essa classe com o comando de testes do componente api (`mvn -q test`, com -Dtest=ExpiredAuthorizationPurgeAcceptanceTest) e ler a causa raiz completa (o último 'Caused by'). Verificar em especial: se o bean `jpaPurgeStore` existe com esse nome (JpaPurgeStore em api/src/main/java/com/example/demo/repository/JpaPurgeStore.java) e se o ScriptedPurgeStore @Primary consegue recebê-lo por nome sem dependência circular nem ambiguidade de PurgeStore; se as consultas JPQL `select new PurgeDetailDto(...)` dos repositórios validam na inicialização (nome totalmente qualificado do DTO, construtor compatível com os tipos das colunas); se `subtractTotals`/`deleteSummary`/`deleteDetailById` têm queries válidas; se ExpiredAuthorizationPurgeService, PurgeParameters, AuthorizationProperties.purge ou o lançador com @Profile(\"purge\") quebram a criação de beans; e se a configuração aninhada do teste (perfil, propriedades, Clock) é a causa. Responder com a causa, a linha de erro que a prova, o arquivo e a tarefa do plano que o possui, e a correção que faria. Não mudar nada.",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "Todas as 23 falhas de aceitação vêm de um ApplicationContext que não sobe. A mensagem foi cortada antes do 'Caused by', então a causa não aparece: pode estar no teste ou no ScriptedPurgeStore (T-01), nas consultas JPQL ou no JpaPurgeStore (T-03), ou na ligação dos beans do serviço ou do lançador (T-04, T-05, T-06). Antes de decidir quem corrige, preciso de um diagnóstico que leia a causa raiz.",
+    "stopped": null,
+    "cost_usd": 0.1256,
+    "outcome": "diagnosed",
+    "diagnosis": [
+      {
+        "task": "DIAG-1-1",
+        "agent": "backend",
+        "text": "`; o log completo está em `.adlc/tests/api.log`.\n- Última causa (último `Caused by`, linhas 180 e 2088 do log): `NoSuchBeanDefinitionException: No qualifying bean of type 'org.springframework.security.config.annotation.web.builders.HttpSecurity' available`.\n- Acima dela: `UnsatisfiedDependencyException: Error creating bean with name 'securityFilterChain' defined in class path resource [com/example/demo/config/SecurityConfig.class] ... parameter 0`.\n- O relatório de falha diz: \"Parameter 0 of method securityFilterChain in com.example.demo.config.SecurityConfig required a bean of type 'HttpSecurity' that could not be found\".\n- O log mostra o contexto sendo criado como `AnnotationConfigApplicationContext` (não web) com perfis `\"test\", \"purge\"`.\n- `api/src/main/resources/application-purge.properties` tem uma única linha: `spring.main.web-application-type=none`. Ela foi criada por T-06 / D-2 do plano.\n- `SecurityConfig.java:41-42` é `@Bean SecurityFilterChain securityFilterChain(HttpSecurity http)`, sem nenhuma condição de web.\n- Antes dessa falha o log mostra Flyway (3 migrações), o `EntityManagerFactory` JPA e \"Found 4 JPA repository interfaces\" sem erro. A primeira exceção é a do `securityFilterChain`.\n- As demais perguntas não são a causa, mas só verifiquei o nome do bean:\n  - `JpaPurgeStore` é `@Component(\"jpaPurgeStore\")` (linha 19) e `ScriptedPurgeStore.DELEGATE_BEAN_NAME = \"jpaPurgeStore\"`, então o `@Qualifier` do teste casa pelo nome.\n  - Não li o serviço, o lançador nem as consultas JPQL, e as consultas só são validadas na criação dos repositórios, que não aparece no log.\n  - Como o contexto abortou em `securityFilterChain`, outros problemas ainda poderão aparecer depois de corrigir este.\n\n**Fix:** é trabalho de código de produção (`developer`), com T-06 como dona do problema. O mesmo erro derrubaria o lote real com `-Dspring.profiles.active=purge`, não só o teste.\n- Em `api/src/main/java/com/example/demo/config/SecurityConfig.java`, adicionar `@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)` na classe, para que a cadeia de segurança só exista com web. O arquivo é da feature 005; a mudança é só essa anotação e não altera o comportamento sem o perfil `purge`.\n- Depois de corrigir, rodar a classe de novo. Se surgir outra falha de bean no contexto não web (por exemplo outro bean que depende de web, como `GlobalExceptionHandler`/controllers, que não conferi), tratar do mesmo jeito.\n- Alternativa só de teste, menos fiel ao lote real: `properties = \"spring.main.web-application-type=servlet\"` no `@SpringBootTest`. Esconderia o defeito de produção, então não recomendo.\n\n**Confidence:** high para a causa da falha atual. Medium para \"esta é a única falha\", porque o contexto parou nessa primeira exceção e o resto não foi exercitado. A rodada seguinte, depois da correção, resolve isso.\n\nNão alterei nenhum arquivo. O Bash foi negado na segunda tentativa (inspeção com `cat`/`git status`), então li os arquivos com Read e Grep."
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "at": "2026-12-05T21:22:11+00:00",
+    "step": "implement",
+    "kind": "verification",
+    "tasks": [
+      "T-01"
+    ],
+    "signature": "78981b0d7039fddb",
+    "run": "2026-12-05T20:44:29+00:00",
+    "actions": [
+      {
+        "task": "FIX-2-1",
+        "action": "fix",
+        "agent": "backend",
+        "instruction": "Causa já diagnosticada (DIAG-1-1): com o perfil `purge` ativo, `application-purge.properties` (D-2) liga `spring.main.web-application-type=none`. Por isso o contexto sobe como `AnnotationConfigApplicationContext`, não web, e o `@Bean securityFilterChain(HttpSecurity http)` de `SecurityConfig` (feature 005) falha com `NoSuchBeanDefinitionException: HttpSecurity`. O mesmo erro derruba o lote real.\n\nCorreção, só neste arquivo:\n- Anotar a classe `SecurityConfig` com `@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)`, para que a cadeia de segurança, e qualquer outro bean da classe que dependa de web, só exista em aplicação web.\n- Não mudar nenhuma regra de segurança: em contexto web o comportamento da 005 fica idêntico, e nenhum teste de outra funcionalidade muda.\n- Não usar o atalho de forçar `web-application-type=servlet` no teste.\n\nDepois:\n1. Rodar `mvn -q test -Dtest=ExpiredAuthorizationPurgeAcceptanceTest` no `api` e ler o último 'Caused by' de qualquer nova falha de contexto. Se aparecer outro bean de web fora deste arquivo, relatar a causa exata (bean, arquivo, linha) sem mexer em outros arquivos.\n2. Rodar a suíte inteira com `mvn -q test`, para confirmar que os testes de 001 a 009, inclusive os de segurança da 005 e `ApplicationDefaultContextTest`, continuam passando.",
+        "files": [
+          "api/src/main/java/com/example/demo/config/SecurityConfig.java"
+        ],
+        "llm_class": ""
+      }
+    ],
+    "reason": "Os 23 testes de aceitação falham porque o ApplicationContext não sobe. O diagnóstico achou a causa no log: com o perfil `purge`, que o plano define como não web (D-2), a configuração de segurança da feature 005 pede `HttpSecurity`, e esse bean só existe em aplicação web. Nenhuma tarefa do plano é dona de `SecurityConfig`. Por isso a ação é um `fix` mínimo nesse arquivo: uma condição de aplicação web na classe, que não muda o comportamento web da 005 e também conserta o lote real. Se depois disso surgir outra falha de contexto, ela vai ser relatada com a causa exata.",
+    "stopped": null,
+    "cost_usd": 0.1289,
+    "outcome": "fixed"
+  }
+]

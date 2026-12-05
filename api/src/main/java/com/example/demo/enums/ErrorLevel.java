@@ -6,7 +6,8 @@ package com.example.demo.enums;
 public enum ErrorLevel {
 
     WARNING("Warning"),
-    CRITICAL("Critical");
+    CRITICAL("Critical"),
+    INFO("Information");
 
     private final String displayName;
 

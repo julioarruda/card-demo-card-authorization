@@ -1,0 +1,1 @@
+O sistema percorre os resumos e detalhes de autorizações pendentes e exclui os detalhes cuja idade em dias excede o prazo de expiração. Ao excluir, ajusta no resumo as contagens e valores aprovados ou recusados, e exclui o resumo quando não restam detalhes. Fim do banco encerra o processamento e falhas de leitura ou exclusão geram erro com abend.
