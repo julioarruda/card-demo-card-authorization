@@ -1,11 +1,14 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "008-lista-paginada-de-autorizacoes-pendentes",
-  "graph_commit": "dbfd79a67f17a7245e2f65682fba451a992e57c5648db832b972f99f994a92a8",
+  "graph_commit": "1ae03a7c7b6fcafd25fc7f551f7443936821c0464142ab6a910df870847f59b6",
   "documents": {
     "answers.md": "fa2cb94886a35e3e27078aaf7db01fffa3b02c79e61d13efb4d95305337d0edf",
+    "contracts.yaml": "197e1e973c25a6037d6b3d1bbeecabe3a91b776d109ab3eb4bcf6f99bb208acd",
+    "plan.md": "5239f7cd135fdd6db8ab24555258f2113df1fb198f23933e83524c16fe9d3370",
     "request.md": "ac938189ac44a443c06dc36e6d6c2854e86707a6aa1900a07f82511379181b84",
-    "spec.md": "b3145c6d4f0d134945b44352d70e8515556212c1832f9974716a4835a6bd1fdd"
+    "spec.md": "b3145c6d4f0d134945b44352d70e8515556212c1832f9974716a4835a6bd1fdd",
+    "tasks.md": "f3b6071d5ccb93d84610e51f1c854dfc11b496fd8eb69b72ba3dcb9d0c612beb"
   },
   "approvals": [
     [
