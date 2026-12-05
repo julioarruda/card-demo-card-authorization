@@ -1483,7 +1483,7 @@ public class JpaPendingAuthorizationDetailReader implements PendingAuthorization
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/AuthorizationListService.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/AccountAuthorizationSummaryService.java
 (omitted: exceeds the context cap; read the file if you need it)

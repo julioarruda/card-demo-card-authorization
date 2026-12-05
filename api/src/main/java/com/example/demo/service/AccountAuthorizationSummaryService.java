@@ -34,7 +34,8 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>PF3 e BACK_TO_MENU → {@link SummaryScreenOutcome#NAVIGATE_TO_MENU}, com o endereço
  *       {@code authorization.main-menu-url}, sem consultar nada (BR-9, D-9);</li>
  *   <li>qualquer outra tecla, ausente ou desconhecida → {@link SummaryScreenOutcome#INVALID_KEY}, sem consultar nada
- *       (BR-9);</li>
+ *       e sem tocar o estado da lista (BR-9; PF7, PF8, OPEN_SCREEN e RETURN_FROM_DETAIL são da feature 008 e vão ao
+ *       {@link AuthorizationListService});</li>
  *   <li>ENTER → valida o ID da conta na ordem de D-4 (BR-1) e só então consulta, nesta ordem, a referência cruzada
  *       pelo ID da conta, a conta, o cliente e o Resumo de autorizações pendentes (BR-2, D-5). O primeiro "não
  *       encontrado" ou a primeira falha técnica param a sequência, sem nova tentativa (BR-6).</li>
@@ -79,14 +80,24 @@ public class AccountAuthorizationSummaryService {
     private final PendingAuthorizationSummaryReader summaryReader;
     private final ErrorLogService errorLogService;
     private final AuthorizationProperties properties;
+    private final AuthorizationListService authorizationListService;
 
     /**
-     * Processa uma interação, como chegou.
+     * Processa uma interação, como chegou (feature 008: a lista de autorizações pendentes).
      *
+     * <ul>
+     *   <li>PF3 e BACK_TO_MENU: menu principal, como na 007;</li>
+     *   <li>PF7, PF8, OPEN_SCREEN e RETURN_FROM_DETAIL: {@link AuthorizationListService#navigate};</li>
+     *   <li>ENTER com linha marcada: a seleção; sem linha marcada: descarta o estado e consulta como na 007, e com
+     *       Resumo pede a página 1 da lista;</li>
+     *   <li>qualquer outra tecla, ausente ou desconhecida: "Tecla inválida.", sem tocar o estado.</li>
+     * </ul>
+     *
+     * @param userId  o usuário autenticado ({@code Authentication.getName()}), dono do estado de navegação
      * @param request a ação e o ID da conta como digitado; nulo é tratado como ação ausente (tecla inválida)
      * @return a forma da tela, com o resultado que dá o status HTTP; nunca nula
      */
-    public AuthorizationSummaryScreenDto interact(AuthorizationSummaryInteractionDto request) {
+    public AuthorizationSummaryScreenDto interact(String userId, AuthorizationSummaryInteractionDto request) {
         String rawAction = request == null ? null : request.getAction();
         String rawAccountId = request == null ? null : request.getAccountId();
 
@@ -94,10 +105,20 @@ public class AccountAuthorizationSummaryService {
         if (action != null && action.isNavigation()) {
             return navigateToMenu();
         }
+        if (action != null && (action.isListNavigation() || action == SummaryScreenAction.OPEN_SCREEN
+                || action == SummaryScreenAction.RETURN_FROM_DETAIL)) {
+            return authorizationListService.navigate(userId, action, rawAccountId);
+        }
         if (action != SummaryScreenAction.ENTER) {
             return screen(SummaryScreenOutcome.INVALID_KEY, rawAccountId, null);
         }
-        return consult(rawAccountId);
+        Optional<AuthorizationSummaryScreenDto> selection = authorizationListService.select(userId, rawAccountId,
+                request.getSelections());
+        if (selection.isPresent()) {
+            return selection.get();
+        }
+        authorizationListService.discardOnNewConsultation(userId);
+        return consult(userId, rawAccountId);
     }
 
     // ------------------------------------------------------------------ ação
@@ -116,7 +137,7 @@ public class AccountAuthorizationSummaryService {
     // ------------------------------------------------------------------ ENTER
 
     /** BR-1 e, com o ID válido, a sequência BR-2 com parada no primeiro "não encontrado" ou falha (D-5). */
-    private AuthorizationSummaryScreenDto consult(String rawAccountId) {
+    private AuthorizationSummaryScreenDto consult(String userId, String rawAccountId) {
         SummaryScreenOutcome invalid = validateAccountId(rawAccountId);
         if (invalid != null) {
             return screen(invalid, rawAccountId, null);
@@ -156,14 +177,30 @@ public class AccountAuthorizationSummaryService {
 
             SummaryScreenOutcome outcome = summary.isPresent() ? SummaryScreenOutcome.FOUND
                     : SummaryScreenOutcome.FOUND_WITHOUT_SUMMARY;
-            return AuthorizationSummaryScreenDto.builder()
-                    .accountId(rawAccountId)
-                    .message(outcome.message(rawAccountId, customerText))
-                    .customer(toCustomer(customer.get(), customerId))
-                    .account(account.get())
-                    .summary(summary.map(AccountAuthorizationSummaryService::toTotals).orElse(null))
-                    .outcome(outcome)
-                    .build();
+            AuthorizationSummaryScreenDto.AuthorizationSummaryScreenDtoBuilder found =
+                    AuthorizationSummaryScreenDto.builder()
+                            .accountId(rawAccountId)
+                            .message(outcome.message(rawAccountId, customerText))
+                            .customer(toCustomer(customer.get(), customerId))
+                            .account(account.get())
+                            .summary(summary.map(AccountAuthorizationSummaryService::toTotals).orElse(null))
+                            .outcome(outcome);
+
+            // (5) Feature 008: com Resumo, a página 1 da lista; na falha (V005 já registrado), 503 com os dados da 007
+            if (summary.isPresent()) {
+                Optional<AuthorizationSummaryScreenDto.AuthorizationList> list =
+                        authorizationListService.displayFirstPage(userId, accountId);
+                if (list.isPresent()) {
+                    found.authorizationList(list.get());
+                } else {
+                    SummaryScreenOutcome unavailable = SummaryScreenOutcome.AUTHORIZATION_LIST_UNAVAILABLE;
+                    found.message(unavailable.message(rawAccountId, customerText))
+                            .errorCode(unavailable.getErrorCode())
+                            .focusField(unavailable.getFocusField())
+                            .outcome(unavailable);
+                }
+            }
+            return found.build();
         } catch (TechnicalFailure failure) {
             recordError(failure, rawAccountId);
             return screen(failure.outcome, rawAccountId, failure.customerText);

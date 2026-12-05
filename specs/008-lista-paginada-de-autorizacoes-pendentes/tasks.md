@@ -64,7 +64,7 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
   - na falha técnica, um único V005 com a chave = ID da conta, a página mantida e as chaves das linhas apagadas.
   - Cada leitura usa limite 6 (NFR-4).
   - covers: AC-3, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-18, AC-19, AC-20, AC-21, AC-22 — component: api — files: api/src/main/java/com/example/demo/service/AuthorizationListService.java — depends on: T-04, T-05, T-06, T-07
-- [ ] **T-09** Ligar a lista à operação `interact-account-authorization-summary`:
+- [x] **T-09** Ligar a lista à operação `interact-account-authorization-summary`:
   - Em `AccountAuthorizationSummaryService`:
     - ENTER sem linha marcada descarta o estado e consulta como na 007;
     - com Resumo, pede a página 1 e devolve `authorization_list`;

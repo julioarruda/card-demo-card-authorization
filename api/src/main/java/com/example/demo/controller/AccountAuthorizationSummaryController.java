@@ -3,6 +3,7 @@ package com.example.demo.controller;
 
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,8 +37,10 @@ public class AccountAuthorizationSummaryController {
     @PostMapping(value = "/api/account-authorization-summary/interactions",
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<AuthorizationSummaryScreenDto> interactAccountAuthorizationSummary(
-            @RequestBody(required = false) AuthorizationSummaryInteractionDto request) {
-        AuthorizationSummaryScreenDto screen = accountAuthorizationSummaryService.interact(request);
+            @RequestBody(required = false) AuthorizationSummaryInteractionDto request,
+            Authentication authentication) {
+        AuthorizationSummaryScreenDto screen = accountAuthorizationSummaryService.interact(authentication.getName(),
+                request);
         return ResponseEntity.status(screen.getHttpStatus()).body(screen);
     }
 }
