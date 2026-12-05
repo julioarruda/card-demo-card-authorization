@@ -11,7 +11,7 @@ Não há pré-requisito P-n:
 - Nenhuma spec entregue (001 a 009) tem elemento que a contradiga (plano, "Impacto em funcionalidades entregues").
 - As mudanças em arquivos compartilhados são aditivas e não quebram testes de outra funcionalidade. As tarefas que mexem nesses arquivos rodam a suíte inteira.
 
-- [ ] **T-01** Escrever os testes de aceitação de AC-1 a AC-23, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 011-purge-de-autorizacoes-expiradas` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
+- [x] **T-01** Escrever os testes de aceitação de AC-1 a AC-23, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 011-purge-de-autorizacoes-expiradas` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
   - Criar o substituto `ScriptedPurgeStore` (`@Primary`, D-9):
     - delega ao bean `jpaPurgeStore`;
     - falha uma vez quando roteirizado: leitura do n-ésimo resumo, n-ésima leitura de detalhe de uma conta, exclusão de um detalhe (conta + data), gravação dos totais e exclusão do resumo de uma conta;
