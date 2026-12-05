@@ -49,5 +49,29 @@
       }
     ],
     "cost_usd": 0.1095
+  },
+  {
+    "round": 1,
+    "at": "2026-12-05T21:20:07+00:00",
+    "step": "implement",
+    "kind": "verification",
+    "tasks": [
+      "T-01"
+    ],
+    "signature": "78981b0d7039fddb",
+    "run": "2026-12-05T20:44:29+00:00",
+    "actions": [
+      {
+        "task": "DIAG-1-1",
+        "action": "diagnose",
+        "agent": "backend",
+        "instruction": "Descobrir por que o ApplicationContext de ExpiredAuthorizationPurgeAcceptanceTest não sobe (a primeira falha está em test_ac14_falha_na_leitura_do_terceiro_resumo_desfaz_e_retorna_16: 'Failed to load ApplicationContext', com a configuração aninhada PurgeS... da classe de teste). Rodar só essa classe com o comando de testes do componente api (`mvn -q test`, com -Dtest=ExpiredAuthorizationPurgeAcceptanceTest) e ler a causa raiz completa (o último 'Caused by'). Verificar em especial: se o bean `jpaPurgeStore` existe com esse nome (JpaPurgeStore em api/src/main/java/com/example/demo/repository/JpaPurgeStore.java) e se o ScriptedPurgeStore @Primary consegue recebê-lo por nome sem dependência circular nem ambiguidade de PurgeStore; se as consultas JPQL `select new PurgeDetailDto(...)` dos repositórios validam na inicialização (nome totalmente qualificado do DTO, construtor compatível com os tipos das colunas); se `subtractTotals`/`deleteSummary`/`deleteDetailById` têm queries válidas; se ExpiredAuthorizationPurgeService, PurgeParameters, AuthorizationProperties.purge ou o lançador com @Profile(\"purge\") quebram a criação de beans; e se a configuração aninhada do teste (perfil, propriedades, Clock) é a causa. Responder com a causa, a linha de erro que a prova, o arquivo e a tarefa do plano que o possui, e a correção que faria. Não mudar nada.",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "Todas as 23 falhas de aceitação vêm de um ApplicationContext que não sobe. A mensagem foi cortada antes do 'Caused by', então a causa não aparece: pode estar no teste ou no ScriptedPurgeStore (T-01), nas consultas JPQL ou no JpaPurgeStore (T-03), ou na ligação dos beans do serviço ou do lançador (T-04, T-05, T-06). Antes de decidir quem corrige, preciso de um diagnóstico que leia a causa raiz.",
+    "stopped": null,
+    "cost_usd": 0.1256
   }
 ]
