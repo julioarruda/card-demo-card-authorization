@@ -1,0 +1,40 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "low",
+          "title": "Totais do resumo abaixo dos detalhes excluídos travam o purge em toda execução",
+          "problem": "A BR-5 manda subtrair sem conferir os totais com a soma dos detalhes. Só que a tabela da 001 tem `CHECK (approved_auth_count >= 0)` e `CHECK (declined_auth_count >= 0)`. Se um resumo tiver a contagem menor que o número de detalhes expirados que o purge exclui, o `UPDATE` relativo fere a restrição. O resultado é um P004 com retorno 16, e o grupo é desfeito. A cada nova execução o mesmo resumo falha de novo, e as contas com ID maior nunca são purgadas. Isso só acontece com totais já divergentes (por exemplo, dados migrados); com os totais mantidos pela 001 e pela 003, não acontece.",
+          "evidence": "api/src/main/java/com/example/demo/repository/PendingAuthorizationSummaryRepository.java:47-54 (`UPDATE` com `s.approvedAuthCount - :approvedCount` e `s.declinedAuthCount - :declinedCount`, sem piso); api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql:17-18 (`ck_pas_approved_auth_count` e `ck_pas_declined_auth_count` exigem >= 0); api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeService.java:163-166 (P004 e abend).",
+          "fix": "Uma pessoa decide, porque mexe na BR-5 ou no esquema aprovado. Opções: (a) aceitar o comportamento: o purge para com P004 até alguém corrigir os totais à mão; (b) limitar a subtração a zero (`GREATEST(..., 0)`), o que contraria a BR-5, que manda não conferir os totais; (c) uma migração que remova as duas restrições CHECK, o que contraria a NFR-1 e o 'sem migração' dos contratos.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": true
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-05T21:28:17+00:00",
+          "commit": "4af0dd3b71184bdaa2e75d800cd440bfa766e12d",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}

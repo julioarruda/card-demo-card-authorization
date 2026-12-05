@@ -76,4 +76,4 @@ Não há pré-requisito P-n:
 
   Rodar a suíte inteira, inclusive `ApplicationDefaultContextTest` (sem o perfil, o lançador não existe).
   - covers: AC-13, AC-16 — component: api — files: api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeLauncher.java, api/src/main/resources/application-purge.properties, api/src/main/java/com/example/demo/DemoApplication.java — depends on: T-01, T-04
-- [ ] **T-07** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api`, com os testes de 001 a 009 e os de AC-1 a AC-23 desta funcionalidade — depends on: T-01, T-02, T-03, T-04, T-05, T-06
+- [x] **T-07** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api`, com os testes de 001 a 009 e os de AC-1 a AC-23 desta funcionalidade — depends on: T-01, T-02, T-03, T-04, T-05, T-06

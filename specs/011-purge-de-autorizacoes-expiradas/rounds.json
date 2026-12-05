@@ -106,6 +106,7 @@
     ],
     "reason": "Os 23 testes de aceitação falham porque o ApplicationContext não sobe. O diagnóstico achou a causa no log: com o perfil `purge`, que o plano define como não web (D-2), a configuração de segurança da feature 005 pede `HttpSecurity`, e esse bean só existe em aplicação web. Nenhuma tarefa do plano é dona de `SecurityConfig`. Por isso a ação é um `fix` mínimo nesse arquivo: uma condição de aplicação web na classe, que não muda o comportamento web da 005 e também conserta o lote real. Se depois disso surgir outra falha de contexto, ela vai ser relatada com a causa exata.",
     "stopped": null,
-    "cost_usd": 0.1289
+    "cost_usd": 0.1289,
+    "outcome": "fixed"
   }
 ]
