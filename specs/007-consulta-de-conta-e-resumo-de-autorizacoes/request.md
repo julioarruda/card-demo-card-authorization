@@ -1,0 +1,1 @@
+O usuário informa um ID de conta numérico de 11 dígitos e o sistema mostra os dados do cliente, os limites e saldos da conta e o resumo de autorizações pendentes, com contagens e valores aprovados e recusados. Se a conta, o cliente ou o resumo não forem encontrados, exibe mensagens claras (resumo ausente mostra zeros). A tecla PF3 volta ao menu.

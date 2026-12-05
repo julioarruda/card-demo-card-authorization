@@ -1,0 +1,10 @@
+{
+  "hash_profile": "adlc-hash-1",
+  "feature": "007-consulta-de-conta-e-resumo-de-autorizacoes",
+  "graph_commit": "5594db185767ef78d1b404664d22bdc402f0b4dc6b96484fc5fb296ffef3ab70",
+  "documents": {
+    "request.md": "35e76da171259512dd517c72ebde7efd1ec4c137d14d647be64814368d954cb3",
+    "spec.md": "d5518478d23100cd992c2e33270a9d765f4a89c7d92ea0074cbcbe33ceecffc4"
+  },
+  "approvals": []
+}
