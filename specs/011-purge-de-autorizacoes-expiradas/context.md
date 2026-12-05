@@ -701,19 +701,417 @@ Files:
 ## Files the tasks touch
 
 ### api/src/test/java/com/example/demo/authorization/ExpiredAuthorizationPurgeAcceptanceTest.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/test/java/com/example/demo/authorization/support/ScriptedPurgeStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 011-purge-de-autorizacoes-expiradas
+package com.example.demo.authorization.support;
+
+import com.example.demo.dto.PurgeDetailDto;
+import com.example.demo.service.PurgeStore;
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/**
+ * Substituto roteirizável da porta {@link PurgeStore} para os testes de aceitação da feature
+ * 011-purge-de-autorizacoes-expiradas (plano, D-9).
+ *
+ * <p>Sem roteiro, delega ao adaptador real, o bean de nome {@link #DELEGATE_BEAN_NAME}, para o purge ler, excluir e
+ * ajustar o que foi semeado no banco. Com roteiro, a operação roteirizada falha uma única vez por motivo técnico, sem
+ * chegar ao banco:
+ * <ul>
+ *   <li>{@link #failSummaryReadAtCall(int)}: a n-ésima leitura do próximo resumo (AC-14);
+ *   <li>{@link #failDetailReadAtCall(long, int)}: a n-ésima leitura de detalhe da conta dada (AC-15);
+ *   <li>{@link #failDetailDelete(long, LocalDate)}: a exclusão do detalhe da conta e da data dadas (AC-16, AC-19 a
+ *       AC-21); o detalhe é reconhecido pelo que a própria porta devolveu na leitura;
+ *   <li>{@link #failSubtractTotals(long)}: a gravação dos totais ajustados do resumo da conta (AC-18);
+ *   <li>{@link #failSummaryDelete(long)}: a exclusão do resumo da conta (AC-17);
+ *   <li>{@link #failCommitAfterSummaryRead(int)}: a confirmação da transação corrente depois do n-ésimo resumo lido
+ *       com sucesso (AC-23). Registra na transação uma {@link TransactionSynchronization} cujo
+ *       {@code beforeCommit} lança a falha, de modo que o {@code commit} falha e o Spring desfaz a transação.
+ * </ul>
+ * A falha é uma {@link DataAccessResourceFailureException} com uma {@link SQLException} de estado
+ * {@link #SCRIPTED_SQL_STATE} como causa; o texto das duas traz {@link #SCRIPTED_FAILURE_MESSAGE}, que nunca pode
+ * chegar ao Registro de erro (NFR-3).
+ *
+ * <p>Conta todas as chamadas à porta, inclusive as que falham. {@link #reset()} limpa o roteiro e as contagens.
+ */
+public class ScriptedPurgeStore implements PurgeStore {
+
+    /** Nome do bean do adaptador real ao qual este substituto delega. */
+    public static final String DELEGATE_BEAN_NAME = "jpaPurgeStore";
+
+    /** Texto das exceções roteirizadas; não pode chegar ao Registro de erro (NFR-3). */
+    public static final String SCRIPTED_FAILURE_MESSAGE = "falha técnica roteirizada no purge";
+
+    /** SQLState da causa das exceções roteirizadas (conexão com o armazenamento indisponível). */
+    public static final String SCRIPTED_SQL_STATE = "08001";
+
+    /** Nome simples da classe das exceções roteirizadas. */
+    public static final String SCRIPTED_EXCEPTION_CLASS = DataAccessResourceFailureException.class.getSimpleName();
+
+    /** Conta e data de um detalhe devolvido pela leitura. */
+    private record DetailKey(long accountId, LocalDate authorizationDate) {
+    }
+
+    private final PurgeStore delegate;
+
+    // Contagens
+    private final AtomicInteger readNextSummaryCalls = new AtomicInteger();
+    private final AtomicInteger summariesRead = new AtomicInteger();
+    private final AtomicInteger readNextDetailCalls = new AtomicInteger();
+    private final Map<Long, AtomicInteger> detailReadCallsByAccount = new ConcurrentHashMap<>();
+    private final AtomicInteger deleteDetailCalls = new AtomicInteger();
+    private final AtomicInteger subtractTotalsCalls = new AtomicInteger();
+    private final AtomicInteger deleteSummaryCalls = new AtomicInteger();
+
+    /** Os detalhes devolvidos pela leitura, pelo {@code id}: para reconhecer a exclusão roteirizada. */
+    private final Map<Long, DetailKey> detailsRead = new ConcurrentHashMap<>();
+
+    // Roteiro (cada ponto falha uma única vez; zero ou nulo = sem roteiro)
+    private int failSummaryReadAtCall;
+    private Long failDetailReadAccount;
+    private int failDetailReadAtCall;
+    private DetailKey failDetailDelete;
+    private Long failSubtractTotalsAccount;
+    private Long failSummaryDeleteAccount;
+    private int failCommitAfterSummaryRead;
+
+    /** @param delegate o adaptador real, o bean de nome {@link #DELEGATE_BEAN_NAME} */
+    public ScriptedPurgeStore(PurgeStore delegate) {
+        this.delegate = Objects.requireNonNull(delegate, "delegate");
+    }
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public Optional<Long> readNextSummary(Long afterAccountId) {
+        int call = readNextSummaryCalls.incrementAndGet();
+        synchronized (this) {
+            if (failSummaryReadAtCall > 0 && call == failSummaryReadAtCall) {
+                failSummaryReadAtCall = 0;
+                throw scriptedFailure();
+            }
+        }
+        Optional<Long> next = delegate.readNextSummary(afterAccountId);
+        if (next.isPresent()) {
+            int read = summariesRead.incrementAndGet();
+            boolean failCommit;
+            synchronized (this) {
+                failCommit = failCommitAfterSummaryRead > 0 && read == failCommitAfterSummaryRead;
+                if (failCommit) {
+                    failCommitAfterSummaryRead = 0;
+                }
+            }
+            if (failCommit) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void beforeCommit(boolean readOnly) {
+                        throw scriptedFailure();
+                    }
+                });
+            }
+        }
+        return next;
+    }
+
+    @Override
+    public Optional<PurgeDetailDto> readNextDetail(long accountId, PurgeDetailDto after) {
+        readNextDetailCalls.incrementAndGet();
+        int call = detailReadCallsByAccount.computeIfAbsent(accountId, id -> new AtomicInteger()).incrementAndGet();
+        synchronized (this) {
+            if (failDetailReadAccount != null && failDetailReadAccount == accountId && call == failDetailReadAtCall) {
+                failDetailReadAccount = null;
+                failDetailReadAtCall = 0;
+                throw scriptedFailure();
+            }
+        }
+        Optional<PurgeDetailDto> next = delegate.readNextDetail(accountId, after);
+        next.ifPresent(detail -> detailsRead.put(detail.getId(),
+                new DetailKey(accountId, detail.getAuthorizationDate())));
+        return next;
+    }
+
+    @Override
+    public void deleteDetail(long detailId) {
+        deleteDetailCalls.incrementAndGet();
+        DetailKey key = detailsRead.get(detailId);
+        synchronized (this) {
+            if (failDetailDelete != null && failDetailDelete.equals(key)) {
+                failDetailDelete = null;
+                throw scriptedFailure();
+            }
+        }
+        delegate.deleteDetail(detailId);
+    }
+
+    @Override
+    public void subtractTotals(long accountId, int approvedCount, BigDecimal approvedAmount, int declinedCount,
+            BigDecimal declinedAmount) {
+        subtractTotalsCalls.incrementAndGet();
+        synchronized (this) {
+            if (failSubtractTotalsAccount != null && failSubtractTotalsAccount == accountId) {
+                failSubtractTotalsAccount = null;
+                throw scriptedFailure();
+            }
+        }
+        delegate.subtractTotals(accountId, approvedCount, approvedAmount, declinedCount, declinedAmount);
+    }
+
+    @Override
+    public void deleteSummary(long accountId) {
+        deleteSummaryCalls.incrementAndGet();
+        synchronized (this) {
+            if (failSummaryDeleteAccount != null && failSummaryDeleteAccount == accountId) {
+                failSummaryDeleteAccount = null;
+                throw scriptedFailure();
+            }
+        }
+        delegate.deleteSummary(accountId);
+    }
+
+    // --------------------------------------------------------------- roteiro
+
+    /** A n-ésima leitura do próximo resumo (contada desde o último {@link #reset()}) falha uma vez (P001). */
+    public synchronized void failSummaryReadAtCall(int call) {
+        this.failSummaryReadAtCall = call;
+    }
+
+    /** A n-ésima leitura de detalhe da conta dada (contada desde o último {@link #reset()}) falha uma vez (P002). */
+    public synchronized void failDetailReadAtCall(long accountId, int call) {
+        this.failDetailReadAccount = accountId;
+        this.failDetailReadAtCall = call;
+    }
+
+    /** A exclusão do detalhe da conta e da data da autorização dadas falha uma vez (P003). */
+    public synchronized void failDetailDelete(long accountId, LocalDate authorizationDate) {
+        this.failDetailDelete = new DetailKey(accountId, Objects.requireNonNull(authorizationDate));
+    }
+
+    /** A gravação dos totais ajustados do resumo da conta dada falha uma vez (P004). */
+    public synchronized void failSubtractTotals(long accountId) {
+        this.failSubtractTotalsAccount = accountId;
+    }
+
+    /** A exclusão do resumo da conta dada falha uma vez (P005). */
+    public synchronized void failSummaryDelete(long accountId) {
+        this.failSummaryDeleteAccount = accountId;
+    }
+
+    /**
+     * A confirmação da transação corrente depois do n-ésimo resumo lido com sucesso (contado desde o último
+     * {@link #reset()}) falha uma vez (P006).
+     */
+    public synchronized void failCommitAfterSummaryRead(int summaryRead) {
+        this.failCommitAfterSummaryRead = summaryRead;
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    /** Quantas leituras do próximo resumo foram pedidas, inclusive as que falharam e as que não acharam nada. */
+    public int readNextSummaryCalls() {
+        return readNextSummaryCalls.get();
+    }
+
+    /** Quantos resumos foram lidos com sucesso. */
+    public int summariesRead() {
+        return summariesRead.get();
+    }
+
+    /** Quantas leituras de detalhe foram pedidas, de todas as contas. */
+    public int readNextDetailCalls() {
+        return readNextDetailCalls.get();
+    }
+
+    /** Quantas leituras de detalhe da conta dada foram pedidas. */
+    public int readNextDetailCalls(long accountId) {
+        AtomicInteger calls = detailReadCallsByAccount.get(accountId);
+        return calls == null ? 0 : calls.get();
+    }
+
+    /** Quantas exclusões de detalhe foram pedidas. */
+    public int deleteDetailCalls() {
+        return deleteDetailCalls.get();
+    }
+
+    /** Quantas gravações de totais ajustados foram pedidas. */
+    public int subtractTotalsCalls() {
+        return subtractTotalsCalls.get();
+    }
+
+    /** Quantas exclusões de resumo foram pedidas. */
+    public int deleteSummaryCalls() {
+        return deleteSummaryCalls.get();
+    }
+
+    /** Todas as chamadas à porta. */
+    public int totalCalls() {
+        return readNextSummaryCalls.get() + readNextDetailCalls.get() + deleteDetailCalls.get()
+                + subtractTotalsCalls.get() + deleteSummaryCalls.get();
+    }
+
+    /** Limpa o roteiro e as contagens; chamado antes de cada teste. */
+    public synchronized void reset() {
+        failSummaryReadAtCall = 0;
+        failDetailReadAccount = null;
+        failDetailReadAtCall = 0;
+        failDetailDelete = null;
+        failSubtractTotalsAccount = null;
+        failSummaryDeleteAccount = null;
+        failCommitAfterSummaryRead = 0;
+        readNextSummaryCalls.set(0);
+        summariesRead.set(0);
+        readNextDetailCalls.set(0);
+        detailReadCallsByAccount.clear();
+        deleteDetailCalls.set(0);
+        subtractTotalsCalls.set(0);
+        deleteSummaryCalls.set(0);
+        detailsRead.clear();
+    }
+
+    private static RuntimeException scriptedFailure() {
+        return new DataAccessResourceFailureException(SCRIPTED_FAILURE_MESSAGE,
+                new SQLException(SCRIPTED_FAILURE_MESSAGE, SCRIPTED_SQL_STATE));
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/service/PurgeStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 011-purge-de-autorizacoes-expiradas
+package com.example.demo.service;
+
+import com.example.demo.dto.PurgeDetailDto;
+import java.math.BigDecimal;
+import java.util.Optional;
+
+/**
+ * Porta de leitura e gravação do purge das autorizações expiradas (plano, "Contracts" e D-5), sobre as tabelas
+ * {@code pending_authorization_summary} (ENT-1) e {@code pending_authorization_detail} (ENT-2). O adaptador é
+ * {@code JpaPurgeStore} (bean {@code jpaPurgeStore}); os testes o trocam por um substituto que pode falhar (D-9).
+ *
+ * <p>Todos os métodos exigem a transação do grupo de resumos aberta pelo purge. Toda falha técnica sobe como
+ * {@link RuntimeException}; "não há mais" é {@link Optional#empty()}.
+ */
+public interface PurgeStore {
+
+    /**
+     * O próximo resumo: o {@code account_id} do primeiro resumo com conta maior que a dada.
+     *
+     * @param afterAccountId a conta do último resumo lido; {@code null} para o primeiro de todos
+     * @return a conta do próximo resumo; vazio se não há mais resumos
+     */
+    Optional<Long> readNextSummary(Long afterAccountId);
+
+    /**
+     * O próximo detalhe da conta, em ({@code authorization_date}, {@code authorization_time}) crescente.
+     *
+     * @param accountId a conta do resumo em processamento
+     * @param after     o último detalhe lido da conta; {@code null} para o primeiro
+     * @return o próximo detalhe; vazio se não há mais detalhes da conta
+     */
+    Optional<PurgeDetailDto> readNextDetail(long accountId, PurgeDetailDto after);
+
+    /** Exclui o detalhe de {@code id} dado: exatamente uma linha, senão falha. */
+    void deleteDetail(long detailId);
+
+    /**
+     * Subtrai, num {@code UPDATE} relativo, a contagem e o valor de aprovadas e de recusadas do resumo da conta:
+     * exatamente uma linha, senão falha. Nenhuma outra coluna muda.
+     */
+    void subtractTotals(long accountId, int approvedCount, BigDecimal approvedAmount, int declinedCount,
+            BigDecimal declinedAmount);
+
+    /** Exclui o resumo da conta: exatamente uma linha, senão falha. */
+    void deleteSummary(long accountId);
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PurgeDetailDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 011-purge-de-autorizacoes-expiradas
+package com.example.demo.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Projeção do Detalhe de autorização pendente (ENT-2, tabela {@code pending_authorization_detail}) usada pelo purge
+ * das autorizações expiradas (plano, D-5): só o que o purge precisa para decidir a expiração e ajustar o resumo. Não
+ * tem o número do cartão (NFR-3).
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PurgeDetailDto {
+
+    /** Chave técnica do detalhe ({@code id}), usada na exclusão. */
+    private Long id;
+
+    /** Data da autorização ({@code authorization_date}); a idade é contada a partir dela (BR-2). */
+    private LocalDate authorizationDate;
+
+    /** Hora da autorização, {@code HHMMSSmmm} ({@code authorization_time}); só ordena a leitura, não conta na idade. */
+    private String authorizationTime;
+
+    /** Código de resposta ({@code auth_response_code}): 00 aprovada; qualquer outro, recusada (BR-5). */
+    private String authResponseCode;
+
+    /** Valor aprovado ({@code approved_amount}), subtraído do valor aprovado do resumo numa aprovada. */
+    private BigDecimal approvedAmount;
+
+    /** Valor da transação ({@code transaction_amount}), subtraído do valor recusado do resumo numa recusada. */
+    private BigDecimal transactionAmount;
+}
+```
 
 ### api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeService.java
-(does not exist yet: it will be created)
+```python
+// Feature: 011-purge-de-autorizacoes-expiradas
+package com.example.demo.service;
+
+import org.springframework.stereotype.Service;
+
+/**
+ * Purge das autorizações pendentes expiradas (spec 011, UC-1; plano, D-3, D-6, D-7 e D-8).
+ *
+ * <p>Só a superfície por enquanto (T-01): a assinatura e os códigos de retorno do plano. O comportamento vem em T-05.
+ */
+@Service
+public class ExpiredAuthorizationPurgeService {
+
+    /** Código de retorno do fim normal (BR-7). */
+    public static final int RETURN_CODE_NORMAL = 0;
+
+    /** Código de retorno do término anormal (BR-8). */
+    public static final int RETURN_CODE_ABEND = 16;
+
+    /**
+     * Executa o purge uma vez.
+     *
+     * @param expiryDays               prazo de expiração em dias, como informado ({@code null} = não informado)
+     * @param commitFrequency          frequência de confirmação em resumos, como informada
+     * @param progressMessageFrequency frequência da mensagem de acompanhamento em confirmações, como informada
+     * @return {@link #RETURN_CODE_NORMAL} ou {@link #RETURN_CODE_ABEND}
+     */
+    public int run(String expiryDays, String commitFrequency, String progressMessageFrequency) {
+        throw new UnsupportedOperationException("Purge das autorizações expiradas ainda não implementado (T-05)");
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/enums/ErrorLevel.java
 ```python
@@ -947,120 +1345,7 @@ public enum ErrorLocation {
 ```
 
 ### api/src/main/java/com/example/demo/repository/PendingAuthorizationSummaryRepository.java
-```python
-// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
-package com.example.demo.repository;
-
-import com.example.demo.config.AuthorizationProperties;
-import com.example.demo.entity.PendingAuthorizationSummary;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
-import jakarta.persistence.PersistenceContext;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.util.Map;
-import java.util.Optional;
-import org.hibernate.Session;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
-
-/**
- * Acesso ao resumo das autorizações pendentes.
- *
- * <p>{@link #findByAccountIdForUpdate(Long)} é a leitura da unidade de trabalho de uma solicitação (D-4): bloqueio
- * pessimista de escrita no resumo da conta, com espera limitada ao valor de {@code authorization.lock-wait-ms}
- * (D-7, padrão 10 000 ms). Passada a espera, a leitura termina com a exceção de bloqueio do Spring (subclasse de
- * {@code PessimisticLockingFailureException}, não "não encontrado"), que a unidade de trabalho trata como a falha
- * técnica I002 (AC-26, AC-30). O método exige uma transação ativa.
- */
-@Repository
-public interface PendingAuthorizationSummaryRepository extends JpaRepository<PendingAuthorizationSummary, Long> {
-
-    /**
-     * Lê o resumo da conta com {@code SELECT ... FOR UPDATE} e espera limitada; vazio se a conta não tem resumo.
-     */
-    Optional<PendingAuthorizationSummary> findByAccountIdForUpdate(Long accountId);
-}
-
-/**
- * Implementação de {@link PendingAuthorizationSummaryRepository#findByAccountIdForUpdate(Long)}. Fica a cargo do
- * Spring Data (sufixo {@code Impl}) porque a espera vem de {@link AuthorizationProperties} e um {@code @QueryHint}
- * só aceita constante.
- *
- * <p>A dica {@code jakarta.persistence.lock.timeout} é mantida, mas nem o H2 (testes) nem o PostgreSQL a honram em
- * ms: no PostgreSQL a espera é fixada na própria transação com {@code lock_timeout} local; no H2, com
- * {@code SET LOCK_TIMEOUT} na conexão da transação, restaurado ao fim da leitura (D-7).
- */
-class PendingAuthorizationSummaryRepositoryImpl {
-
-    private static final String LOCK_TIMEOUT_HINT = "jakarta.persistence.lock.timeout";
-    private static final long H2_DEFAULT_LOCK_TIMEOUT_MS = 2000;
-
-    @PersistenceContext
-    private EntityManager entityManager;
-
-    private final AuthorizationProperties properties;
-
-    PendingAuthorizationSummaryRepositoryImpl(AuthorizationProperties properties) {
-        this.properties = properties;
-    }
-
-    public Optional<PendingAuthorizationSummary> findByAccountIdForUpdate(Long accountId) {
-        long waitMs = properties.getLockWaitMs();
-        String product = databaseProduct();
-        if ("PostgreSQL".equalsIgnoreCase(product)) {
-            // Equivale a SET LOCAL lock_timeout, mas aceita parâmetro; vale só até o fim da transação.
-            entityManager.createNativeQuery("SELECT set_config('lock_timeout', :ms, true)")
-                    .setParameter("ms", Long.toString(waitMs)).getSingleResult();
-            return find(accountId, waitMs);
-        }
-        if ("H2".equalsIgnoreCase(product)) {
-            // No H2 a dica é ignorada e vale o LOCK_TIMEOUT da sessão (2 000 ms por padrão): fixa-o na conexão da
-            // transação durante a leitura e devolve o valor anterior, pois a conexão volta ao pool.
-            long previousMs = h2LockTimeout();
-            setH2LockTimeout(waitMs);
-            try {
-                return find(accountId, waitMs);
-            } finally {
-                setH2LockTimeout(previousMs);
-            }
-        }
-        return find(accountId, waitMs);
-    }
-
-    private Optional<PendingAuthorizationSummary> find(Long accountId, long waitMs) {
-        PendingAuthorizationSummary summary = entityManager.find(PendingAuthorizationSummary.class, accountId,
-                LockModeType.PESSIMISTIC_WRITE, Map.of(LOCK_TIMEOUT_HINT, (int) waitMs));
-        return Optional.ofNullable(summary);
-    }
-
-    private String databaseProduct() {
-        return entityManager.unwrap(Session.class)
-                .doReturningWork(connection -> connection.getMetaData().getDatabaseProductName());
-    }
-
-    /** Lê o LOCK_TIMEOUT corrente da sessão H2 (ms); na falta da leitura, o padrão do H2. */
-    private long h2LockTimeout() {
-        return entityManager.unwrap(Session.class).doReturningWork(connection -> {
-            try (Statement statement = connection.createStatement();
-                    ResultSet rs = statement.executeQuery("CALL LOCK_TIMEOUT()")) {
-                return rs.next() ? rs.getLong(1) : H2_DEFAULT_LOCK_TIMEOUT_MS;
-            } catch (SQLException e) {
-                return H2_DEFAULT_LOCK_TIMEOUT_MS;
-            }
-        });
-    }
-
-    private void setH2LockTimeout(long ms) {
-        entityManager.unwrap(Session.class).doWork(connection -> {
-            try (Statement statement = connection.createStatement()) {
-                statement.execute("SET LOCK_TIMEOUT " + ms);
-            }
-        });
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java
 ```python
@@ -1128,215 +1413,10 @@ public interface PendingAuthorizationDetailRepository extends JpaRepository<Pend
 (does not exist yet: it will be created)
 
 ### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
-```python
-// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
-package com.example.demo.config;
-
-import lombok.Data;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
-
-/**
- * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
- *
- * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
- * faltar por completo.
- */
-@Data
-@Component
-@ConfigurationProperties(prefix = "authorization")
-public class AuthorizationProperties {
-
-    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
-    private long lockWaitMs = 10_000L;
-
-    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
-    private long replyValidityMs = 50_000L;
-
-    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
-    private int acceptedSize = 500;
-
-    /**
-     * Nome da fila de requisição monitorada pelo gatilho (EXT-1, D-4): o lançador verifica, sem consumir, se há
-     * solicitações nela e, havendo, inicia um ciclo com essa fila no gatilho. O ciclo só usa a fila do gatilho,
-     * nunca esta propriedade (AC-8).
-     */
-    private String requestQueue = "AUTH.REQUEST";
-
-    /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
-    private int maxConcurrentCycles = 1;
-
-    /** Intervalo, em ms, entre as verificações do gatilho (D-4); padrão 1 000. */
-    private long triggerCheckIntervalMs = 1_000L;
-
-    /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
-    private String triggerData = "";
-
-    /**
-     * Nome da fila de eventos de autorização com indicadores de fraude (EVT-1, feature 004, D-2), lida pelo
-     * {@code JmsFraudEventListener}; padrão AUTH.FRAUD.EVENT.
-     */
-    private String fraudEventQueue = "AUTH.FRAUD.EVENT";
-
-    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
-    private boolean receiverEnabled = false;
-
-    /**
-     * Endereço do menu principal da Security &amp; Navigation devolvido por PF3 e BACK_TO_MENU na consulta de conta e
-     * resumo de autorizações (feature 007, D-9); padrão {@code /menu}, a página substituta do componente web.
-     */
-    private String mainMenuUrl = "/menu";
-
-    /**
-     * Endereço da lista de autorizações pendentes devolvido por PF3 e pela abertura sem seleção no detalhe da
-     * autorização (feature 009, D-10); padrão {@code /pending-authorizations}.
-     */
-    private String pendingAuthorizationListUrl = "/pending-authorizations";
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/resources/application.properties
-```python
-spring.application.name=demo
-
-# =================================================================
-# DATABASE CONFIGURATION
-# =================================================================
-# Update these values for your PostgreSQL database
-# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
-# spring.datasource.username=postgres
-# spring.datasource.password=adminadmin
-# spring.datasource.driver-class-name=org.postgresql.Driver
-
-# =================================================================
-# H2 DATABASE CONFIGURATION
-# =================================================================
-# Update these values for your H2 database
-spring.datasource.url=jdbc:h2:mem:testdb
-spring.datasource.driver-class-name=org.h2.Driver
-spring.h2.console.enabled=true
-
-# =================================================================
-# JPA/HIBERNATE CONFIGURATION
-# =================================================================
-# Hibernate ddl auto (validate in production, create-drop for dev/test)
-spring.jpa.hibernate.ddl-auto=validate
-# Show SQL statements in logs (set to false in production)
-spring.jpa.show-sql=true
-# Format SQL statements for better readability
-spring.jpa.properties.hibernate.format_sql=true
-# PostgreSQL dialect
-# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
-spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
-# Database platform
-# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
-spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
-
-# =================================================================
-# FLYWAY CONFIGURATION
-# =================================================================
-# Flyway migration locations
-spring.flyway.locations=classpath:db/migration
-# Create flyway_schema_history table if it doesn't exist
-spring.flyway.baseline-on-migrate=true
-# Enable flyway
-spring.flyway.enabled=true
-
-# =================================================================
-# LOGGING CONFIGURATION
-# =================================================================
-# Root logging level
-logging.level.root=INFO
-# Application specific logging
-logging.level.com.example.demo=DEBUG
-# Hibernate SQL logging
-logging.level.org.hibernate.SQL=DEBUG
-logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
-
-# =================================================================
-# SERVER CONFIGURATION
-# =================================================================
-# Server port (default is 8080)
-server.port=8080
-# Context path (optional, adds prefix to all endpoints)
-# server.servlet.context-path=/api
-
-# =================================================================
-# ACTUATOR CONFIGURATION
-# =================================================================
-# Enable all actuator endpoints
-management.endpoints.web.exposure.include=*
-# Actuator base path
-management.endpoints.web.base-path=/actuator
-# Show detailed health information
-management.endpoint.health.show-details=always
-
-# =================================================================
-# DEVELOPMENT CONFIGURATION (remove in production)
-# =================================================================
-# Enable DevTools
-spring.devtools.restart.enabled=true
-# Live reload
-spring.devtools.livereload.enabled=true
-
-# =================================================================
-# SWAGGER CONFIGURATION
-# =================================================================
-springdoc.api-docs.path=/api-docs
-springdoc.swagger-ui.path=/swagger-ui.html
-springdoc.swagger-ui.enabled=true
-springdoc.show-actuator=false
-
-# =================================================================
-# AUTHORIZATION CONFIGURATION (feature 001)
-# =================================================================
-# Time to wait for the pending authorization summary when another processing holds the lock (ms)
-authorization.lock-wait-ms=10000
-# Validity of the reply message on the reply queue; replies are non-persistent (ms)
-authorization.reply-validity-ms=50000
-# Accepted size of an inbound request, in characters
-authorization.accepted-size=500
-# Name of the request queue monitored by the trigger (feature 002): when it has requests, a cycle is started
-authorization.request-queue=AUTH.REQUEST
-# The cycle launcher and the JMS adapters do not start on their own unless enabled
-authorization.receiver-enabled=false
-
-# =================================================================
-# AUTHORIZATION CYCLE CONFIGURATION (feature 002)
-# =================================================================
-# Maximum number of cycles running at the same time on the monitored queue
-authorization.max-concurrent-cycles=1
-# Interval between the trigger checks of the monitored queue (ms)
-authorization.trigger-check-interval-ms=1000
-# Trigger data carried to the cycle (no other use); empty by default
-authorization.trigger-data=
-
-# =================================================================
-# FRAUD EVENT CONFIGURATION (feature 004)
-# =================================================================
-# Name of the queue that receives the authorization events with fraud indicators (read only when the receiver is enabled)
-authorization.fraud-event-queue=AUTH.FRAUD.EVENT
-
-# =================================================================
-# FRAUD MARKING SECURITY CONFIGURATION (feature 005)
-# =================================================================
-# JWKS of the corporate identity provider that signs the tokens of POST /api/fraud-markings (scope fraud-marking).
-# The default does not resolve (".invalid" TLD): the decoder is lazy, so the context starts without network;
-# set FRAUD_MARKING_JWK_SET_URI in the deployment.
-spring.security.oauth2.resourceserver.jwt.jwk-set-uri=${FRAUD_MARKING_JWK_SET_URI:https://identity-provider.invalid/.well-known/jwks.json}
-
-# =================================================================
-# ACCOUNT AND AUTHORIZATION SUMMARY VIEW CONFIGURATION (feature 007)
-# =================================================================
-# Address of the main menu returned by PF3 / BACK_TO_MENU; the default is the substitute page of the web component
-authorization.main-menu-url=${MAIN_MENU_URL:/menu}
-
-# =================================================================
-# AUTHORIZATION DETAIL AND FRAUD MARKING FROM THE SCREEN CONFIGURATION (feature 009)
-# =================================================================
-# Address of the pending authorization list returned by PF3 and by the opening without a selection
-authorization.pending-authorization-list-url=${PENDING_AUTHORIZATION_LIST_URL:/pending-authorizations}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeLauncher.java
 (does not exist yet: it will be created)

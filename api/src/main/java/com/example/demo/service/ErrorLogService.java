@@ -92,6 +92,7 @@ public class ErrorLogService {
         switch (entry.getLevel()) {
             case CRITICAL -> log.error(line, fields);
             case WARNING -> log.warn(line, fields);
+            case INFO -> log.info(line, fields);
         }
     }
 
