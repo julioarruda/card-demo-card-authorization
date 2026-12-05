@@ -5,6 +5,7 @@ import com.example.demo.dto.PurgeRunContextDto;
 import com.example.demo.dto.PurgeStoreResultDto;
 import com.example.demo.entity.PendingAuthorizationDetail;
 import com.example.demo.entity.PendingAuthorizationSummary;
+import com.example.demo.enums.PurgeStoreStatus;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,21 +17,23 @@ public class NoPendingAuthorizationPurgeRule implements PendingAuthorizationPurg
 
     @Override
     public boolean isDetailToPurge(PendingAuthorizationDetail detail, PurgeRunContextDto context) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        return false;
     }
 
+    /** Nunca é chamado, pois nenhum detalhe é para expurgar; nada é expurgado, então não responde sucesso. */
     @Override
     public PurgeStoreResultDto<Void> purgeDetail(PendingAuthorizationDetail detail) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        return new PurgeStoreResultDto<>(PurgeStoreStatus.FAILED, PurgeStoreStatus.FAILED.name(), null);
     }
 
     @Override
     public boolean isSummaryToPurge(PendingAuthorizationSummary summary, PurgeRunContextDto context) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        return false;
     }
 
+    /** Nunca é chamado, pois nenhum resumo é para expurgar; nada é expurgado, então não responde sucesso. */
     @Override
     public PurgeStoreResultDto<Void> purgeSummary(PendingAuthorizationSummary summary) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        return new PurgeStoreResultDto<>(PurgeStoreStatus.FAILED, PurgeStoreStatus.FAILED.name(), null);
     }
 }
