@@ -60,7 +60,11 @@ public enum ErrorLocation {
     P005("P005", "PURGE SUMMARY DELETE FAILED", CRITICAL, DB),
     P006("P006", "PURGE COMMIT FAILED", CRITICAL, DB),
     P007("P007", "PURGE COMMIT PROGRESS", INFO, APP),
-    P008("P008", "CBPAUP0C ABENDING", INFO, APP);
+    P008("P008", "CBPAUP0C ABENDING", INFO, APP),
+
+    // Feature 012: totalizacao de pagamentos por chave (plano, "Data model"); mensagem de ate 50 caracteres.
+    T001("T001", "PAYMENT RECORD READ FAILED", CRITICAL, DB),
+    T002("T002", "PAYMENT TOTALS WRITE FAILED", CRITICAL, DB);
 
     private final String code;
     private final String message;
