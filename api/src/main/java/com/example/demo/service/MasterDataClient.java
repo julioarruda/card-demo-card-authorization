@@ -22,12 +22,8 @@ public interface MasterDataClient {
      * {@code lookup-card-xref-by-account} (007, API-2): referência cruzada procurada pelo ID da conta (índice
      * alternativo da conta); com mais de um cartão na conta, a de menor número de cartão. Não encontrado é vazio;
      * qualquer outra falha é {@link MasterDataAccessException} (V001).
-     *
-     * <p>Ainda sem implementação: até a tarefa que a implementa, responde sempre como falha técnica.
      */
-    default Optional<CardXrefDto> lookupCardXrefByAccount(Long accountId) {
-        throw new MasterDataAccessException("lookup-card-xref-by-account não implementada");
-    }
+    Optional<CardXrefDto> lookupCardXrefByAccount(Long accountId);
 
     /**
      * {@code lookup-card} (003): registro do cartão (número e indicador de ativo). Não encontrado é vazio;

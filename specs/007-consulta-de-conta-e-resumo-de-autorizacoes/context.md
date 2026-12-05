@@ -717,7 +717,7 @@ Files:
 ## Files the tasks touch
 
 ### api/src/test/java/com/example/demo/authorization/AccountAuthorizationSummaryAcceptanceTest.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/test/java/com/example/demo/authorization/support/FakeMasterDataClient.java
 ```python
@@ -730,9 +730,12 @@ import com.example.demo.dto.CardXrefDto;
 import com.example.demo.dto.CustomerDto;
 import com.example.demo.service.MasterDataClient;
 import java.math.BigDecimal;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -748,6 +751,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * do cartão, ENT-9) devolve o indicador de cartão ativo. {@link #addCardXref} cadastra também um registro do cartão
  * ativo, para os testes da 001 e da 002 seguirem válidos; {@link #markCardInactive}, {@link #removeCard} e
  * {@link #failLookupCard} montam os cenários novos.
+ *
+ * <p>Feature 007-consulta-de-conta-e-resumo-de-autorizacoes (plano, D-6 e D-12), só acréscimos: a operação
+ * {@code lookup-card-xref-by-account} ({@link #lookupCardXrefByAccount}) procura a referência cruzada pelo ID da conta
+ * e, com mais de um cartão na conta, devolve a de menor número de cartão; tem contador e falha simulável
+ * ({@link #failLookupCardXrefByAccount}). {@link #addCustomer(long, String, String, String, String)} cadastra o cliente
+ * com nome, endereço e telefone; {@link #addCustomer(long)} continua cadastrando só o ID. {@link #operationLog()}
+ * guarda, na ordem, as chamadas às operações ({@code operação:argumento}), para os testes verificarem a sequência.
  */
 public class FakeMasterDataClient implements MasterDataClient {
 
@@ -758,26 +768,35 @@ public class FakeMasterDataClient implements MasterDataClient {
             BigDecimal cashCreditLimit) {
     }
 
+    /** Nome, endereço e telefone do cliente (007); ausente para o cliente cadastrado só com o ID. */
+    private record CustomerData(String name, String addressLine1, String addressLine2, String phone) {
+    }
+
     private final Map<String, XrefData> cardXrefs = new ConcurrentHashMap<>();
     private final Map<String, Boolean> cards = new ConcurrentHashMap<>();
     private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
     private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
+    private final Map<Long, CustomerData> customerDetails = new ConcurrentHashMap<>();
 
     private volatile boolean failLookupCardXref;
     private volatile boolean failLookupCard;
     private volatile boolean failGetAccount;
     private volatile boolean failGetCustomer;
+    private volatile boolean failLookupCardXrefByAccount;
 
     private final AtomicInteger lookupCardXrefCalls = new AtomicInteger();
     private final AtomicInteger lookupCardCalls = new AtomicInteger();
     private final AtomicInteger getAccountCalls = new AtomicInteger();
     private final AtomicInteger getCustomerCalls = new AtomicInteger();
+    private final AtomicInteger lookupCardXrefByAccountCalls = new AtomicInteger();
+    private final List<String> operationLog = new CopyOnWriteArrayList<>();
 
     // ---------------------------------------------------------------- porta
 
     @Override
     public Optional<CardXrefDto> lookupCardXref(String cardNumber) {
         lookupCardXrefCalls.incrementAndGet();
+        operationLog.add("lookup-card-xref:" + cardNumber);
         if (failLookupCardXref) {
             throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em lookup-card-xref");
         }
@@ -795,6 +814,7 @@ public class FakeMasterDataClient implements MasterDataClient {
     @Override
     public Optional<CardDto> lookupCard(String cardNumber) {
         lookupCardCalls.incrementAndGet();
+        operationLog.add("lookup-card:" + cardNumber);
         if (failLookupCard) {
             throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em lookup-card");
         }
@@ -808,6 +828,7 @@ public class FakeMasterDataClient implements MasterDataClient {
     @Override
     public Optional<AccountDto> getAccount(Long accountId) {
         getAccountCalls.incrementAndGet();
+        operationLog.add("get-account:" + accountId);
         if (failGetAccount) {
             throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em get-account");
         }
@@ -827,6 +848,7 @@ public class FakeMasterDataClient implements MasterDataClient {
     @Override
     public Optional<CustomerDto> getCustomer(Long customerId) {
         getCustomerCalls.incrementAndGet();
+        operationLog.add("get-customer:" + customerId);
         if (failGetCustomer) {
             throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em get-customer");
         }
@@ -835,7 +857,41 @@ public class FakeMasterDataClient implements MasterDataClient {
         }
         CustomerDto dto = new CustomerDto();
         dto.setCustomerId(customerId);
+        CustomerData details = customerDetails.get(customerId);
+        if (details != null) {
+            dto.setName(details.name());
+            dto.setAddressLine1(details.addressLine1());
+            dto.setAddressLine2(details.addressLine2());
+            dto.setPhone(details.phone());
+        }
         return Optional.of(dto);
+    }
+
+    /**
+     * {@code lookup-card-xref-by-account} (007): a referência cruzada da conta; com mais de um cartão na conta, a de
+     * menor número de cartão. Não encontrada é vazio; a falha simulada é {@link MasterDataAccessException}.
+     */
+    @Override
+    public Optional<CardXrefDto> lookupCardXrefByAccount(Long accountId) {
+        lookupCardXrefByAccountCalls.incrementAndGet();
+        operationLog.add("lookup-card-xref-by-account:" + accountId);
+        if (failLookupCardXrefByAccount) {
+            throw new MasterDataClient.MasterDataAccessException(
+                    "falha técnica simulada em lookup-card-xref-by-account");
+        }
+        if (accountId == null) {
+            return Optional.empty();
+        }
+        return cardXrefs.entrySet().stream()
+                .filter(entry -> entry.getValue().accountId() == accountId)
+                .min(Map.Entry.comparingByKey(Comparator.naturalOrder()))
+                .map(entry -> {
+                    CardXrefDto dto = new CardXrefDto();
+                    dto.setCardNumber(entry.getKey());
+                    dto.setCustomerId(entry.getValue().customerId());
+                    dto.setAccountId(entry.getValue().accountId());
+                    return dto;
+                });
     }
 
     // ------------------------------------------------------- dados de teste
@@ -876,6 +932,14 @@ public class FakeMasterDataClient implements MasterDataClient {
         return this;
     }
 
+    /** Cadastra um cliente com nome, as duas linhas do endereço e o telefone (007; só dados fictícios). */
+    public FakeMasterDataClient addCustomer(long customerId, String name, String addressLine1, String addressLine2,
+            String phone) {
+        customers.put(customerId, Boolean.TRUE);
+        customerDetails.put(customerId, new CustomerData(name, addressLine1, addressLine2, phone));
+        return this;
+    }
+
     // ------------------------------------------------------ falhas técnicas
 
     /** A partir de agora, {@code lookup-card-xref} falha por motivo técnico (C001). */
@@ -898,12 +962,18 @@ public class FakeMasterDataClient implements MasterDataClient {
         failGetCustomer = true;
     }
 
+    /** A partir de agora, {@code lookup-card-xref-by-account} falha por motivo técnico (007, V001). */
+    public void failLookupCardXrefByAccount() {
+        failLookupCardXrefByAccount = true;
+    }
+
     /** Desliga as falhas técnicas simuladas, mantendo os dados cadastrados. */
     public void clearFailures() {
         failLookupCardXref = false;
         failLookupCard = false;
         failGetAccount = false;
         failGetCustomer = false;
+        failLookupCardXrefByAccount = false;
     }
 
     // ------------------------------------------------------------ evidências
@@ -924,12 +994,23 @@ public class FakeMasterDataClient implements MasterDataClient {
         return getCustomerCalls.get();
     }
 
+    public int lookupCardXrefByAccountCalls() {
+        return lookupCardXrefByAccountCalls.get();
+    }
+
+    /** As chamadas às operações, na ordem em que foram feitas, como {@code operação:argumento} (007). */
+    public List<String> operationLog() {
+        return List.copyOf(operationLog);
+    }
+
     /** Zera só os contadores de chamadas. */
     public void clearCalls() {
         lookupCardXrefCalls.set(0);
         lookupCardCalls.set(0);
         getAccountCalls.set(0);
         getCustomerCalls.set(0);
+        lookupCardXrefByAccountCalls.set(0);
+        operationLog.clear();
     }
 
     /** Zera todo o estado (dados, falhas e contadores) entre testes. */
@@ -938,6 +1019,7 @@ public class FakeMasterDataClient implements MasterDataClient {
         cards.clear();
         accounts.clear();
         customers.clear();
+        customerDetails.clear();
         clearFailures();
         clearCalls();
     }
@@ -969,6 +1051,9 @@ import org.springframework.util.ClassUtils;
  *   <li>{@link #AUTHORIZED_TOKEN}: chamador autenticado com o escopo {@link #FRAUD_MARKING_SCOPE} (a permissão própria
  *       da marcação e remoção de fraude, BR-13);
  *   <li>{@link #NO_PERMISSION_TOKEN}: chamador autenticado, mas só com outro escopo ({@link #OTHER_SCOPE});
+ *   <li>{@link #ACCOUNT_SUMMARY_TOKEN} (feature 007-consulta-de-conta-e-resumo-de-autorizacoes, D-8): usuário
+ *       autenticado com o escopo {@link #ACCOUNT_SUMMARY_SCOPE}, a permissão própria da consulta de conta e resumo de
+ *       autorizações (BR-10);
  *   <li>qualquer outro token é inválido ({@code BadJwtException}), o que a cadeia de segurança trata como não
  *       autenticado (AC-18).
  * </ul>
@@ -996,6 +1081,15 @@ public final class StubJwtDecoder implements InvocationHandler {
     /** Token fictício de um chamador autenticado sem o escopo {@link #FRAUD_MARKING_SCOPE}. */
     public static final String NO_PERMISSION_TOKEN = "token-ficticio-sem-permissao";
 
+    /**
+     * A permissão própria da consulta de conta e resumo de autorizações (feature 007, autoridade
+     * {@code SCOPE_account-authorization-summary}).
+     */
+    public static final String ACCOUNT_SUMMARY_SCOPE = "account-authorization-summary";
+
+    /** Token fictício de um usuário da consulta de autorizações, com o escopo {@link #ACCOUNT_SUMMARY_SCOPE}. */
+    public static final String ACCOUNT_SUMMARY_TOKEN = "token-ficticio-consulta-de-conta-e-resumo";
+
     /** Um token que este decodificador não reconhece (inválido). */
     public static final String INVALID_TOKEN = "token-ficticio-invalido";
 
@@ -1007,6 +1101,7 @@ public final class StubJwtDecoder implements InvocationHandler {
     static final String BAD_JWT_EXCEPTION_CLASS = "org.springframework.security.oauth2.jwt.BadJwtException";
 
     private static final String SUBJECT = "gestao-de-fraude";
+    private static final String ACCOUNT_SUMMARY_SUBJECT = "usuario-ficticio-consulta-de-autorizacoes";
     private static final Instant ISSUED_AT = Instant.parse("2026-01-01T00:00:00Z");
     private static final Instant EXPIRES_AT = Instant.parse("2099-12-31T23:59:59Z");
 
@@ -1052,14 +1147,22 @@ public final class StubJwtDecoder implements InvocationHandler {
         if (NO_PERMISSION_TOKEN.equals(token)) {
             return jwt(token, OTHER_SCOPE);
         }
+        if (ACCOUNT_SUMMARY_TOKEN.equals(token)) {
+            return jwt(token, ACCOUNT_SUMMARY_SCOPE, ACCOUNT_SUMMARY_SUBJECT);
+        }
         throw invalidToken();
     }
 
     /** {@code Jwt.withTokenValue(token).header("alg", "none").subject(...).claim("scope", scope)...build()}. */
     private static Object jwt(String token, String scope) {
+        return jwt(token, scope, SUBJECT);
+    }
+
+    /** Como {@link #jwt(String, String)}, com o sujeito dado. */
+    private static Object jwt(String token, String scope, String subject) {
         Object builder = invokeStatic(load(JWT_CLASS), "withTokenValue", new Class<?>[] {String.class}, token);
         builder = call(builder, "header", new Class<?>[] {String.class, Object.class}, "alg", "none");
-        builder = call(builder, "subject", new Class<?>[] {String.class}, SUBJECT);
+        builder = call(builder, "subject", new Class<?>[] {String.class}, subject);
         builder = call(builder, "claim", new Class<?>[] {String.class, Object.class}, "scope", scope);
         builder = call(builder, "issuedAt", new Class<?>[] {Instant.class}, ISSUED_AT);
         builder = call(builder, "expiresAt", new Class<?>[] {Instant.class}, EXPIRES_AT);
@@ -1142,7 +1245,113 @@ public final class StubJwtDecoder implements InvocationHandler {
 ```
 
 ### api/src/test/java/com/example/demo/authorization/support/ScriptedPendingAuthorizationSummaryReader.java
-(does not exist yet: it will be created)
+```python
+// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes
+package com.example.demo.authorization.support;
+
+import com.example.demo.entity.PendingAuthorizationSummary;
+import com.example.demo.repository.PendingAuthorizationSummaryRepository;
+import com.example.demo.service.PendingAuthorizationSummaryReader;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.dao.DataAccessResourceFailureException;
+
+/**
+ * Substituto roteirizável da porta {@link PendingAuthorizationSummaryReader} (leitura do Resumo de autorizações
+ * pendentes, ENT-4) para os testes de aceitação da feature 007-consulta-de-conta-e-resumo-de-autorizacoes (plano,
+ * D-12).
+ *
+ * <p>Sem roteiro, lê pelo {@link PendingAuthorizationSummaryRepository} real ({@code findById}, sem bloqueio e sem
+ * gravação), para a consulta usar o Resumo semeado no banco. Com roteiro:
+ * <ul>
+ *   <li>{@link #failReads()}: as leituras falham por motivo técnico ({@link DataAccessResourceFailureException}), sem
+ *       chegar ao banco, até {@link #clearFailure()} ou {@link #reset()} (AC-10, AC-11);
+ *   <li>{@link #runBeforeNextRead(Runnable)}: executa uma ação logo antes da próxima leitura (uma vez), por exemplo
+ *       para guardar quais consultas já foram feitas (a ordem da BR-2).
+ * </ul>
+ * Guarda o ID da conta de cada leitura pedida, inclusive as que falham, para os testes verificarem quantas leituras
+ * foram feitas e de qual conta.
+ */
+public class ScriptedPendingAuthorizationSummaryReader implements PendingAuthorizationSummaryReader {
+
+    /** Texto da exceção roteirizada; não pode chegar ao Registro de erro (D-7). */
+    public static final String SCRIPTED_FAILURE_MESSAGE = "falha técnica roteirizada na leitura do Resumo";
+
+    private final PendingAuthorizationSummaryRepository repository;
+
+    private final List<Long> readAccountIds = new CopyOnWriteArrayList<>();
+    private final AtomicReference<Runnable> beforeNextRead = new AtomicReference<>();
+    private volatile boolean failReads;
+
+    public ScriptedPendingAuthorizationSummaryReader(PendingAuthorizationSummaryRepository repository) {
+        this.repository = Objects.requireNonNull(repository, "repository");
+    }
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public Optional<PendingAuthorizationSummary> findByAccountId(Long accountId) {
+        readAccountIds.add(accountId);
+        Runnable action = beforeNextRead.getAndSet(null);
+        if (action != null) {
+            action.run();
+        }
+        if (failReads) {
+            throw new DataAccessResourceFailureException(SCRIPTED_FAILURE_MESSAGE);
+        }
+        if (accountId == null) {
+            return Optional.empty();
+        }
+        return repository.findById(accountId);
+    }
+
+    // --------------------------------------------------------------- roteiro
+
+    /** A partir de agora, as leituras falham por motivo técnico (V004). */
+    public void failReads() {
+        failReads = true;
+    }
+
+    /** Desliga a falha roteirizada, mantendo as contagens. */
+    public void clearFailure() {
+        failReads = false;
+    }
+
+    /** Executa a ação dada logo antes da próxima leitura (uma vez), antes de ler ou falhar. */
+    public void runBeforeNextRead(Runnable action) {
+        beforeNextRead.set(Objects.requireNonNull(action, "action"));
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    /** Quantas leituras foram pedidas à porta desde o último {@link #reset()}, inclusive as que falharam. */
+    public int readCalls() {
+        return readAccountIds.size();
+    }
+
+    /** O ID da conta de cada leitura pedida, na ordem. */
+    public List<Long> readAccountIds() {
+        return Collections.unmodifiableList(new ArrayList<>(readAccountIds));
+    }
+
+    /** Zera só as contagens. */
+    public void clearCalls() {
+        readAccountIds.clear();
+    }
+
+    /** Limpa o roteiro e as contagens; chamado antes de cada teste. */
+    public void reset() {
+        failReads = false;
+        beforeNextRead.set(null);
+        readAccountIds.clear();
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/CustomerDto.java
 ```python
@@ -1153,278 +1362,71 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Cliente (API-1 {@code Customer}). */
+/**
+ * Cliente (API-1 {@code Customer} da 001).
+ *
+ * <p>Feature 007-consulta-de-conta-e-resumo-de-autorizacoes (API-2 {@code Customer}, D-6): ganha o nome, as duas
+ * linhas do endereço e o telefone, dados pessoais exibidos só na consulta de conta e resumo e nunca registrados em
+ * log (NFR-3). O construtor {@link #CustomerDto(Long)} é mantido para o código da 001.
+ */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 public class CustomerDto {
 
     private Long customerId;
+
+    /** Nome do cliente (ENT-3.nome). */
+    private String name;
+
+    /** Endereço, linha 1 (ENT-3). */
+    private String addressLine1;
+
+    /** Endereço, linha 2 (ENT-3). */
+    private String addressLine2;
+
+    /** Telefone, como recebido da Account &amp; Card Master Data (ENT-3). */
+    private String phone;
+
+    /** Cliente só com o ID (uso da 001, que não lê nome, endereço nem telefone). */
+    public CustomerDto(Long customerId) {
+        this.customerId = customerId;
+    }
 }
 ```
 
 ### api/src/main/java/com/example/demo/service/MasterDataClient.java
-```python
-// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
-package com.example.demo.service;
-
-import com.example.demo.dto.AccountDto;
-import com.example.demo.dto.CardDto;
-import com.example.demo.dto.CardXrefDto;
-import com.example.demo.dto.CustomerDto;
-import java.util.Optional;
-
-/**
- * Porta de EXT-4 (Account &amp; Card Master Data), contrato API-1 do lado consumidor.
- *
- * <p>"Não encontrado" é {@link Optional#empty()}; qualquer outra falha é {@link MasterDataAccessException}
- * (falha técnica: C001, C002, C003).
- */
-public interface MasterDataClient {
-
-    /** {@code lookup-card-xref}: referência cruzada do cartão (ID do cliente e ID da conta). */
-    Optional<CardXrefDto> lookupCardXref(String cardNumber);
-
-    /**
-     * {@code lookup-card} (003): registro do cartão (número e indicador de ativo). Não encontrado é vazio;
-     * qualquer outra falha, inclusive resposta sem o indicador, é {@link MasterDataAccessException} (C004).
-     */
-    Optional<CardDto> lookupCard(String cardNumber);
-
-    /** {@code get-account}: conta pelo ID. */
-    Optional<AccountDto> getAccount(Long accountId);
-
-    /** {@code get-customer}: cliente pelo ID. */
-    Optional<CustomerDto> getCustomer(Long customerId);
-
-    /** Falha técnica no acesso aos dados mestres (diferente de "não encontrado"). */
-    class MasterDataAccessException extends RuntimeException {
-
-        private static final long serialVersionUID = 1L;
-
-        public MasterDataAccessException(String message) {
-            super(message);
-        }
-
-        public MasterDataAccessException(String message, Throwable cause) {
-            super(message, cause);
-        }
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/PendingAuthorizationSummaryReader.java
-(does not exist yet: it will be created)
-
-### api/src/main/java/com/example/demo/client/StandInMasterDataClient.java
 ```python
-// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
-package com.example.demo.client;
+// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes
+package com.example.demo.service;
 
-import com.example.demo.dto.AccountDto;
-import com.example.demo.dto.CardDto;
-import com.example.demo.dto.CardXrefDto;
-import com.example.demo.dto.CustomerDto;
-import com.example.demo.service.MasterDataClient;
-import java.math.BigDecimal;
-import java.util.Map;
+import com.example.demo.entity.PendingAuthorizationSummary;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Pattern;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 
 /**
- * Substituto em memória de EXT-4 (Account &amp; Card Master Data) atrás da porta {@link MasterDataClient}.
+ * Porta de leitura do Resumo de autorizações pendentes (ENT-4) da consulta de conta e resumo (plano, D-5).
  *
- * <p>Honra o contrato API-1 do lado consumidor, sem rede: "não encontrado" (404 {@code card_xref_not_found},
- * {@code card_not_found}, {@code account_not_found}, {@code customer_not_found}) é {@link Optional#empty()}; qualquer falha técnica
- * é {@link MasterDataClient.MasterDataAccessException}. Existe enquanto o adaptador real de EXT-4 não existe
- * (plano, D-11) e não cria tabelas locais de conta, cartão ou cliente (NFR-2).
- *
- * <p>Os dados são só fictícios (cartões com prefixo 999). O número do cartão nunca vai para o registro de log
- * (NFR-3). Nos testes de aceitação a porta é trocada por um substituto {@code @Primary}, então este bean
- * nunca concorre com ele.
+ * <p>Só leitura, sem bloqueio e sem gravação (BR-7). "Não encontrado" é {@link Optional#empty()}; qualquer falha
+ * técnica sobe como exceção (V004).
  */
-@Component
-public class StandInMasterDataClient implements MasterDataClient {
+public interface PendingAuthorizationSummaryReader {
 
-    private static final Logger LOG = LoggerFactory.getLogger(StandInMasterDataClient.class);
-
-    /** Formato do número do cartão em {@code CardXrefLookup} (API-1). */
-    private static final Pattern CARD_NUMBER = Pattern.compile("^[0-9]{16}$");
-
-    private record XrefData(long customerId, long accountId) {
-    }
-
-    private record AccountData(String accountStatus, BigDecimal currentBalance, BigDecimal creditLimit,
-            BigDecimal cashCreditLimit) {
-    }
-
-    private final Map<String, XrefData> cardXrefs = new ConcurrentHashMap<>();
-    /** Registro do cartão (ENT-9): número do cartão para o indicador de ativo. */
-    private final Map<String, Boolean> cards = new ConcurrentHashMap<>();
-    private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
-    private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
-
-    public StandInMasterDataClient() {
-        seedFictitiousData();
-    }
-
-    @Override
-    public Optional<CardXrefDto> lookupCardXref(String cardNumber) {
-        try {
-            if (cardNumber == null || !CARD_NUMBER.matcher(cardNumber).matches()) {
-                return Optional.empty();
-            }
-            XrefData data = cardXrefs.get(cardNumber);
-            if (data == null) {
-                return Optional.empty();
-            }
-            return Optional.of(new CardXrefDto(cardNumber, data.customerId(), data.accountId()));
-        } catch (RuntimeException e) {
-            // Sem o número do cartão na mensagem nem no log.
-            LOG.warn("Falha técnica em lookup-card-xref: {}", e.getClass().getSimpleName());
-            throw new MasterDataAccessException("falha técnica em lookup-card-xref", e);
-        }
-    }
-
-    @Override
-    public Optional<CardDto> lookupCard(String cardNumber) {
-        try {
-            if (cardNumber == null || !CARD_NUMBER.matcher(cardNumber).matches()) {
-                return Optional.empty();
-            }
-            Boolean active = cards.get(cardNumber);
-            if (active == null) {
-                return Optional.empty();
-            }
-            return Optional.of(new CardDto(cardNumber, active));
-        } catch (RuntimeException e) {
-            LOG.warn("Falha técnica em lookup-card: {}", e.getClass().getSimpleName());
-            throw new MasterDataAccessException("falha técnica em lookup-card", e);
-        }
-    }
-
-    @Override
-    public Optional<AccountDto> getAccount(Long accountId) {
-        try {
-            if (accountId == null) {
-                return Optional.empty();
-            }
-            AccountData data = accounts.get(accountId);
-            if (data == null) {
-                return Optional.empty();
-            }
-            return Optional.of(new AccountDto(accountId, data.accountStatus(), data.currentBalance(),
-                    data.creditLimit(), data.cashCreditLimit()));
-        } catch (RuntimeException e) {
-            LOG.warn("Falha técnica em get-account: {}", e.getClass().getSimpleName());
-            throw new MasterDataAccessException("falha técnica em get-account", e);
-        }
-    }
-
-    @Override
-    public Optional<CustomerDto> getCustomer(Long customerId) {
-        try {
-            if (customerId == null || !customers.containsKey(customerId)) {
-                return Optional.empty();
-            }
-            return Optional.of(new CustomerDto(customerId));
-        } catch (RuntimeException e) {
-            LOG.warn("Falha técnica em get-customer: {}", e.getClass().getSimpleName());
-            throw new MasterDataAccessException("falha técnica em get-customer", e);
-        }
-    }
-
-    /** Dados fictícios de partida do substituto; nenhum corresponde a pessoa ou cartão reais. */
-    private void seedFictitiousData() {
-        cardXrefs.put("9990000000000001", new XrefData(900000001L, 80000000001L));
-        cards.put("9990000000000001", Boolean.TRUE);
-        accounts.put(80000000001L, new AccountData("Y", new BigDecimal("500.00"), new BigDecimal("2000.00"),
-                new BigDecimal("500.00")));
-        customers.put(900000001L, Boolean.TRUE);
-    }
+    /** O Resumo de autorizações pendentes da conta; vazio se a conta não tem resumo. */
+    Optional<PendingAuthorizationSummary> findByAccountId(Long accountId);
 }
 ```
+
+### api/src/main/java/com/example/demo/client/StandInMasterDataClient.java
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationSummaryReader.java
 (does not exist yet: it will be created)
 
 ### api/src/main/java/com/example/demo/enums/ErrorLocation.java
-```python
-package com.example.demo.enums;
-
-import static com.example.demo.enums.ErrorLevel.CRITICAL;
-import static com.example.demo.enums.ErrorLevel.WARNING;
-import static com.example.demo.enums.ErrorSubsystem.APP;
-import static com.example.demo.enums.ErrorSubsystem.CICS;
-import static com.example.demo.enums.ErrorSubsystem.DB;
-import static com.example.demo.enums.ErrorSubsystem.IMS;
-import static com.example.demo.enums.ErrorSubsystem.MQ;
-
-/**
- * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
- * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
- */
-public enum ErrorLocation {
-
-    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
-    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
-    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
-    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
-    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
-    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
-
-    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
-    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
-    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
-    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
-
-    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
-    D002("D002", "FRAUD MARK WRITE FAILED", CRITICAL, DB),
-
-    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
-    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
-    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
-    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
-    I005("I005", "IMS TERM FAILED", WARNING, IMS),
-
-    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
-    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
-    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
-    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ);
-
-    private final String code;
-    private final String message;
-    private final ErrorLevel level;
-    private final ErrorSubsystem subsystem;
-
-    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
-        this.code = code;
-        this.message = message;
-        this.level = level;
-        this.subsystem = subsystem;
-    }
-
-    public String getCode() {
-        return code;
-    }
-
-    public String getMessage() {
-        return message;
-    }
-
-    public ErrorLevel getLevel() {
-        return level;
-    }
-
-    public ErrorSubsystem getSubsystem() {
-        return subsystem;
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/SummaryScreenAction.java
 (does not exist yet: it will be created)
@@ -1439,60 +1441,7 @@ public enum ErrorLocation {
 (does not exist yet: it will be created)
 
 ### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
-```python
-// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
-package com.example.demo.config;
-
-import lombok.Data;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
-
-/**
- * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
- *
- * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
- * faltar por completo.
- */
-@Data
-@Component
-@ConfigurationProperties(prefix = "authorization")
-public class AuthorizationProperties {
-
-    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
-    private long lockWaitMs = 10_000L;
-
-    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
-    private long replyValidityMs = 50_000L;
-
-    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
-    private int acceptedSize = 500;
-
-    /**
-     * Nome da fila de requisição monitorada pelo gatilho (EXT-1, D-4): o lançador verifica, sem consumir, se há
-     * solicitações nela e, havendo, inicia um ciclo com essa fila no gatilho. O ciclo só usa a fila do gatilho,
-     * nunca esta propriedade (AC-8).
-     */
-    private String requestQueue = "AUTH.REQUEST";
-
-    /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
-    private int maxConcurrentCycles = 1;
-
-    /** Intervalo, em ms, entre as verificações do gatilho (D-4); padrão 1 000. */
-    private long triggerCheckIntervalMs = 1_000L;
-
-    /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
-    private String triggerData = "";
-
-    /**
-     * Nome da fila de eventos de autorização com indicadores de fraude (EVT-1, feature 004, D-2), lida pelo
-     * {@code JmsFraudEventListener}; padrão AUTH.FRAUD.EVENT.
-     */
-    private String fraudEventQueue = "AUTH.FRAUD.EVENT";
-
-    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
-    private boolean receiverEnabled = false;
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/resources/application.properties
 (omitted: exceeds the context cap; read the file if you need it)
