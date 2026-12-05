@@ -17,10 +17,10 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
     - os testes novos falham, porque o contexto não sobe sem o adaptador e as tabelas;
     - os de 001 a 007 continuam passando, porque nada em `api/src/main` muda além da porta nova.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24 — component: api — files: api/src/test/java/com/example/demo/authorization/PendingAuthorizationListAcceptanceTest.java, api/src/test/java/com/example/demo/authorization/support/ScriptedPendingAuthorizationDetailReader.java, api/src/main/java/com/example/demo/service/PendingAuthorizationDetailReader.java
-- [ ] **T-02** Mudança na tabela existente `pending_authorization_detail` (ENT-1): a migração V4 troca a restrição `ck_pad_match_status` para aceitar P, D, E e M (D-12). É uma mudança de restrição, sem coluna nova, e a 001 continua gravando só P e D.
+- [x] **T-02** Mudança na tabela existente `pending_authorization_detail` (ENT-1): a migração V4 troca a restrição `ck_pad_match_status` para aceitar P, D, E e M (D-12). É uma mudança de restrição, sem coluna nova, e a 001 continua gravando só P e D.
   - Rodar a suíte inteira, porque a tabela é da 001 e usada por 001 a 007.
   - covers: AC-23 — component: api — files: api/src/main/resources/db/migration/V4__Allow_all_match_statuses_on_pending_authorization_detail.sql — depends on: T-01
-- [ ] **T-03** [P] Criar as tabelas do estado de navegação (ENT-3), `authorization_list_navigation` e `authorization_list_navigation_page`, na migração V5 (plano, "Data model"). Criar também as entidades JPA e os repositórios.
+- [x] **T-03** [P] Criar as tabelas do estado de navegação (ENT-3), `authorization_list_navigation` e `authorization_list_navigation_page`, na migração V5 (plano, "Data model"). Criar também as entidades JPA e os repositórios.
   - Sem FK para `pending_authorization_summary` (D-3).
   - `AuthorizationListNavigationPageRepository.deleteByUserId`.
   - covers: AC-7, AC-12, AC-13, AC-14, AC-18 — component: api — files: api/src/main/resources/db/migration/V5__Create_authorization_list_navigation_tables.sql, api/src/main/java/com/example/demo/entity/AuthorizationListNavigation.java, api/src/main/java/com/example/demo/entity/AuthorizationListNavigationPage.java, api/src/main/java/com/example/demo/entity/AuthorizationListNavigationPageId.java, api/src/main/java/com/example/demo/repository/AuthorizationListNavigationRepository.java, api/src/main/java/com/example/demo/repository/AuthorizationListNavigationPageRepository.java — depends on: T-01
@@ -29,7 +29,7 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
   - Operações: `find`, `findPageFirstKey`, `saveDisplayedPage` (cabeçalho + chave da página, uma transação), `saveRows` e `discard` (páginas e cabeçalho, uma transação).
   - Falhas de acesso sobem como exceção.
   - covers: AC-7, AC-12, AC-13, AC-14, AC-15, AC-16, AC-18 — component: api — files: api/src/main/java/com/example/demo/service/AuthorizationListNavigationStore.java, api/src/main/java/com/example/demo/repository/JpaAuthorizationListNavigationStore.java — depends on: T-03
-- [ ] **T-05** [P] Implementar a leitura da tabela `pending_authorization_detail` por página (D-4):
+- [x] **T-05** [P] Implementar a leitura da tabela `pending_authorization_detail` por página (D-4):
   - Em `PendingAuthorizationDetailRepository`, métodos só de leitura, sem mudar `countByAccountId`:
     - a página do início;
     - a página a partir da chave, inclusive;
@@ -39,7 +39,7 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
   - O valor `AuthorizationKey`: `parse` de 17 dígitos com data válida e `toText`.
   - Rodar a suíte inteira, porque o repositório é da 001.
   - covers: AC-1, AC-7, AC-8, AC-12, AC-13, AC-22 — component: api — files: api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java, api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationDetailReader.java, api/src/main/java/com/example/demo/service/AuthorizationKey.java — depends on: T-01
-- [ ] **T-06** [P] Criar o vocabulário da operação `interact-account-authorization-summary` estendida:
+- [x] **T-06** [P] Criar o vocabulário da operação `interact-account-authorization-summary` estendida:
   - V005 em `ErrorLocation`;
   - `OPEN_SCREEN`, `RETURN_FROM_DETAIL` e `isListNavigation()` em `SummaryScreenAction`, sem mudar `isNavigation()`;
   - os novos resultados de `SummaryScreenOutcome` (plano, "Data model");
@@ -49,7 +49,7 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
 
   O serviço da 007 ainda não usa nada disso: PF7 e PF8 continuam "Tecla inválida." até T-09.
   - covers: AC-6, AC-9, AC-10, AC-11, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21 — component: api — files: api/src/main/java/com/example/demo/enums/ErrorLocation.java, api/src/main/java/com/example/demo/enums/SummaryScreenAction.java, api/src/main/java/com/example/demo/enums/SummaryScreenOutcome.java, api/src/main/java/com/example/demo/dto/AuthorizationSummaryInteractionDto.java, api/src/main/java/com/example/demo/dto/AuthorizationSummaryScreenDto.java, api/src/main/java/com/example/demo/config/AuthorizationProperties.java, api/src/main/resources/application.properties — depends on: T-01
-- [ ] **T-07** [P] Criar `AuthorizationListRowFormatter` (BR-3, BR-4, D-9), com métodos sobre valores simples:
+- [x] **T-07** [P] Criar `AuthorizationListRowFormatter` (BR-3, BR-4, D-9), com métodos sobre valores simples:
   - data original: com 6 dígitos, mês 01–12 e dia 01–31, vira MM/DD/AA; qualquer outro texto sai como guardado;
   - status: A com "00", D com qualquer outro código;
   - valor aprovado: formato brasileiro com duas casas, `setScale(2, UNNECESSARY)`, sem sinal e sem `double`.
@@ -77,7 +77,7 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
   - Ajustar o teste da 007 que cita o elemento substituído (007 AC-13/BR-9): `AccountAuthorizationSummaryAcceptanceTest.test_ac13_tecla_sem_funcao_responde_tecla_invalida_sem_consultar` deixa de enviar PF7 e PF8, e o Javadoc dele passa a citar AC-7, AC-11, AC-16 e AC-17 desta funcionalidade. PF5, PF12 e "XYZ" continuam.
   - Rodar a suíte inteira: os AC-1 a AC-24 desta funcionalidade passam, e os testes de 001 a 007 continuam passando.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24 — component: api — files: api/src/main/java/com/example/demo/service/AccountAuthorizationSummaryService.java, api/src/main/java/com/example/demo/controller/AccountAuthorizationSummaryController.java, api/src/test/java/com/example/demo/authorization/AccountAuthorizationSummaryAcceptanceTest.java — depends on: T-02, T-08
-- [ ] **T-10** [P] No `web`, estender os tipos da operação `interact-account-authorization-summary` (API-1):
+- [x] **T-10** [P] No `web`, estender os tipos da operação `interact-account-authorization-summary` (API-1):
   - as ações `OPEN_SCREEN` e `RETURN_FROM_DETAIL`;
   - `selections`, `AuthorizationList`, `AuthorizationListRow` e `SelectedAuthorization`;
   - os novos `error_code`;
