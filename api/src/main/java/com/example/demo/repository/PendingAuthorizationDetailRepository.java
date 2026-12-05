@@ -1,13 +1,18 @@
 // Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
 // Feature: 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela
+// Feature: 011-purge-de-autorizacoes-expiradas
 package com.example.demo.repository;
 
+import com.example.demo.dto.PurgeDetailDto;
 import com.example.demo.entity.PendingAuthorizationDetail;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -52,4 +57,31 @@ public interface PendingAuthorizationDetailRepository extends JpaRepository<Pend
     Optional<PendingAuthorizationDetail> findSelectedForUpdate(@Param("accountId") Long accountId,
             @Param("authorizationDate") LocalDate authorizationDate,
             @Param("authorizationTime") String authorizationTime);
+
+    /**
+     * O primeiro detalhe da conta para o purge (011, D-5): o de (data, hora) menor, projetado sem o número do cartão.
+     * Chamar com {@code Limit.of(1)}. Usa o índice único (conta, data, hora).
+     */
+    @Query("select new com.example.demo.dto.PurgeDetailDto(d.id, d.authorizationDate, d.authorizationTime,"
+            + " d.authResponseCode, d.approvedAmount, d.transactionAmount) from PendingAuthorizationDetail d"
+            + " where d.accountId = :accountId order by d.authorizationDate asc, d.authorizationTime asc")
+    List<PurgeDetailDto> findFirstForPurge(@Param("accountId") Long accountId, Limit limit);
+
+    /**
+     * O próximo detalhe da conta para o purge (011, D-5): o primeiro com (data, hora) estritamente maior que a dada,
+     * em ordem crescente. Chamar com {@code Limit.of(1)}.
+     */
+    @Query("select new com.example.demo.dto.PurgeDetailDto(d.id, d.authorizationDate, d.authorizationTime,"
+            + " d.authResponseCode, d.approvedAmount, d.transactionAmount) from PendingAuthorizationDetail d"
+            + " where d.accountId = :accountId and (d.authorizationDate > :authorizationDate"
+            + " or (d.authorizationDate = :authorizationDate and d.authorizationTime > :authorizationTime))"
+            + " order by d.authorizationDate asc, d.authorizationTime asc")
+    List<PurgeDetailDto> findNextForPurge(@Param("accountId") Long accountId,
+            @Param("authorizationDate") LocalDate authorizationDate,
+            @Param("authorizationTime") String authorizationTime, Limit limit);
+
+    /** Exclui o detalhe de {@code id} dado (011, D-5). Devolve o número de linhas afetadas. */
+    @Modifying
+    @Query("delete from PendingAuthorizationDetail d where d.id = :id")
+    int deleteDetailById(@Param("id") Long id);
 }
