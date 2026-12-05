@@ -1159,10 +1159,190 @@ public interface AuthorizationListNavigationPageRepository
 ```
 
 ### api/src/main/java/com/example/demo/service/AuthorizationListNavigationStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 008-lista-paginada-de-autorizacoes-pendentes
+package com.example.demo.service;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Porta do estado de navegação da lista de autorizações pendentes (ENT-3, D-3): um estado por usuário e a chave da
+ * primeira autorização de cada página já exibida.
+ *
+ * <p>Toda falha de acesso ao armazenamento sobe como exceção, sem ser engolida nem convertida em vazio: o serviço
+ * da lista a converte em V005. Cada operação de gravação roda em uma só transação.
+ */
+public interface AuthorizationListNavigationStore {
+
+    /** Quantidade de linhas exibidas por página, e portanto de chaves de linha no estado. */
+    int ROWS_PER_PAGE = 5;
+
+    /**
+     * Estado de navegação de um usuário.
+     *
+     * @param accountId        conta exibida
+     * @param pageNumber       página atual, a partir de 1
+     * @param hasNextPage      se há próxima página
+     * @param nextPageStartKey chave (17 dígitos) de onde a próxima página começa; nula (ou vazia) sem próxima página
+     * @param rowKeys          as cinco chaves (17 dígitos) das linhas exibidas, na ordem das linhas 1 a 5; um
+     *                         elemento nulo ou vazio é uma linha não preenchida. Aceita de 0 a 5 elementos e é
+     *                         completada com nulos até cinco
+     */
+    record AuthorizationListNavigationState(Long accountId, int pageNumber, boolean hasNextPage,
+            String nextPageStartKey, List<String> rowKeys) {
+
+        public AuthorizationListNavigationState {
+            Objects.requireNonNull(accountId, "accountId");
+            if (pageNumber < 1) {
+                throw new IllegalArgumentException("pageNumber deve ser pelo menos 1");
+            }
+            if (rowKeys != null && rowKeys.size() > ROWS_PER_PAGE) {
+                throw new IllegalArgumentException("rowKeys deve ter no máximo " + ROWS_PER_PAGE + " chaves");
+            }
+            List<String> keys = new ArrayList<>(ROWS_PER_PAGE);
+            for (int i = 0; i < ROWS_PER_PAGE; i++) {
+                String key = rowKeys != null && i < rowKeys.size() ? rowKeys.get(i) : null;
+                keys.add(key == null || key.isBlank() ? null : key);
+            }
+            rowKeys = Collections.unmodifiableList(keys);
+            nextPageStartKey = nextPageStartKey == null || nextPageStartKey.isBlank() ? null : nextPageStartKey;
+        }
+    }
+
+    /** Estado do usuário, ou vazio quando não há. */
+    Optional<AuthorizationListNavigationState> find(String userId);
+
+    /** Chave (17 dígitos) da primeira autorização da página, ou vazio quando a página não foi registrada. */
+    Optional<String> findPageFirstKey(String userId, int pageNumber);
+
+    /**
+     * Grava o estado (cabeçalho, substituindo o anterior) e a chave da primeira autorização da página exibida,
+     * numa só transação.
+     */
+    void saveDisplayedPage(String userId, AuthorizationListNavigationState state, int pageNumber, String firstKey);
+
+    /** Grava só o estado (cabeçalho, substituindo o anterior), sem mexer nas chaves de página. */
+    void saveRows(String userId, AuthorizationListNavigationState state);
+
+    /** Apaga as chaves de página e o cabeçalho do usuário, numa só transação. */
+    void discard(String userId);
+}
+```
 
 ### api/src/main/java/com/example/demo/repository/JpaAuthorizationListNavigationStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 008-lista-paginada-de-autorizacoes-pendentes
+package com.example.demo.repository;
+
+import com.example.demo.entity.AuthorizationListNavigation;
+import com.example.demo.entity.AuthorizationListNavigationPage;
+import com.example.demo.entity.AuthorizationListNavigationPageId;
+import com.example.demo.service.AuthorizationListNavigationStore;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Adaptador JPA da porta {@link AuthorizationListNavigationStore} (ENT-3, tabelas
+ * {@code authorization_list_navigation} e {@code authorization_list_navigation_page}).
+ *
+ * <p>Cada gravação roda em uma só transação e as leituras em transação {@code readOnly}. Falhas de acesso sobem
+ * como exceção, sem captura, pois o serviço da lista as converte em V005. As colunas {@code CHAR(17)} voltam
+ * sem espaços nas pontas e o branco vira nulo. {@code discard} apaga as chaves de página antes do cabeçalho, por
+ * causa da chave estrangeira.
+ */
+@Component
+public class JpaAuthorizationListNavigationStore implements AuthorizationListNavigationStore {
+
+    private final AuthorizationListNavigationRepository navigationRepository;
+    private final AuthorizationListNavigationPageRepository pageRepository;
+
+    public JpaAuthorizationListNavigationStore(AuthorizationListNavigationRepository navigationRepository,
+            AuthorizationListNavigationPageRepository pageRepository) {
+        this.navigationRepository = navigationRepository;
+        this.pageRepository = pageRepository;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<AuthorizationListNavigationState> find(String userId) {
+        Objects.requireNonNull(userId, "userId");
+        return navigationRepository.findById(userId).map(JpaAuthorizationListNavigationStore::toState);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> findPageFirstKey(String userId, int pageNumber) {
+        Objects.requireNonNull(userId, "userId");
+        return pageRepository.findById(new AuthorizationListNavigationPageId(userId, pageNumber))
+                .map(AuthorizationListNavigationPage::getFirstKey)
+                .map(JpaAuthorizationListNavigationStore::normalize);
+    }
+
+    @Override
+    @Transactional
+    public void saveDisplayedPage(String userId, AuthorizationListNavigationState state, int pageNumber,
+            String firstKey) {
+        Objects.requireNonNull(userId, "userId");
+        Objects.requireNonNull(state, "state");
+        Objects.requireNonNull(firstKey, "firstKey");
+        if (pageNumber < 1) {
+            throw new IllegalArgumentException("pageNumber deve ser pelo menos 1");
+        }
+        saveHeader(userId, state);
+        pageRepository.saveAndFlush(new AuthorizationListNavigationPage(userId, pageNumber, firstKey));
+    }
+
+    @Override
+    @Transactional
+    public void saveRows(String userId, AuthorizationListNavigationState state) {
+        Objects.requireNonNull(userId, "userId");
+        Objects.requireNonNull(state, "state");
+        saveHeader(userId, state);
+    }
+
+    @Override
+    @Transactional
+    public void discard(String userId) {
+        Objects.requireNonNull(userId, "userId");
+        // As chaves de página primeiro: a tabela tem chave estrangeira para o cabeçalho.
+        pageRepository.deleteByUserId(userId);
+        navigationRepository.deleteById(userId);
+        navigationRepository.flush();
+    }
+
+    private void saveHeader(String userId, AuthorizationListNavigationState state) {
+        List<String> keys = state.rowKeys();
+        AuthorizationListNavigation header = new AuthorizationListNavigation(userId, state.accountId(),
+                state.pageNumber(), state.hasNextPage(), state.nextPageStartKey(),
+                keys.get(0), keys.get(1), keys.get(2), keys.get(3), keys.get(4));
+        navigationRepository.saveAndFlush(header);
+    }
+
+    private static AuthorizationListNavigationState toState(AuthorizationListNavigation header) {
+        return new AuthorizationListNavigationState(header.getAccountId(), header.getPageNumber(),
+                Boolean.TRUE.equals(header.getHasNextPage()), normalize(header.getNextPageStartKey()),
+                Arrays.asList(normalize(header.getRowKey1()), normalize(header.getRowKey2()),
+                        normalize(header.getRowKey3()), normalize(header.getRowKey4()),
+                        normalize(header.getRowKey5())));
+    }
+
+    private static String normalize(String key) {
+        if (key == null) {
+            return null;
+        }
+        String trimmed = key.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java
 ```python
@@ -1276,219 +1456,13 @@ public class JpaPendingAuthorizationDetailReader implements PendingAuthorization
 ```
 
 ### api/src/main/java/com/example/demo/service/AuthorizationKey.java
-```python
-// Feature: 008-lista-paginada-de-autorizacoes-pendentes
-package com.example.demo.service;
-
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
-import java.time.format.ResolverStyle;
-import java.util.Objects;
-
-/**
- * Chave da autorização na conta (plano, "Data model"): a data e a hora da autorização registradas pelo sistema
- * ({@code authorization_date} + {@code authorization_time}, {@code HHMMSSmmm}), como texto de 17 dígitos
- * ({@code AAAAMMDD} + {@code HHMMSSmmm}).
- *
- * <p>{@link #parse(String)} aceita só 17 dígitos ASCII com data válida no calendário e rejeita o resto com
- * {@link IllegalArgumentException}; {@link #toText()} faz o caminho inverso.
- */
-public record AuthorizationKey(LocalDate date, String time) {
-
-    private static final int DATE_LENGTH = 8;
-    private static final int TIME_LENGTH = 9;
-    private static final int TEXT_LENGTH = DATE_LENGTH + TIME_LENGTH;
-    private static final DateTimeFormatter DATE_FORMAT =
-            DateTimeFormatter.ofPattern("uuuuMMdd").withResolverStyle(ResolverStyle.STRICT);
-
-    public AuthorizationKey {
-        Objects.requireNonNull(date, "date");
-        Objects.requireNonNull(time, "time");
-        if (time.length() != TIME_LENGTH || !isDigits(time)) {
-            throw new IllegalArgumentException("A hora da chave deve ter 9 dígitos.");
-        }
-    }
-
-    /** Lê o texto de 17 dígitos; rejeita nulo, tamanho diferente, não dígito e data inexistente. */
-    public static AuthorizationKey parse(String text) {
-        if (text == null || text.length() != TEXT_LENGTH || !isDigits(text)) {
-            throw new IllegalArgumentException("A chave da autorização deve ter 17 dígitos.");
-        }
-        LocalDate date;
-        try {
-            date = LocalDate.parse(text.substring(0, DATE_LENGTH), DATE_FORMAT);
-        } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException("A data da chave da autorização é inválida.", e);
-        }
-        return new AuthorizationKey(date, text.substring(DATE_LENGTH));
-    }
-
-    /** O texto de 17 dígitos: {@code AAAAMMDD} + {@code HHMMSSmmm}. */
-    public String toText() {
-        return DATE_FORMAT.format(date) + time;
-    }
-
-    private static boolean isDigits(String value) {
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c < '0' || c > '9') {
-                return false;
-            }
-        }
-        return true;
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/ErrorLocation.java
-```python
-package com.example.demo.enums;
-
-import static com.example.demo.enums.ErrorLevel.CRITICAL;
-import static com.example.demo.enums.ErrorLevel.WARNING;
-import static com.example.demo.enums.ErrorSubsystem.APP;
-import static com.example.demo.enums.ErrorSubsystem.CICS;
-import static com.example.demo.enums.ErrorSubsystem.DB;
-import static com.example.demo.enums.ErrorSubsystem.IMS;
-import static com.example.demo.enums.ErrorSubsystem.MQ;
-
-/**
- * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
- * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
- */
-public enum ErrorLocation {
-
-    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
-    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
-    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
-    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
-    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
-    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
-
-    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
-    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
-    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
-    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
-
-    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
-    D002("D002", "FRAUD MARK WRITE FAILED", CRITICAL, DB),
-
-    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
-    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
-    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
-    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
-    I005("I005", "IMS TERM FAILED", WARNING, IMS),
-
-    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
-    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
-    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
-    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ),
-
-    // Feature 007: consulta de conta e resumo de autorizacoes (D-7); mensagem de ate 50 caracteres.
-    V001("V001", "SUMMARY VIEW XREF READ FAILED", CRITICAL, CICS),
-    V002("V002", "SUMMARY VIEW ACCT READ FAILED", CRITICAL, CICS),
-    V003("V003", "SUMMARY VIEW CUST READ FAILED", CRITICAL, CICS),
-    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB),
-
-    // Feature 008: lista paginada de autorizacoes pendentes (D-10); falha tecnica de leitura da lista.
-    V005("V005", "SUMMARY VIEW AUTH LIST READ FAILED", CRITICAL, DB);
-
-    private final String code;
-    private final String message;
-    private final ErrorLevel level;
-    private final ErrorSubsystem subsystem;
-
-    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
-        this.code = code;
-        this.message = message;
-        this.level = level;
-        this.subsystem = subsystem;
-    }
-
-    public String getCode() {
-        return code;
-    }
-
-    public String getMessage() {
-        return message;
-    }
-
-    public ErrorLevel getLevel() {
-        return level;
-    }
-
-    public ErrorSubsystem getSubsystem() {
-        return subsystem;
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/SummaryScreenAction.java
-```python
-// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes
-package com.example.demo.enums;
-
-/**
- * Tecla ou ação da tela de consulta de conta e resumo de autorizações (API-1, D-2), como o EIBAID do legado.
- *
- * <p>{@link #ENTER} consulta; {@link #PF3} e {@link #BACK_TO_MENU} levam ao menu principal; as demais teclas não
- * têm função ("Tecla inválida.").
- */
-public enum SummaryScreenAction {
-
-    ENTER,
-    PF3,
-    BACK_TO_MENU,
-    PF1,
-    PF2,
-    PF4,
-    PF5,
-    PF6,
-    PF7,
-    PF8,
-    PF9,
-    PF10,
-    PF11,
-    PF12,
-    /** Feature 008: abre a tela sem lista e descarta o estado de navegação. */
-    OPEN_SCREEN,
-    /** Feature 008: volta do detalhe e exibe de novo a página atual da lista. */
-    RETURN_FROM_DETAIL;
-
-    /**
-     * Lê o texto do pedido: só os nomes exatos, com diferença entre maiúsculas e minúsculas. Valor ausente, vazio ou
-     * fora da lista devolve {@code null}, que a regra trata como tecla sem função.
-     */
-    public static SummaryScreenAction fromRequest(String value) {
-        if (value == null) {
-            return null;
-        }
-        for (SummaryScreenAction action : values()) {
-            if (action.name().equals(value)) {
-                return action;
-            }
-        }
-        return null;
-    }
-
-    /** Se a ação leva ao menu principal (PF3 ou BACK_TO_MENU). */
-    public boolean isNavigation() {
-        return this == PF3 || this == BACK_TO_MENU;
-    }
-
-    /** Se a ação navega na lista de autorizações (PF7 ou PF8, feature 008). */
-    public boolean isListNavigation() {
-        return this == PF7 || this == PF8;
-    }
-
-    /** Se a ação é uma tecla sem função (PF1, PF2, PF4 a PF6 e PF9 a PF12). */
-    public boolean isWithoutFunction() {
-        return !isNavigation() && !isListNavigation() && this != ENTER && this != OPEN_SCREEN
-                && this != RETURN_FROM_DETAIL;
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/SummaryScreenOutcome.java
 (omitted: exceeds the context cap; read the file if you need it)
@@ -1527,4 +1501,4 @@ public enum SummaryScreenAction {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/app/authorization-detail/page.tsx
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)

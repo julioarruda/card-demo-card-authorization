@@ -54,7 +54,7 @@ Não há pré-requisito P-n. O único elemento de outra funcionalidade contraria
   - status: A com "00", D com qualquer outro código;
   - valor aprovado: formato brasileiro com duas casas, `setScale(2, UNNECESSARY)`, sem sinal e sem `double`.
   - covers: AC-1, AC-2, AC-5, AC-23, AC-24 — component: api — files: api/src/main/java/com/example/demo/service/AuthorizationListRowFormatter.java — depends on: T-01
-- [ ] **T-08** Implementar `AuthorizationListService` (D-4 a D-7, D-10, D-13):
+- [x] **T-08** Implementar `AuthorizationListService` (D-4 a D-7, D-10, D-13):
   - página 1 a partir do início;
   - PF8 e PF7 pelas chaves guardadas, sem limite de páginas, com `end_of_list` e `start_of_list` sem leitura;
   - `RETURN_FROM_DETAIL` pela chave da página atual;
