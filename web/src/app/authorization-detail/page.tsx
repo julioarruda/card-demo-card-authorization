@@ -62,13 +62,15 @@ function AuthorizationDetailScreenView() {
   const searchParams = useSearchParams();
   const { logout } = useAuth();
 
-  // A seleção vem do endereço (acesso direto permitido, BR-1). Faltando uma das duas, não há seleção.
+  // A seleção vem do endereço (acesso direto permitido, BR-1). Cada parâmetro presente é enviado
+  // ao api, mesmo quando o outro falta: é o api que decide entre a lista (nenhum dos dois) e a
+  // mensagem de seleção não identificada (só um deles, ou inválido).
   const selection = useRef<Selection | null>(null);
   if (selection.current === null) {
-    const accountId = searchParams.get('account_id');
-    const authorizationKey = searchParams.get('authorization_key');
-    selection.current =
-      accountId && authorizationKey ? { accountId, authorizationKey } : {};
+    selection.current = {
+      accountId: searchParams.get('account_id') ?? undefined,
+      authorizationKey: searchParams.get('authorization_key') ?? undefined,
+    };
   }
   // Só a resposta da última interação é aplicada.
   const lastRequest = useRef(0);

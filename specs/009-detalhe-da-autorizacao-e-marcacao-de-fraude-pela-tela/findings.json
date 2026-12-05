@@ -1,0 +1,40 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "high",
+          "title": "A tela leva à lista quando falta só um dos parâmetros da seleção, em vez de exibir a mensagem de AC-6",
+          "problem": "A seleção só é montada quando o endereço traz account_id e authorization_key ao mesmo tempo. Se falta um dos dois, ela vira {} e o ENTER de abertura sai sem conta e sem chave. O api lê esse pedido como \"sem seleção\" (AuthorizationDetailService.java:121) e devolve a navegação para a lista, que a tela segue com router.push. Por isso o acesso direto com só o ID da conta (\"sem a identificação da autorização\", exemplo do próprio AC-6) leva o usuário à lista e a mensagem \"Não foi possível identificar a autorização selecionada. Volte à lista e selecione-a novamente.\" nunca aparece. O contrato diz para authorization_key: \"ausente só ela ou inválida = identificação inválida (AC-6)\". O api cumpre essa regra; a tela descarta o dado antes de enviá-lo.",
+          "evidence": "web/src/app/authorization-detail/page.tsx:66-72 (`selection.current = accountId && authorizationKey ? { accountId, authorizationKey } : {};`); web/src/services/authorizationDetailService.ts:31-32 (omite os campos undefined); api/src/main/java/com/example/demo/service/AuthorizationDetailService.java:121-123 (os dois ausentes → navigateToList); contrato AuthorizationDetailInteraction.authorization_key.",
+          "fix": "Em page.tsx, envie ao api cada parâmetro presente no endereço, mesmo quando o outro falta: `selection.current = { accountId: searchParams.get('account_id') ?? undefined, authorizationKey: searchParams.get('authorization_key') ?? undefined };`. Assim o api decide entre AC-5 (os dois ausentes), que leva à lista, e AC-6 (só um presente ou um deles inválido), que exibe a mensagem. Na verificação manual, abra /authorization-detail?account_id=12345678901 e confira que a mensagem de AC-6 aparece e que a tela não navega para a lista.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-05T17:31:10+00:00",
+          "commit": "c8905c18f09ad31ef4ec822ed7826e9042c040be",
+          "verdict": "fail",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}

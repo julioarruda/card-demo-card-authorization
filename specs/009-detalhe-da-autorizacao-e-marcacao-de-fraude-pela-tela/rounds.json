@@ -67,5 +67,31 @@
       }
     ],
     "cost_usd": 0.1447
+  },
+  {
+    "round": 1,
+    "at": "2026-12-05T17:31:10+00:00",
+    "step": "implement",
+    "kind": "review",
+    "tasks": [
+      "T-06",
+      "T-08",
+      "T-09"
+    ],
+    "signature": "c3b466de6a6631ea",
+    "run": "2026-12-05T16:41:17+00:00",
+    "actions": [
+      {
+        "task": "T-09",
+        "action": "again",
+        "agent": "frontend",
+        "instruction": "Corrija R-1 em web/src/app/authorization-detail/page.tsx. Hoje a seleção só é montada quando account_id e authorization_key vêm juntos; quando falta um deles, ela vira {} e o api manda o usuário para a lista. Envie ao api cada parâmetro presente no endereço, mesmo quando o outro falta: `selection.current = { accountId: searchParams.get('account_id') ?? undefined, authorizationKey: searchParams.get('authorization_key') ?? undefined };`. Quem decide entre AC-5 (os dois ausentes, vai para a lista) e AC-6 (só um presente, ou um inválido, exibe a mensagem) é o api. Não mude nenhum outro comportamento da tela. Rode `npm run lint`. Na verificação manual, abra /authorization-detail?account_id=12345678901 e confira que aparece \"Não foi possível identificar a autorização selecionada. Volte à lista e selecione-a novamente.\" sem navegar para a lista. Confira também que o endereço sem nenhum parâmetro continua levando à lista.",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "A revisão de código encontrou um único problema, de severidade alta, e ele está só na tela de T-09. Quando o endereço traz apenas um dos dois parâmetros da seleção, a tela descarta o que veio. Assim o pedido chega ao api sem conta e sem chave, e o usuário é levado à lista, quando AC-6 manda exibir a mensagem de identificação inválida. O api trata esse caso corretamente, e o serviço web já omite só os campos ausentes. Por isso basta refazer T-09 com a correção que a revisão indicou.",
+    "stopped": null,
+    "cost_usd": 0.0967
   }
 ]

@@ -111,4 +111,4 @@ A entrega depende da funcionalidade 008 (lista paginada), que deve ser entregue 
   - F3 → a lista da conta;
   - endereço sem parâmetros → a lista.
   - covers: AC-1, AC-2, AC-3, AC-5, AC-10, AC-11, AC-14, AC-15, AC-16, AC-17, AC-20, AC-23 — component: web — files: web/src/app/authorization-detail/page.tsx — depends on: T-08
-- [ ] **T-10** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api` (001 a 007 e os AC-1 a AC-24 desta funcionalidade) e `npm run lint` no `web` — depends on: T-01, T-02, T-03, T-04, T-05, T-06, T-07, T-08, T-09
+- [x] **T-10** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api` (001 a 007 e os AC-1 a AC-24 desta funcionalidade) e `npm run lint` no `web` — depends on: T-01, T-02, T-03, T-04, T-05, T-06, T-07, T-08, T-09
