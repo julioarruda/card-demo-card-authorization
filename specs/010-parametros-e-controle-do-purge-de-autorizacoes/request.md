@@ -1,0 +1,1 @@
+O purge de autorizações expiradas recebe por parâmetro os dias de expiração (padrão 5), a frequência de checkpoint (padrão 5), a de exibição (padrão 10) e o indicador de debug. O sistema grava checkpoints com identificador RMAD mais contador de 4 dígitos, mantém contadores e encerra com código 16 ao encontrar falha de checkpoint ou status inesperado do banco.
