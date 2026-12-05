@@ -1,0 +1,49 @@
+# Contratos de 012-totalizacao-de-pagamentos-por-chave
+# A totalização é uma execução em lote do componente api, sem interação com usuário (UC-1, DEC-0203): não expõe nem
+# consome API, não publica nem consome eventos e não troca dados com outro sistema (NFR-2). É disparada ao iniciar a
+# aplicação com o perfil Spring "payment-totals", sem parâmetros. O código de retorno do processo é 0 no fim normal
+# (inclusive quando a gravação dos totais de uma chave falha, BR-6) e 16 quando a leitura dos registros falha (BR-7).
+# Duas tabelas novas, criadas pela migração V4 (tarefa T-02): payment_totals (ENT-1), criada e alterada só nas quatro
+# colunas de totais, e payment_record (ENT-2), só lida (NFR-1, BR-4). error_log (ENT-3) já existe e recebe uma linha
+# por falha.
+format: contracts-1
+database: postgresql
+
+apis: []
+
+events: []
+
+shapes: {}
+
+stores:
+  - entity: ENT-1
+    table: payment_totals
+    columns:
+      - {name: payment_key, type: "varchar(14)", primary_key: true, attribute: PAYMENTKEY, description: "Dado pessoal (NFR-3). Comparada exatamente como está, sem completar nem cortar (BR-1); um Totais por chave."}
+      - {name: total_count, type: bigint, nullable: false, attribute: TOTALCOUNT, description: "Contagem de registros somada a cada execução (BR-2, BR-3); sem restrição de valor (BR-5)."}
+      - {name: credit_amount, type: "numeric(31,2)", nullable: false, attribute: CREDITAMOUNT, description: "Total de créditos (tipo exatamente C); sem restrição de sinal (BR-5)."}
+      - {name: debit_amount, type: "numeric(31,2)", nullable: false, attribute: DEBITAMOUNT, description: "Total de débitos (qualquer outro tipo); sem restrição de sinal (BR-5)."}
+      - {name: net_amount, type: "numeric(31,2)", nullable: false, attribute: NETAMOUNT, description: "Líquido; pode ser negativo e não é conferido contra créditos menos débitos (BR-3, BR-5)."}
+  - entity: ENT-2
+    table: payment_record
+    columns:
+      - {name: id, type: bigint, primary_key: true, description: "Chave técnica (identidade gerada); a spec não dá identidade ao registro. A ordem crescente de id é a ordem em que os registros estão (BR-1)."}
+      - {name: payment_key, type: "varchar(14)", nullable: false, attribute: PAYMENTKEY, description: "Dado pessoal (NFR-3). Liga o registro ao Totais da mesma chave pelo valor, sem chave estrangeira: o registro existe antes do seu Totais (AC-1)."}
+      - {name: transaction_amount, type: "numeric(12,2)", nullable: false, attribute: TRANSACTIONAMOUNT, description: "Sem sinal; o tipo diz se credita ou debita (BR-2). Sem restrição de valor (BR-5)."}
+      - {name: transaction_type, type: "char(1)", nullable: false, attribute: TRANSACTIONTYPE, description: "C é crédito; qualquer outro valor, inclusive branco e c minúsculo, é débito (BR-2)."}
+  - entity: ENT-3
+    table: error_log
+    source: api/src/main/resources/db/migration/V2__Create_error_log_table.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: log_date, type: date, nullable: false}
+      - {name: log_time, type: "char(9)", nullable: false}
+      - {name: program_id, type: "varchar(8)", nullable: false, description: "O de ErrorLogService, sem mudança."}
+      - {name: transaction_id, type: "varchar(4)", nullable: false, description: "O de ErrorLogService, sem mudança."}
+      - {name: location_code, type: "char(4)", nullable: false, description: "T001 na falha de leitura de um registro de pagamento; T002 na falha de gravação dos totais de uma chave."}
+      - {name: level, type: "varchar(8)", nullable: false, description: "CRITICAL em T001 e T002."}
+      - {name: subsystem, type: "varchar(4)", nullable: false, description: "DB em T001 e T002."}
+      - {name: error_code_1, type: "varchar(100)", nullable: true, attribute: "descrição técnica da falha", description: "SQLState da primeira SQLException da cadeia, se houver, e os nomes simples das classes da exceção e da causa raiz; nunca a mensagem da exceção, a chave nem os valores (NFR-3)."}
+      - {name: error_code_2, type: "varchar(100)", nullable: true, attribute: "total de registros lidos", description: "records_read=<n> em T001; vazio em T002."}
+      - {name: message, type: "varchar(50)", nullable: false, attribute: mensagem}
+      - {name: event_key, type: "varchar(500)", nullable: true, description: "Sempre vazio em T001 e T002: a chave de pagamento nunca é registrada (NFR-3)."}
