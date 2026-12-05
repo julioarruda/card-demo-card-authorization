@@ -63,4 +63,4 @@ Não há pré-requisito P-n:
 
   Rodar a suíte inteira, inclusive `ApplicationDefaultContextTest` e os testes da 011 (`DemoApplication` é compartilhado; sem o perfil, o lançador não existe).
   - covers: AC-8, AC-10 — component: api — files: api/src/main/java/com/example/demo/service/PaymentTotalsLauncher.java, api/src/main/resources/application-payment-totals.properties, api/src/main/java/com/example/demo/DemoApplication.java — depends on: T-01
-- [ ] **T-07** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api`, com os testes de 001 a 011 e os de AC-1 a AC-11 desta funcionalidade — depends on: T-01, T-02, T-03, T-04, T-05, T-06
+- [x] **T-07** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api`, com os testes de 001 a 011 e os de AC-1 a AC-11 desta funcionalidade — depends on: T-01, T-02, T-03, T-04, T-05, T-06
