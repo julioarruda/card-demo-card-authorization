@@ -1,0 +1,98 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-05T16:41:51+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "e94181897bd6555a",
+    "reason": "T-01 só escreve testes e duas interfaces, então fica com o tester, em classe deep, porque define o contrato que todas as outras tarefas usam. As consultas do repositório (T-02) e o adaptador JPA de escrita (T-04) vão para data. O vocabulário e os DTOs (T-03), a unidade transacional (T-05), o serviço (T-06) e o controller com a segurança (T-07) vão para backend; T-05 e T-06 ficam em deep pelas regras sutis de transação, rollback e ordem de avaliação. T-08 e T-09 vão para frontend. As ondas seguem as dependências: T-02, T-03, T-04 e T-08 rodam em paralelo na onda 2; T-05 e T-09 na onda 3; T-06 na 4; T-07 na 5. T-10 não tem arquivos e ficou fora do time.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Primeira linha do AuthorizationDetailAcceptanceTest.java: `// Feature: 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela`, e o slug também no Javadoc da classe. Um teste por critério, de AC-1 a AC-24, com o AC no nome. Só acrescente ao StubJwtDecoder o token ACCOUNT_SUMMARY_FRAUD_MARKING_TOKEN com os escopos `account-authorization-summary fraud-marking`, sem mudar os tokens que já existem. Os substitutos Scripted* delegam ao bean real pelo nome (`jpaPendingAuthorizationDetailReader`, `jpaScreenFraudMarkingWriter`), falham uma única vez quando roteirizados e contam as chamadas. As portas PendingAuthorizationDetailReader (findSelected, findNext) e ScreenFraudMarkingWriter (fraudRecordExists, insertFraudRecord, updateFraudIndicator, updateDetailFraudStatus) são só interfaces. As próximas tarefas implementam essas assinaturas, então escolha tipos estáveis: Optional para o que pode faltar. Nas asserções de W001 a W003, confira que nem o número do cartão nem a mensagem da exceção aparecem. Rode `python -m adlc tests api`: os testes novos falham, e os de 001 a 007 continuam passando.",
+        "class": "deep"
+      },
+      {
+        "task": "T-02",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "Acrescente ao PendingAuthorizationDetailRepository findSelected, findNext e findSelectedForUpdate. findNext devolve o primeiro registro da mesma conta com (data, hora) estritamente menor, em ordem decrescente de data e depois de hora, com LIMIT 1 (D-6). Cuide do empate de data com hora menor. findSelectedForUpdate leva @Lock(PESSIMISTIC_WRITE). Não mude o countByAccountId da 001. O bean JpaPendingAuthorizationDetailReader se chama `jpaPendingAuthorizationDetailReader`, é @Transactional(readOnly = true) e não bloqueia. Quando não acha nada, devolve Optional.empty(); uma falha sobe como exceção, sem try/catch. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-03",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Em ErrorLocation, só acrescente W001, W002 e W003, sem mudar os códigos que já existem. DetailScreenOutcome traz status HTTP, error_code, mensagem e keep_display, conforme o 'Data model' do plano. As tarefas T-06 e T-07 dependem desses nomes. Os DTOs usam snake_case (@JsonProperty ou naming strategy só na classe) e @JsonInclude(NON_NULL). Os campos de entrada são account_id, authorization_key e a ação. ReasonDescription segue exatamente a tabela de BR-3. Acrescente a AuthorizationProperties a propriedade `authorization.pending-authorization-list-url`, com default `${PENDING_AUTHORIZATION_LIST_URL:/pending-authorizations}` em application.properties, sem quebrar as propriedades que já existem. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-04",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "Em JpaScreenFraudMarkingWriter (bean `jpaScreenFraudMarkingWriter`), todos os métodos são @Transactional(propagation = MANDATORY). fraudRecordExists usa em.find com PESSIMISTIC_WRITE. insertFraudRecord usa persist e depois flush, nunca merge. updateFraudIndicator usa o AuthorizationFraudRepository.updateFraudIndicator que já existe e lança exceção se o número de linhas afetadas for diferente de 1. updateDetailFraudStatus faz UPDATE só de auth_fraud e fraud_report_date pelo id, com flush, e também falha se as linhas forem diferentes de 1. Não engula nenhuma exceção. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-05",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "ScreenFraudMarkingUnit.toggle é @Transactional e bloqueia o Detalhe por findSelectedForUpdate. Detalhe não encontrado é um resultado, não uma exceção. A ação sai do auth_fraud gravado: em branco vira F/Y; F ou R vira R/N. O customer_id vem de pending_authorization_summary. Passe o pedido da 005 pelo FraudMarkingRequestValidator e monte o registro com AuthorizationFraudService.toRecord, tirando a data do Clock injetado (nunca now() direto). Escolha entre inserir e atualizar por fraudRecordExists e depois chame updateDetailFraudStatus. Toda falha sai como ScreenFraudMarkingException(operação, detalhe) e precisa desfazer a transação: é RuntimeException, ou use rollbackFor. Não há nova tentativa. O detalhe da falha nunca leva o número do cartão nem a mensagem da exceção, só a operação e as classes. Rode `python -m adlc tests api`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-09",
+        "agent": "frontend",
+        "wave": 3,
+        "instruction": "Crie a página /authorization-detail dentro de ProtectedRoute. Quando faltar account_id ou authorization_key no endereço, vá para a lista. Ao abrir, envie ENTER uma única vez: cuide do efeito duplo do StrictMode. O keydown fica na window, com preventDefault, e o listener é removido no cleanup. O mapeamento de teclas é Enter→ENTER, F3→PF3, F5→PF5, F8→PF8 e as demais F→PFn. Não ponha botões de ação. O Status aparece em verde ou vermelho pelo approval_status_color. O valor sai em pt-BR (150,00). Status de fraude e data ficam em branco quando ausentes. No tratamento da resposta: navigation faz router.push; keep_display atualiza só a mensagem; uma nova authorization_key faz router.replace do endereço. Use authorizationDetailService.interact da T-08. Rode `python -m adlc tests web`."
+      },
+      {
+        "task": "T-08",
+        "agent": "frontend",
+        "wave": 2,
+        "instruction": "Os tipos em web/src/types/authorization-detail.ts espelham API-1 em snake_case, com campos opcionais onde a API omite nulos. Inclua navigation, keep_display, error_code, message, approval_status_color e authorization_key. A rota POST /api/authorization-detail/interactions usa forwardAuthRequest/handleAuthApiResponse, que já existem, e repassa o corpo e o status recebidos, inclusive 401, 403, 404, 422 e 503, sem reescrevê-los. authorizationDetailService.interact não lança erro nesses status: devolve o corpo e o status. Rode `python -m adlc tests web`."
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "Siga exatamente a ordem de D-4: PF3, depois sem seleção, depois tecla, depois seleção. ENTER (D-5) e PF8 (D-6) passam pela porta PendingAuthorizationDetailReader, nunca direto pelo repositório, para que os substitutos Scripted funcionem. No PF5, verifique a permissão canMarkFraud antes de chamar ScreenFraudMarkingUnit. A formatação segue D-9: MM/DD/AA por posição; A/green e D/red; a descrição de BR-3; o valor com escala 2; a validade como gravada; status e data de fraude só com F ou R. A URL da lista vem de AuthorizationProperties (D-10). Cada falha técnica grava um único W001, W002 ou W003, fora da transação desfeita, depois do rollback. Esse registro leva a chave `<conta>|<chave>`, a operação e as classes da exceção, nunca o cartão nem a mensagem. Rode `python -m adlc tests api`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-07",
+        "agent": "backend",
+        "wave": 5,
+        "instruction": "O controller passa ao serviço se a autenticação tem a authority SCOPE_fraud-marking e devolve o status HTTP do DetailScreenOutcome, com o corpo no formato AuthorizationDetailScreen. No SecurityConfig, /api/authorization-detail/** exige SCOPE_account-authorization-summary. Os 401 e 403 dessa rota respondem no formato da tela, com error_code unauthenticated/forbidden e os textos da 007 (D-3). Use um entry point e um access denied handler restritos a essa rota, sem alterar /api/fraud-markings nem /api/account-authorization-summary/**. Rode `python -m adlc tests api`. FraudMarkingAcceptanceTest, AccountAuthorizationSummaryAcceptanceTest e ApplicationDefaultContextTest precisam passar, e também AC-1 a AC-24."
+      }
+    ],
+    "cost_usd": 0.1447
+  },
+  {
+    "round": 1,
+    "at": "2026-12-05T17:31:10+00:00",
+    "step": "implement",
+    "kind": "review",
+    "tasks": [
+      "T-06",
+      "T-08",
+      "T-09"
+    ],
+    "signature": "c3b466de6a6631ea",
+    "run": "2026-12-05T16:41:17+00:00",
+    "actions": [
+      {
+        "task": "T-09",
+        "action": "again",
+        "agent": "frontend",
+        "instruction": "Corrija R-1 em web/src/app/authorization-detail/page.tsx. Hoje a seleção só é montada quando account_id e authorization_key vêm juntos; quando falta um deles, ela vira {} e o api manda o usuário para a lista. Envie ao api cada parâmetro presente no endereço, mesmo quando o outro falta: `selection.current = { accountId: searchParams.get('account_id') ?? undefined, authorizationKey: searchParams.get('authorization_key') ?? undefined };`. Quem decide entre AC-5 (os dois ausentes, vai para a lista) e AC-6 (só um presente, ou um inválido, exibe a mensagem) é o api. Não mude nenhum outro comportamento da tela. Rode `npm run lint`. Na verificação manual, abra /authorization-detail?account_id=12345678901 e confira que aparece \"Não foi possível identificar a autorização selecionada. Volte à lista e selecione-a novamente.\" sem navegar para a lista. Confira também que o endereço sem nenhum parâmetro continua levando à lista.",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "A revisão de código encontrou um único problema, de severidade alta, e ele está só na tela de T-09. Quando o endereço traz apenas um dos dois parâmetros da seleção, a tela descarta o que veio. Assim o pedido chega ao api sem conta e sem chave, e o usuário é levado à lista, quando AC-6 manda exibir a mensagem de identificação inválida. O api trata esse caso corretamente, e o serviço web já omite só os campos ausentes. Por isso basta refazer T-09 com a correção que a revisão indicou.",
+    "stopped": null,
+    "cost_usd": 0.0967,
+    "outcome": "fixed"
+  }
+]
