@@ -623,6 +623,39 @@ A person decided that this feature replaces these elements of other features. Th
 
 - 005-marcacao-e-remocao-de-fraude-em-autorizacao: BR-13, replaced by AC-23, BR-10 of this feature (009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela:spec, aprovador aprovador: BR-13 — replaced by AC-23 and BR-10 of this spec, só na parte "só o sistema de Gestão de fraude pode reportar ou remover a fraude de uma autorização": o pedido de negócio desta funcionalidade pede que o usuário da tela reporte ou remova a fraude com PF5, e a DEC-0178 decidiu usar a mesma permissão de marcação de fraude da 005, atribuída também aos perfis humanos que devem marcar fraude [DEC-0178]. A operação chamada pela Gestão de fraude continua com a mesma permissão e a mesma recusa (AC-18 da 005 continua valendo).)
 
+## The plan's contracts
+
+`contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
+
+It has problems (the plan cannot be approved until they are fixed):
+- The table pending_authorization_detail's column transaction_id carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column transaction_amount carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column match_status carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column auth_type carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column message_type carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column message_source carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column processing_code carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column merchant_category_code carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column acquirer_country_code carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
+- The table pending_authorization_detail's column pos_entry_mode carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
+
+### API-1 Detalhe da autorização pendente e marcação de fraude pela tela (CPVD) (we offer it)
+- `POST /api/authorization-detail/interactions` (interact-authorization-detail): Processa uma interação do detalhe: ENTER valida a autorização selecionada e a lê; PF8 lê a seguinte da mesma conta; PF5 alterna a marcação de fraude (Registro de fraude e Detalhe juntos ou nada); PF3 e a abertura sem seleção devolvem o endereço da lista de autorizações pendentes sem ler nada; qualquer outra tecla responde Tecla inválida. A resposta tem sempre a forma da tela. Sends AuthorizationDetailInteraction. Answers 200 AuthorizationDetailScreen, 401 AuthorizationDetailScreen, 403 AuthorizationDetailScreen, 404 AuthorizationDetailScreen, 422 AuthorizationDetailScreen, 503 AuthorizationDetailScreen. Errors: authorization_selection_invalid 422, invalid_key 422, authorization_not_found 404, authorization_unavailable 503, next_authorization_unavailable 503, fraud_marking_forbidden 403, fraud_marking_failed 503, unauthenticated 401, forbidden 403. Serves AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24.
+
+### Shapes
+
+- AuthorizationDetailInteraction: action string, account_id string?, authorization_key string?
+- AuthorizationDetailScreen: account_id string?, authorization_key string?, message string?, error_code string?, keep_display boolean?, navigation object?, authorization object?
+- DetailNavigation: target string, url string
+- AuthorizationDetailView: auth_date string, approval_status string, approval_status_color string, reason_code string (ENT-1.código do motivo), reason_description string, approved_amount number (ENT-1.PAAPPROVEDAMT), card_expiry_date string? (ENT-1.validade do cartão), fraud_status string? (ENT-1.PAAUTHFRAUD), fraud_report_date string?
+
+### Tables (postgresql)
+
+- pending_authorization_detail (ENT-1, follows `api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql`): id bigint PK, account_id bigint NOT NULL -> pending_authorization_summary.account_id, authorization_date date NOT NULL, authorization_time char(9) NOT NULL, original_auth_date varchar(500) NOT NULL, original_auth_time varchar(500) NOT NULL, card_number char(16) NOT NULL, transaction_id varchar(500) NOT NULL, transaction_amount numeric(12,2) NOT NULL, auth_response_code char(2) NOT NULL, auth_response_reason char(4) NOT NULL, approved_amount numeric(12,2) NOT NULL, match_status char(1) NOT NULL, credit_limit numeric(12,2) NOT NULL, credit_balance numeric(15,2) NOT NULL, auth_type varchar(500), card_expiry_date varchar(500), message_type varchar(500), message_source varchar(500), processing_code varchar(500), merchant_category_code varchar(500), acquirer_country_code varchar(500), pos_entry_mode varchar(500), merchant_id varchar(500), merchant_name varchar(500), merchant_city varchar(500), merchant_state varchar(500), merchant_zip varchar(500), auth_fraud char(1), fraud_report_date date
+- pending_authorization_summary (ENT-2, follows `api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql`): account_id bigint PK, customer_id bigint NOT NULL, credit_limit numeric(12,2) NOT NULL, cash_limit numeric(12,2) NOT NULL, credit_balance numeric(15,2) NOT NULL, cash_balance numeric(15,2) NOT NULL, approved_auth_count integer NOT NULL, approved_auth_amount numeric(15,2) NOT NULL, declined_auth_count integer NOT NULL, declined_auth_amount numeric(15,2) NOT NULL
+- authorization_fraud (ENT-3, follows `api/src/main/resources/db/migration/V3__Create_authorization_fraud_table.sql`): card_number char(16) PK, auth_timestamp timestamp(6) PK, auth_type char(4) NOT NULL, card_expiry_date char(4), message_type varchar(500), message_source varchar(500), processing_code varchar(500), merchant_category_code varchar(500), acquirer_country_code char(3), pos_entry_mode smallint, merchant_id char(15) NOT NULL, merchant_name varchar(22), merchant_city varchar(500), merchant_state varchar(500), merchant_zip char(9) NOT NULL, transaction_id char(15) NOT NULL, transaction_amount numeric(12,2) NOT NULL, approved_amount numeric(12,2) NOT NULL, auth_response_code varchar(500), match_status char(1) NOT NULL, auth_fraud char(1) NOT NULL, fraud_report_date date NOT NULL, account_id bigint NOT NULL, customer_id bigint NOT NULL
+- error_log (ENT-4, follows `api/src/main/resources/db/migration/V2__Create_error_log_table.sql`): id bigint PK, log_date date NOT NULL, log_time char(9) NOT NULL, program_id varchar(8) NOT NULL, transaction_id varchar(4) NOT NULL, location_code char(4) NOT NULL, level varchar(8) NOT NULL, subsystem varchar(4) NOT NULL, error_code_1 varchar(100), error_code_2 varchar(100), message varchar(50) NOT NULL, event_key varchar(500)
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
@@ -680,3 +713,668 @@ Criterion IDs (AC-n; CA-n in older specs) are per feature: each acceptance test 
 Fixtures:
 
 Files:
+
+## Files the tasks touch
+
+### api/src/test/java/com/example/demo/authorization/AuthorizationDetailAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/StubJwtDecoder.java
+```python
+// Feature: 005-marcacao-e-remocao-de-fraude-em-autorizacao
+package com.example.demo.authorization.support;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.time.Instant;
+import org.springframework.beans.factory.support.BeanDefinitionRegistry;
+import org.springframework.beans.factory.support.RootBeanDefinition;
+import org.springframework.context.annotation.ImportBeanDefinitionRegistrar;
+import org.springframework.core.type.AnnotationMetadata;
+import org.springframework.util.ClassUtils;
+
+/**
+ * Decodificador de token substituto ({@code org.springframework.security.oauth2.jwt.JwtDecoder}) para os testes de
+ * aceitação da feature 005-marcacao-e-remocao-de-fraude-em-autorizacao (plano, D-3 e D-15).
+ *
+ * <p>Conhece só tokens fictícios, sem assinatura nem segredo:
+ * <ul>
+ *   <li>{@link #AUTHORIZED_TOKEN}: chamador autenticado com o escopo {@link #FRAUD_MARKING_SCOPE} (a permissão própria
+ *       da marcação e remoção de fraude, BR-13);
+ *   <li>{@link #NO_PERMISSION_TOKEN}: chamador autenticado, mas só com outro escopo ({@link #OTHER_SCOPE});
+ *   <li>{@link #ACCOUNT_SUMMARY_TOKEN} (feature 007-consulta-de-conta-e-resumo-de-autorizacoes, D-8): usuário
+ *       autenticado com o escopo {@link #ACCOUNT_SUMMARY_SCOPE}, a permissão própria da consulta de conta e resumo de
+ *       autorizações (BR-10);
+ *   <li>qualquer outro token é inválido ({@code BadJwtException}), o que a cadeia de segurança trata como não
+ *       autenticado (AC-18).
+ * </ul>
+ *
+ * <p><b>Por que reflexão.</b> As classes de JWT do Spring Security vêm de {@code spring-boot-starter-oauth2-resource-server},
+ * dependência que a tarefa T-05 acrescenta ao {@code pom.xml}; até lá elas não estão no classpath. Para os testes
+ * compilarem e rodarem antes e depois dessa tarefa, este substituto não cita esses tipos no código: o decodificador é
+ * um {@link Proxy} da interface carregada pelo nome, e o {@code Jwt} é montado pelo seu construtor público
+ * ({@code Jwt.withTokenValue(...)...build()}). O {@link Registrar}, importado pela configuração do teste, registra o
+ * bean {@code @Primary} com o tipo {@code JwtDecoder} só quando a interface existe; sem ela, não registra nada.
+ * Quando a dependência estiver no {@code pom.xml}, esta classe pode passar a implementar {@code JwtDecoder}
+ * diretamente, sem mudar os testes.
+ */
+public final class StubJwtDecoder implements InvocationHandler {
+
+    /** A permissão própria da operação {@code mark-authorization-fraud} (autoridade {@code SCOPE_fraud-marking}). */
+    public static final String FRAUD_MARKING_SCOPE = "fraud-marking";
+
+    /** Outro escopo qualquer, que não dá acesso à marcação de fraude. */
+    public static final String OTHER_SCOPE = "authorization-read";
+
+    /** Token fictício do sistema de Gestão de fraude, com o escopo {@link #FRAUD_MARKING_SCOPE}. */
+    public static final String AUTHORIZED_TOKEN = "token-ficticio-gestao-de-fraude";
+
+    /** Token fictício de um chamador autenticado sem o escopo {@link #FRAUD_MARKING_SCOPE}. */
+    public static final String NO_PERMISSION_TOKEN = "token-ficticio-sem-permissao";
+
+    /**
+     * A permissão própria da consulta de conta e resumo de autorizações (feature 007, autoridade
+     * {@code SCOPE_account-authorization-summary}).
+     */
+    public static final String ACCOUNT_SUMMARY_SCOPE = "account-authorization-summary";
+
+    /** Token fictício de um usuário da consulta de autorizações, com o escopo {@link #ACCOUNT_SUMMARY_SCOPE}. */
+    public static final String ACCOUNT_SUMMARY_TOKEN = "token-ficticio-consulta-de-conta-e-resumo";
+
+    /** Um token que este decodificador não reconhece (inválido). */
+    public static final String INVALID_TOKEN = "token-ficticio-invalido";
+
+    /** Nome do bean registrado por {@link Registrar}. */
+    public static final String BEAN_NAME = "stubJwtDecoder";
+
+    static final String JWT_DECODER_CLASS = "org.springframework.security.oauth2.jwt.JwtDecoder";
+    static final String JWT_CLASS = "org.springframework.security.oauth2.jwt.Jwt";
+    static final String BAD_JWT_EXCEPTION_CLASS = "org.springframework.security.oauth2.jwt.BadJwtException";
+
+    private static final String SUBJECT = "gestao-de-fraude";
+    private static final String ACCOUNT_SUMMARY_SUBJECT = "usuario-ficticio-consulta-de-autorizacoes";
+    private static final Instant ISSUED_AT = Instant.parse("2026-01-01T00:00:00Z");
+    private static final Instant EXPIRES_AT = Instant.parse("2099-12-31T23:59:59Z");
+
+    private StubJwtDecoder() {
+    }
+
+    /** Verdadeiro quando a interface {@code JwtDecoder} está no classpath. */
+    public static boolean isAvailable() {
+        return ClassUtils.isPresent(JWT_DECODER_CLASS, classLoader());
+    }
+
+    /** Um novo decodificador substituto, que implementa {@code JwtDecoder}; exige {@link #isAvailable()}. */
+    public static Object create() {
+        Class<?> decoderType = load(JWT_DECODER_CLASS);
+        return Proxy.newProxyInstance(decoderType.getClassLoader(), new Class<?>[] {decoderType},
+                new StubJwtDecoder());
+    }
+
+    @Override
+    public Object invoke(Object proxy, Method method, Object[] args) {
+        String name = method.getName();
+        int arity = args == null ? 0 : args.length;
+        if ("decode".equals(name) && arity == 1) {
+            return decode((String) args[0]);
+        }
+        if ("toString".equals(name) && arity == 0) {
+            return "StubJwtDecoder";
+        }
+        if ("hashCode".equals(name) && arity == 0) {
+            return System.identityHashCode(proxy);
+        }
+        if ("equals".equals(name) && arity == 1) {
+            return proxy == args[0];
+        }
+        throw new UnsupportedOperationException("StubJwtDecoder não implementa " + method);
+    }
+
+    /** O {@code Jwt} do token fictício; um token desconhecido é inválido. */
+    private static Object decode(String token) {
+        if (AUTHORIZED_TOKEN.equals(token)) {
+            return jwt(token, FRAUD_MARKING_SCOPE);
+        }
+        if (NO_PERMISSION_TOKEN.equals(token)) {
+            return jwt(token, OTHER_SCOPE);
+        }
+        if (ACCOUNT_SUMMARY_TOKEN.equals(token)) {
+            return jwt(token, ACCOUNT_SUMMARY_SCOPE, ACCOUNT_SUMMARY_SUBJECT);
+        }
+        throw invalidToken();
+    }
+
+    /** {@code Jwt.withTokenValue(token).header("alg", "none").subject(...).claim("scope", scope)...build()}. */
+    private static Object jwt(String token, String scope) {
+        return jwt(token, scope, SUBJECT);
+    }
+
+    /** Como {@link #jwt(String, String)}, com o sujeito dado. */
+    private static Object jwt(String token, String scope, String subject) {
+        Object builder = invokeStatic(load(JWT_CLASS), "withTokenValue", new Class<?>[] {String.class}, token);
+        builder = call(builder, "header", new Class<?>[] {String.class, Object.class}, "alg", "none");
+        builder = call(builder, "subject", new Class<?>[] {String.class}, subject);
+        builder = call(builder, "claim", new Class<?>[] {String.class, Object.class}, "scope", scope);
+        builder = call(builder, "issuedAt", new Class<?>[] {Instant.class}, ISSUED_AT);
+        builder = call(builder, "expiresAt", new Class<?>[] {Instant.class}, EXPIRES_AT);
+        return call(builder, "build", new Class<?>[0]);
+    }
+
+    /** {@code new BadJwtException(...)}: token não reconhecido. */
+    private static RuntimeException invalidToken() {
+        try {
+            return (RuntimeException) load(BAD_JWT_EXCEPTION_CLASS).getConstructor(String.class)
+                    .newInstance("Token fictício inválido");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Não foi possível criar BadJwtException", e);
+        }
+    }
+
+    private static Object invokeStatic(Class<?> type, String name, Class<?>[] types, Object... args) {
+        try {
+            return type.getMethod(name, types).invoke(null, args);
+        } catch (InvocationTargetException e) {
+            throw rethrow(e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Não foi possível chamar " + type.getName() + "." + name, e);
+        }
+    }
+
+    private static Object call(Object target, String name, Class<?>[] types, Object... args) {
+        try {
+            return target.getClass().getMethod(name, types).invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw rethrow(e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Não foi possível chamar " + target.getClass().getName() + "." + name, e);
+        }
+    }
+
+    private static RuntimeException rethrow(InvocationTargetException e) {
+        Throwable cause = e.getCause();
+        if (cause instanceof RuntimeException runtime) {
+            return runtime;
+        }
+        if (cause instanceof Error error) {
+            throw error;
+        }
+        return new IllegalStateException(cause);
+    }
+
+    private static Class<?> load(String className) {
+        try {
+            return ClassUtils.forName(className, classLoader());
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException(className + " não está no classpath", e);
+        }
+    }
+
+    private static ClassLoader classLoader() {
+        return StubJwtDecoder.class.getClassLoader();
+    }
+
+    /**
+     * Registra o decodificador substituto como bean {@code @Primary} do tipo {@code JwtDecoder}, antes das
+     * autoconfigurações (que então não criam o decodificador da JWKS). Sem a interface no classpath, não registra
+     * nada. Uso: {@code @Import(StubJwtDecoder.Registrar.class)} na configuração do teste.
+     */
+    public static final class Registrar implements ImportBeanDefinitionRegistrar {
+
+        @Override
+        public void registerBeanDefinitions(AnnotationMetadata importingClassMetadata,
+                BeanDefinitionRegistry registry) {
+            if (!isAvailable() || registry.containsBeanDefinition(BEAN_NAME)) {
+                return;
+            }
+            RootBeanDefinition definition = new RootBeanDefinition(load(JWT_DECODER_CLASS));
+            definition.setInstanceSupplier(StubJwtDecoder::create);
+            definition.setPrimary(true);
+            registry.registerBeanDefinition(BEAN_NAME, definition);
+        }
+    }
+}
+```
+
+### api/src/test/java/com/example/demo/authorization/support/ScriptedPendingAuthorizationDetailReader.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/ScriptedScreenFraudMarkingWriter.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/PendingAuthorizationDetailReader.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/ScreenFraudMarkingWriter.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.repository;
+
+import com.example.demo.entity.PendingAuthorizationDetail;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Acesso aos detalhes das autorizações pendentes. Um resumo pode ter 100 000 detalhes (AC-33): não há leitura que
+ * traga a lista inteira de uma conta; só a gravação de um novo detalhe e a contagem.
+ */
+@Repository
+public interface PendingAuthorizationDetailRepository extends JpaRepository<PendingAuthorizationDetail, Long> {
+
+    long countByAccountId(Long accountId);
+}
+```
+
+### api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationDetailReader.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/DetailScreenAction.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/DetailScreenOutcome.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/ReasonDescription.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/ErrorLocation.java
+```python
+package com.example.demo.enums;
+
+import static com.example.demo.enums.ErrorLevel.CRITICAL;
+import static com.example.demo.enums.ErrorLevel.WARNING;
+import static com.example.demo.enums.ErrorSubsystem.APP;
+import static com.example.demo.enums.ErrorSubsystem.CICS;
+import static com.example.demo.enums.ErrorSubsystem.DB;
+import static com.example.demo.enums.ErrorSubsystem.IMS;
+import static com.example.demo.enums.ErrorSubsystem.MQ;
+
+/**
+ * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
+ * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
+ */
+public enum ErrorLocation {
+
+    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
+    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
+    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
+    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
+    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
+    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
+
+    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
+    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
+    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
+    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
+
+    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
+    D002("D002", "FRAUD MARK WRITE FAILED", CRITICAL, DB),
+
+    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
+    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
+    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
+    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
+    I005("I005", "IMS TERM FAILED", WARNING, IMS),
+
+    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
+    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
+    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
+    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ),
+
+    // Feature 007: consulta de conta e resumo de autorizacoes (D-7); mensagem de ate 50 caracteres.
+    V001("V001", "SUMMARY VIEW XREF READ FAILED", CRITICAL, CICS),
+    V002("V002", "SUMMARY VIEW ACCT READ FAILED", CRITICAL, CICS),
+    V003("V003", "SUMMARY VIEW CUST READ FAILED", CRITICAL, CICS),
+    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB);
+
+    private final String code;
+    private final String message;
+    private final ErrorLevel level;
+    private final ErrorSubsystem subsystem;
+
+    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
+        this.code = code;
+        this.message = message;
+        this.level = level;
+        this.subsystem = subsystem;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public ErrorLevel getLevel() {
+        return level;
+    }
+
+    public ErrorSubsystem getSubsystem() {
+        return subsystem;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/dto/AuthorizationDetailInteractionDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/AuthorizationDetailScreenDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.config;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/**
+ * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
+ *
+ * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
+ * faltar por completo.
+ */
+@Data
+@Component
+@ConfigurationProperties(prefix = "authorization")
+public class AuthorizationProperties {
+
+    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
+    private long lockWaitMs = 10_000L;
+
+    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
+    private long replyValidityMs = 50_000L;
+
+    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
+    private int acceptedSize = 500;
+
+    /**
+     * Nome da fila de requisição monitorada pelo gatilho (EXT-1, D-4): o lançador verifica, sem consumir, se há
+     * solicitações nela e, havendo, inicia um ciclo com essa fila no gatilho. O ciclo só usa a fila do gatilho,
+     * nunca esta propriedade (AC-8).
+     */
+    private String requestQueue = "AUTH.REQUEST";
+
+    /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
+    private int maxConcurrentCycles = 1;
+
+    /** Intervalo, em ms, entre as verificações do gatilho (D-4); padrão 1 000. */
+    private long triggerCheckIntervalMs = 1_000L;
+
+    /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
+    private String triggerData = "";
+
+    /**
+     * Nome da fila de eventos de autorização com indicadores de fraude (EVT-1, feature 004, D-2), lida pelo
+     * {@code JmsFraudEventListener}; padrão AUTH.FRAUD.EVENT.
+     */
+    private String fraudEventQueue = "AUTH.FRAUD.EVENT";
+
+    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
+    private boolean receiverEnabled = false;
+
+    /**
+     * Endereço do menu principal da Security &amp; Navigation devolvido por PF3 e BACK_TO_MENU na consulta de conta e
+     * resumo de autorizações (feature 007, D-9); padrão {@code /menu}, a página substituta do componente web.
+     */
+    private String mainMenuUrl = "/menu";
+}
+```
+
+### api/src/main/resources/application.properties
+```python
+spring.application.name=demo
+
+# =================================================================
+# DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your PostgreSQL database
+# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
+# spring.datasource.username=postgres
+# spring.datasource.password=adminadmin
+# spring.datasource.driver-class-name=org.postgresql.Driver
+
+# =================================================================
+# H2 DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your H2 database
+spring.datasource.url=jdbc:h2:mem:testdb
+spring.datasource.driver-class-name=org.h2.Driver
+spring.h2.console.enabled=true
+
+# =================================================================
+# JPA/HIBERNATE CONFIGURATION
+# =================================================================
+# Hibernate ddl auto (validate in production, create-drop for dev/test)
+spring.jpa.hibernate.ddl-auto=validate
+# Show SQL statements in logs (set to false in production)
+spring.jpa.show-sql=true
+# Format SQL statements for better readability
+spring.jpa.properties.hibernate.format_sql=true
+# PostgreSQL dialect
+# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
+# Database platform
+# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
+
+# =================================================================
+# FLYWAY CONFIGURATION
+# =================================================================
+# Flyway migration locations
+spring.flyway.locations=classpath:db/migration
+# Create flyway_schema_history table if it doesn't exist
+spring.flyway.baseline-on-migrate=true
+# Enable flyway
+spring.flyway.enabled=true
+
+# =================================================================
+# LOGGING CONFIGURATION
+# =================================================================
+# Root logging level
+logging.level.root=INFO
+# Application specific logging
+logging.level.com.example.demo=DEBUG
+# Hibernate SQL logging
+logging.level.org.hibernate.SQL=DEBUG
+logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
+
+# =================================================================
+# SERVER CONFIGURATION
+# =================================================================
+# Server port (default is 8080)
+server.port=8080
+# Context path (optional, adds prefix to all endpoints)
+# server.servlet.context-path=/api
+
+# =================================================================
+# ACTUATOR CONFIGURATION
+# =================================================================
+# Enable all actuator endpoints
+management.endpoints.web.exposure.include=*
+# Actuator base path
+management.endpoints.web.base-path=/actuator
+# Show detailed health information
+management.endpoint.health.show-details=always
+
+# =================================================================
+# DEVELOPMENT CONFIGURATION (remove in production)
+# =================================================================
+# Enable DevTools
+spring.devtools.restart.enabled=true
+# Live reload
+spring.devtools.livereload.enabled=true
+
+# =================================================================
+# SWAGGER CONFIGURATION
+# =================================================================
+springdoc.api-docs.path=/api-docs
+springdoc.swagger-ui.path=/swagger-ui.html
+springdoc.swagger-ui.enabled=true
+springdoc.show-actuator=false
+
+# =================================================================
+# AUTHORIZATION CONFIGURATION (feature 001)
+# =================================================================
+# Time to wait for the pending authorization summary when another processing holds the lock (ms)
+authorization.lock-wait-ms=10000
+# Validity of the reply message on the reply queue; replies are non-persistent (ms)
+authorization.reply-validity-ms=50000
+# Accepted size of an inbound request, in characters
+authorization.accepted-size=500
+# Name of the request queue monitored by the trigger (feature 002): when it has requests, a cycle is started
+authorization.request-queue=AUTH.REQUEST
+# The cycle launcher and the JMS adapters do not start on their own unless enabled
+authorization.receiver-enabled=false
+
+# =================================================================
+# AUTHORIZATION CYCLE CONFIGURATION (feature 002)
+# =================================================================
+# Maximum number of cycles running at the same time on the monitored queue
+authorization.max-concurrent-cycles=1
+# Interval between the trigger checks of the monitored queue (ms)
+authorization.trigger-check-interval-ms=1000
+# Trigger data carried to the cycle (no other use); empty by default
+authorization.trigger-data=
+
+# =================================================================
+# FRAUD EVENT CONFIGURATION (feature 004)
+# =================================================================
+# Name of the queue that receives the authorization events with fraud indicators (read only when the receiver is enabled)
+authorization.fraud-event-queue=AUTH.FRAUD.EVENT
+
+# =================================================================
+# FRAUD MARKING SECURITY CONFIGURATION (feature 005)
+# =================================================================
+# JWKS of the corporate identity provider that signs the tokens of POST /api/fraud-markings (scope fraud-marking).
+# The default does not resolve (".invalid" TLD): the decoder is lazy, so the context starts without network;
+# set FRAUD_MARKING_JWK_SET_URI in the deployment.
+spring.security.oauth2.resourceserver.jwt.jwk-set-uri=${FRAUD_MARKING_JWK_SET_URI:https://identity-provider.invalid/.well-known/jwks.json}
+
+# =================================================================
+# ACCOUNT AND AUTHORIZATION SUMMARY VIEW CONFIGURATION (feature 007)
+# =================================================================
+# Address of the main menu returned by PF3 / BACK_TO_MENU; the default is the substitute page of the web component
+authorization.main-menu-url=${MAIN_MENU_URL:/menu}
+```
+
+### api/src/main/java/com/example/demo/repository/JpaScreenFraudMarkingWriter.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/ScreenFraudMarkingUnit.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/ScreenFraudMarkingException.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/AuthorizationDetailService.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/controller/AuthorizationDetailController.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/config/SecurityConfig.java
+```python
+package com.example.demo.config;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
+
+@Configuration
+public class SecurityConfig {
+
+    /** Path of the operation mark-authorization-fraud (feature 005). */
+    static final String FRAUD_MARKING_PATH = "/api/fraud-markings";
+
+    /** The caller's own permission for the operation: the scope "fraud-marking" of the corporate identity provider. */
+    static final String FRAUD_MARKING_SCOPE = "fraud-marking";
+
+    /** Path prefix of the operation interact-account-authorization-summary (feature 007). */
+    static final String ACCOUNT_SUMMARY_PREFIX = "/api/account-authorization-summary";
+
+    /** The caller's own permission for the account summary: the scope "account-authorization-summary" (D-8). */
+    static final String ACCOUNT_SUMMARY_SCOPE = "account-authorization-summary";
+
+    private static final String ACCOUNT_SUMMARY_UNAUTHENTICATED = "Usuário não autenticado.";
+    private static final String ACCOUNT_SUMMARY_FORBIDDEN =
+            "Usuário sem permissão para a consulta de conta e resumo de autorizações.";
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        AuthenticationEntryPoint unauthenticated = (request, response, exception) ->
+                writeFailure(response, HttpStatus.UNAUTHORIZED, "unauthenticated",
+                        isAccountSummary(request) ? ACCOUNT_SUMMARY_UNAUTHENTICATED : "UNAUTHENTICATED CALLER");
+        AccessDeniedHandler forbidden = (request, response, exception) ->
+                writeFailure(response, HttpStatus.FORBIDDEN, "forbidden",
+                        isAccountSummary(request) ? ACCOUNT_SUMMARY_FORBIDDEN
+                                : "CALLER WITHOUT FRAUD MARKING PERMISSION");
+
+        http.csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers(FRAUD_MARKING_PATH).hasAuthority("SCOPE_" + FRAUD_MARKING_SCOPE)
+                .requestMatchers(ACCOUNT_SUMMARY_PREFIX + "/**").hasAuthority("SCOPE_" + ACCOUNT_SUMMARY_SCOPE)
+                .anyRequest().permitAll()
+            )
+            .oauth2ResourceServer(oauth2 -> oauth2
+                .jwt(Customizer.withDefaults())
+                .authenticationEntryPoint(unauthenticated)
+                .accessDeniedHandler(forbidden)
+            )
+            .exceptionHandling(handling -> handling
+                .authenticationEntryPoint(unauthenticated)
+                .accessDeniedHandler(forbidden)
+            );
+
+        return http.build();
+    }
+
+    /** True for the account summary routes, which have their own failure texts (D-8). */
+    private static boolean isAccountSummary(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        return path != null && (path.equals(ACCOUNT_SUMMARY_PREFIX) || path.startsWith(ACCOUNT_SUMMARY_PREFIX + "/"));
+    }
+
+    /** Writes the failure body {"status":"F","code":...,"message":...} as JSON. Fixed texts: nothing to escape. */
+    private static void writeFailure(HttpServletResponse response, HttpStatus status, String code, String message)
+            throws IOException {
+        response.setStatus(status.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.getWriter().write("{\"status\":\"F\",\"code\":\"" + code + "\",\"message\":\"" + message + "\"}");
+    }
+}
+```
+
+### web/src/types/authorization-detail.ts
+(does not exist yet: it will be created)
+
+### web/src/app/api/authorization-detail/interactions/route.ts
+(does not exist yet: it will be created)
+
+### web/src/services/authorizationDetailService.ts
+(does not exist yet: it will be created)
+
+### web/src/app/authorization-detail/page.tsx
+(does not exist yet: it will be created)

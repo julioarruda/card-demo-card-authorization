@@ -1,0 +1,166 @@
+# Contratos de 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela
+# A funcionalidade expõe uma operação HTTP síncrona (API-1), chamada pela tela do detalhe no componente web, que
+# processa cada interação do usuário com o detalhe de uma autorização pendente (abrir/Enter, PF3, PF5, PF8 ou outra
+# tecla), como o legado CPVD (COPAUS1C) processava a tecla de atenção. A operação exige um usuário autenticado pelo
+# provedor de identidade corporativo (token JWT) com a permissão já existente da consulta de conta e resumo de
+# autorizações (escopo account-authorization-summary, da 007); PF5 exige também a permissão já existente da marcação
+# de fraude (escopo fraud-marking, da 005). Nenhuma permissão nova é criada (BR-10, DEC-0178).
+# Não chama outro sistema e não publica nem consome eventos (NFR-2). Não chama a operação HTTP da 005: aplica as mesmas
+# regras de gravação do Registro de fraude no próprio processo, na mesma unidade de trabalho da gravação do Detalhe
+# (BR-8, BR-9, NFR-1).
+# Usa só tabelas existentes, sem mudança de esquema: lê e grava pending_authorization_detail (ENT-1, só auth_fraud e
+# fraud_report_date), lê pending_authorization_summary (ENT-2, só customer_id), cria ou atualiza authorization_fraud
+# (ENT-3) e grava error_log (ENT-4) só nas falhas técnicas.
+format: contracts-1
+database: postgresql
+
+apis:
+  - id: API-1
+    title: "Detalhe da autorização pendente e marcação de fraude pela tela (CPVD)"
+    direction: exposed
+    realizes: [UC-1, UC-2, UC-3, UC-4, US-1, US-2, US-3, US-4]
+    operations:
+      - id: interact-authorization-detail
+        method: POST
+        path: /api/authorization-detail/interactions
+        summary: "Processa uma interação do detalhe: ENTER valida a autorização selecionada e a lê; PF8 lê a seguinte da mesma conta; PF5 alterna a marcação de fraude (Registro de fraude e Detalhe juntos ou nada); PF3 e a abertura sem seleção devolvem o endereço da lista de autorizações pendentes sem ler nada; qualquer outra tecla responde Tecla inválida. A resposta tem sempre a forma da tela."
+        realizes: [AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24]
+        request: AuthorizationDetailInteraction
+        responses: {"200": AuthorizationDetailScreen, "401": AuthorizationDetailScreen, "403": AuthorizationDetailScreen, "404": AuthorizationDetailScreen, "422": AuthorizationDetailScreen, "503": AuthorizationDetailScreen}
+        errors:
+          - {code: authorization_selection_invalid, status: 422, when: "ENTER, PF5 ou PF8 com a identificação da autorização selecionada incompleta ou inválida: ID da conta que não tem 11 dígitos ASCII ou chave da autorização ausente ou fora do formato (BR-1, AC-6); nada é lido nem gravado e nada vai ao Registro de erro; mensagem Não foi possível identificar a autorização selecionada. Volte à lista e selecione-a novamente."}
+          - {code: invalid_key, status: 422, when: "Ação diferente de ENTER, PF3, PF5 e PF8, inclusive PF1, PF7 e PF12, ausente ou desconhecida (BR-6, AC-16); nada é lido; mensagem Tecla inválida.; a tela mantém a autorização exibida (keep_display)."}
+          - {code: authorization_not_found, status: 404, when: "A autorização selecionada não existe mais para a conta, em ENTER ou em PF5 (AC-7); nenhum dado; nada é gravado nem vai ao Registro de erro; mensagem Autorização não encontrada."}
+          - {code: authorization_unavailable, status: 503, when: "A leitura da autorização selecionada falha por motivo técnico (AC-8); nenhum dado; um único erro crítico W001 no Registro de erro; mensagem Erro de sistema ao consultar a autorização. Tente novamente."}
+          - {code: next_authorization_unavailable, status: 503, when: "Em PF8, a leitura da próxima autorização falha por motivo técnico (BR-5, AC-13); a seleção não muda e a tela mantém a autorização exibida; um único erro crítico W002; mensagem Erro de sistema ao consultar a próxima autorização. Tente novamente."}
+          - {code: fraud_marking_forbidden, status: 403, when: "PF5 de um usuário com a permissão de consulta mas sem a permissão de marcação de fraude da 005 (BR-10, AC-23); nada é lido nem gravado; a tela mantém a autorização exibida; mensagem Usuário sem permissão para reportar ou remover fraude."}
+          - {code: fraud_marking_failed, status: 503, when: "Em PF5, a gravação do Registro de fraude ou a do Detalhe falha por motivo técnico, ou o Detalhe não pode ser lido ou transformado no Registro de fraude (BR-9, AC-20, AC-21, AC-22); tudo é desfeito, sem nova tentativa; a tela mantém o status anterior; um único erro crítico W003; mensagem Erro de sistema ao atualizar a marcação de fraude. Nada foi alterado. Tente novamente."}
+          - {code: unauthenticated, status: 401, when: "O usuário não está autenticado pelo provedor de identidade corporativo: sem token, token inválido ou expirado (BR-10, AC-9); nada é lido; mensagem Usuário não autenticado."}
+          - {code: forbidden, status: 403, when: "O usuário está autenticado mas não tem a permissão de consulta de conta e resumo de autorizações da 007, inclusive quando só tem a de marcação de fraude (BR-10, AC-9); nada é lido; mensagem Usuário sem permissão para a consulta de conta e resumo de autorizações."}
+
+events: []
+
+shapes:
+  AuthorizationDetailInteraction:
+    fields:
+      - {name: action, type: string, required: true, enum: ["ENTER", "PF1", "PF2", "PF3", "PF4", "PF5", "PF6", "PF7", "PF8", "PF9", "PF10", "PF11", "PF12"], description: "ENTER abre ou exibe de novo a autorização selecionada; PF3 volta à lista; PF5 alterna a marcação de fraude; PF8 exibe a próxima autorização da mesma conta; as demais teclas não têm função. Um valor ausente ou fora da lista também é tecla inválida (invalid_key)."}
+      - {name: account_id, type: string, description: "O ID da conta da autorização selecionada, como recebido da lista ou do endereço; válido só com exatamente 11 dígitos ASCII (BR-1). Ausente junto com authorization_key = nenhuma autorização selecionada (AC-5)."}
+      - {name: authorization_key, type: string, description: "A identificação da autorização selecionada: data e hora da autorização (a identidade do Detalhe, como nas funcionalidades 001 e 003) no formato AAAAMMDDHHMMSSmmm, 17 dígitos ASCII, de uma data e de uma hora existentes. Ausente junto com account_id = nenhuma seleção (AC-5); ausente só ela ou inválida = identificação inválida (AC-6)."}
+  AuthorizationDetailScreen:
+    fields:
+      - {name: account_id, type: string, description: "O ID da conta da seleção, como recebido; a tela o reenvia na próxima interação."}
+      - {name: authorization_key, type: string, description: "A chave da autorização selecionada depois da interação: a mesma recebida ou, depois de um PF8 com sucesso, a da autorização exibida (AC-10); a tela a reenvia na próxima interação."}
+      - {name: message, type: string, description: "A mensagem da tela, em português e sem códigos técnicos (BR-11, NFR-6); ausente na exibição e na marcação com sucesso (DEC-0182)."}
+      - {name: error_code, type: string, enum: ["authorization_selection_invalid", "invalid_key", "authorization_not_found", "authorization_unavailable", "next_authorization_unavailable", "fraud_marking_forbidden", "fraud_marking_failed", "unauthenticated", "forbidden"], description: "Código técnico do resultado, para a tela decidir o comportamento; nunca é exibido ao usuário. Ausente no sucesso e em Esta já é a última autorização."}
+      - {name: keep_display, type: boolean, description: "Verdadeiro quando a tela deve continuar exibindo a autorização que já exibia e só trocar a mensagem: última autorização, falha técnica da próxima, tecla inválida, PF5 sem permissão e falha da marcação (BR-5, BR-6, BR-9, NFR-6). Ausente ou falso: a tela substitui tudo pelo que a resposta traz."}
+      - {name: navigation, type: object, shape: DetailNavigation, description: "Só em PF3 e na abertura sem seleção: o destino da navegação (AC-5, AC-14)."}
+      - {name: authorization, type: object, shape: AuthorizationDetailView, description: "Os dados exibidos da autorização selecionada; presente só em ENTER, PF8 com próxima autorização e PF5 com sucesso."}
+  DetailNavigation:
+    fields:
+      - {name: target, type: string, required: true, enum: ["pending_authorization_list"], description: "A lista de autorizações pendentes da conta, da funcionalidade da lista (008), da qual esta depende (DEC-0179)."}
+      - {name: url, type: string, required: true, description: "Endereço da lista, da configuração authorization.pending-authorization-list-url (padrão /pending-authorizations), com ?account_id=<11 dígitos> quando a seleção tem um ID de conta válido (PF3, AC-14); sem conta na abertura sem seleção (AC-5)."}
+  AuthorizationDetailView:
+    fields:
+      - {name: auth_date, type: string, required: true, description: "A data original da autorização (PAAUTHORIGDATE, gravada AAMMDD) no formato MM/DD/AA, por posição; um valor gravado que não tem 6 caracteres sai como está gravado, sem valor padrão (BR-2)."}
+      - {name: approval_status, type: string, required: true, enum: ["A", "D"], description: "A quando o código de resposta gravado (PAAUTHRESPCODE) é 00; D para qualquer outro (BR-2)."}
+      - {name: approval_status_color, type: string, required: true, enum: ["green", "red"], description: "green com A e red com D (NFR-6)."}
+      - {name: reason_code, type: string, required: true, entity: "ENT-1.código do motivo", description: "O código do motivo exatamente como gravado, mesmo fora da tabela (BR-3, AC-4)."}
+      - {name: reason_description, type: string, required: true, description: "A descrição da tabela de exibição de BR-3: 0000 aprovada, 3100 cartão não encontrado, 4100 fundos insuficientes, 4200 cartão inativo, 4300 conta encerrada, 5100 fraude de cartão, 5200 fraude de comerciante, 9000 outra condição; fora dela, DESCONHECIDO."}
+      - {name: approved_amount, type: number, required: true, entity: ENT-1.PAAPPROVEDAMT, description: "Decimal exato com duas casas (DEC-0048), por exemplo 150.00; a tela o formata em pt-BR (150,00)."}
+      - {name: card_expiry_date, type: string, entity: "ENT-1.validade do cartão", description: "Como gravada, sem reformatação (DEC-0177); ausente quando não gravada."}
+      - {name: fraud_status, type: string, enum: ["F", "R"], entity: ENT-1.PAAUTHFRAUD, description: "F reportada, R removida; ausente (em branco na tela) quando a fraude nunca foi reportada nem removida (BR-4)."}
+      - {name: fraud_report_date, type: string, description: "A data de relato da fraude (PAFRAUDRPTDATE) no formato MM/DD/AA; presente só quando fraud_status é F ou R (BR-4)."}
+
+stores:
+  - entity: ENT-1
+    table: pending_authorization_detail
+    source: api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: account_id, type: bigint, nullable: false, references: pending_authorization_summary.account_id, attribute: "ID da conta"}
+      - {name: authorization_date, type: date, nullable: false}
+      - {name: authorization_time, type: "char(9)", nullable: false}
+      - {name: original_auth_date, type: "varchar(500)", nullable: false, attribute: PAAUTHORIGDATE}
+      - {name: original_auth_time, type: "varchar(500)", nullable: false, attribute: PAAUTHORIGTIME}
+      - {name: card_number, type: "char(16)", nullable: false, attribute: "número do cartão"}
+      - {name: transaction_id, type: "varchar(500)", nullable: false, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: transaction_amount, type: "numeric(12,2)", nullable: false, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: auth_response_code, type: "char(2)", nullable: false, attribute: PAAUTHRESPCODE}
+      - {name: auth_response_reason, type: "char(4)", nullable: false, attribute: "código do motivo"}
+      - {name: approved_amount, type: "numeric(12,2)", nullable: false, attribute: PAAPPROVEDAMT}
+      - {name: match_status, type: "char(1)", nullable: false, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: credit_limit, type: "numeric(12,2)", nullable: false}
+      - {name: credit_balance, type: "numeric(15,2)", nullable: false}
+      - {name: auth_type, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: card_expiry_date, type: "varchar(500)", nullable: true, attribute: "validade do cartão"}
+      - {name: message_type, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: message_source, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: processing_code, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: merchant_category_code, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: acquirer_country_code, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: pos_entry_mode, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: merchant_id, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: merchant_name, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: merchant_city, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: merchant_state, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: merchant_zip, type: "varchar(500)", nullable: true, description: "Demais dados da autorização (ENT-1), usados para criar o Registro de fraude."}
+      - {name: auth_fraud, type: "char(1)", nullable: true, attribute: PAAUTHFRAUD}
+      - {name: fraud_report_date, type: date, nullable: true, attribute: PAFRAUDRPTDATE}
+  - entity: ENT-2
+    table: pending_authorization_summary
+    source: api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql
+    columns:
+      - {name: account_id, type: bigint, primary_key: true, attribute: "ID da conta"}
+      - {name: customer_id, type: bigint, nullable: false, attribute: "ID do cliente"}
+      - {name: credit_limit, type: "numeric(12,2)", nullable: false}
+      - {name: cash_limit, type: "numeric(12,2)", nullable: false}
+      - {name: credit_balance, type: "numeric(15,2)", nullable: false}
+      - {name: cash_balance, type: "numeric(15,2)", nullable: false}
+      - {name: approved_auth_count, type: integer, nullable: false}
+      - {name: approved_auth_amount, type: "numeric(15,2)", nullable: false}
+      - {name: declined_auth_count, type: integer, nullable: false}
+      - {name: declined_auth_amount, type: "numeric(15,2)", nullable: false}
+  - entity: ENT-3
+    table: authorization_fraud
+    source: api/src/main/resources/db/migration/V3__Create_authorization_fraud_table.sql
+    columns:
+      - {name: card_number, type: "char(16)", primary_key: true, attribute: CARDNUM}
+      - {name: auth_timestamp, type: "timestamp(6)", primary_key: true, attribute: AUTHTS}
+      - {name: auth_type, type: "char(4)", nullable: false, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: card_expiry_date, type: "char(4)", nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: message_type, type: "varchar(500)", nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: message_source, type: "varchar(500)", nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: processing_code, type: "varchar(500)", nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: merchant_category_code, type: "varchar(500)", nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: acquirer_country_code, type: "char(3)", nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: pos_entry_mode, type: smallint, nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: merchant_id, type: "char(15)", nullable: false, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: merchant_name, type: "varchar(22)", nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: merchant_city, type: "varchar(500)", nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: merchant_state, type: "varchar(500)", nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: merchant_zip, type: "char(9)", nullable: false, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: transaction_id, type: "char(15)", nullable: false, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: transaction_amount, type: "numeric(12,2)", nullable: false, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: approved_amount, type: "numeric(12,2)", nullable: false, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: auth_response_code, type: "varchar(500)", nullable: true, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: match_status, type: "char(1)", nullable: false, attribute: "demais dados da autorização, como na funcionalidade 005"}
+      - {name: auth_fraud, type: "char(1)", nullable: false, attribute: AUTHFRAUD}
+      - {name: fraud_report_date, type: date, nullable: false, attribute: FRAUDRPTDATE}
+      - {name: account_id, type: bigint, nullable: false, attribute: ACCTID}
+      - {name: customer_id, type: bigint, nullable: false, attribute: CUSTID}
+  - entity: ENT-4
+    table: error_log
+    source: api/src/main/resources/db/migration/V2__Create_error_log_table.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: log_date, type: date, nullable: false, attribute: data}
+      - {name: log_time, type: "char(9)", nullable: false, attribute: hora}
+      - {name: program_id, type: "varchar(8)", nullable: false}
+      - {name: transaction_id, type: "varchar(4)", nullable: false}
+      - {name: location_code, type: "char(4)", nullable: false}
+      - {name: level, type: "varchar(8)", nullable: false, attribute: "nível"}
+      - {name: subsystem, type: "varchar(4)", nullable: false}
+      - {name: error_code_1, type: "varchar(100)", nullable: true}
+      - {name: error_code_2, type: "varchar(100)", nullable: true}
+      - {name: message, type: "varchar(50)", nullable: false, attribute: mensagem}
+      - {name: event_key, type: "varchar(500)", nullable: true, attribute: "chave do evento"}
