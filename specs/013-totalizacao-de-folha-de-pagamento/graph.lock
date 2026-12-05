@@ -1,0 +1,10 @@
+{
+  "hash_profile": "adlc-hash-1",
+  "feature": "013-totalizacao-de-folha-de-pagamento",
+  "graph_commit": "27a2f8be08d40dd7162b7f95b0895c6340bc2e012d977f1f45d9e7ed6c3b7ca8",
+  "documents": {
+    "request.md": "74a0644f7d1afcbd40b5b900703a917287eef350e7e5621b4023334ca6817687",
+    "spec.md": "2bc82e3b8cd7279f88b6c39b21ae9a6f4e8d83d0d3bab826617c15b7acd1aeff"
+  },
+  "approvals": []
+}
