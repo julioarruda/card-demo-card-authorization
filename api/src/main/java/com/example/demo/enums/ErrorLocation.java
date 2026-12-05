@@ -44,7 +44,10 @@ public enum ErrorLocation {
     V001("V001", "SUMMARY VIEW XREF READ FAILED", CRITICAL, CICS),
     V002("V002", "SUMMARY VIEW ACCT READ FAILED", CRITICAL, CICS),
     V003("V003", "SUMMARY VIEW CUST READ FAILED", CRITICAL, CICS),
-    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB);
+    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB),
+
+    // Feature 008: lista paginada de autorizacoes pendentes (D-10); falha tecnica de leitura da lista.
+    V005("V005", "SUMMARY VIEW AUTH LIST READ FAILED", CRITICAL, DB);
 
     private final String code;
     private final String message;

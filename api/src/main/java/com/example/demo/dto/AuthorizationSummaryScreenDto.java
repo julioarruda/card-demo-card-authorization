@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import java.math.BigDecimal;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -52,6 +53,12 @@ public class AuthorizationSummaryScreenDto {
 
     /** Totais do Resumo; ausente quando não há resumo e em qualquer erro. */
     private Totals summary;
+
+    /** Feature 008: a página da lista exibida; ausente quando não há lista ou a página não muda. */
+    private AuthorizationList authorizationList;
+
+    /** Feature 008: só numa seleção válida, a identificação da autorização escolhida. */
+    private SelectedAuthorization selectedAuthorization;
 
     /** Resultado interno, para o status HTTP; não faz parte do corpo. */
     @JsonIgnore
@@ -138,5 +145,75 @@ public class AuthorizationSummaryScreenDto {
         private BigDecimal creditBalance;
 
         private BigDecimal cashBalance;
+    }
+
+    /** Página da lista de autorizações pendentes (feature 008): de zero a cinco linhas, já prontas para exibir. */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class AuthorizationList {
+
+        /** Número da página atual (1 ou mais), sem limite. */
+        private Integer pageNumber;
+
+        /** Se há uma próxima página (sexta autorização lida). */
+        private Boolean hasNextPage;
+
+        /** Só as linhas com autorização, na ordem da lista. */
+        private List<AuthorizationListRow> rows;
+    }
+
+    /** Linha da lista (feature 008): data MM/DD/AA, valor no formato brasileiro e status A/D, sem número de cartão. */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class AuthorizationListRow {
+
+        /** Posição na tela, de 1 a 5. */
+        private Integer rowNumber;
+
+        /** Chave da autorização, 17 dígitos; só para a seleção. */
+        private String authorizationKey;
+
+        private String transactionId;
+
+        /** Data original como MM/DD/AA, ou como guardada se fora do formato. */
+        private String originalDate;
+
+        private String originalTime;
+
+        /** Omitido quando ausente. */
+        private String authType;
+
+        /** A ou D. */
+        private String approvalStatus;
+
+        /** P, D, E ou M. */
+        private String matchStatus;
+
+        /** Valor aprovado no formato brasileiro, como {@code 1.250,00}. */
+        private String approvedAmount;
+    }
+
+    /** Autorização escolhida numa seleção válida (feature 008). */
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class SelectedAuthorization {
+
+        private Long accountId;
+
+        private String authorizationKey;
+
+        private String transactionId;
     }
 }

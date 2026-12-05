@@ -31,7 +31,22 @@ public enum SummaryScreenOutcome {
     CUSTOMER_UNAVAILABLE(503, "customer_unavailable",
             "Erro de sistema ao consultar o cliente {cliente}. Tente novamente.", false),
     SUMMARY_UNAVAILABLE(503, "summary_unavailable",
-            "Erro de sistema ao consultar o resumo de autorizações da conta {conta}. Tente novamente.", false);
+            "Erro de sistema ao consultar o resumo de autorizações da conta {conta}. Tente novamente.", false),
+
+    // Feature 008: lista paginada de autorizações pendentes (plano, "Data model").
+    PAGE_DISPLAYED(200, null, null, false),
+    NAVIGATE_TO_DETAIL(200, null, null, false),
+    SCREEN_OPENED(200, null, null, false),
+
+    END_OF_LIST(409, "end_of_list", "Você já está no fim da lista de autorizações.", false),
+    START_OF_LIST(409, "start_of_list", "Você já está no início da lista de autorizações.", false),
+    NO_LIST_DISPLAYED(409, "no_list_displayed", "Consulte uma conta para ver as autorizações pendentes.", false),
+
+    INVALID_SELECTION(422, "invalid_selection", "Seleção inválida. Marque S em uma autorização da lista.", false),
+    MULTIPLE_SELECTION(422, "multiple_selection", "Selecione apenas uma autorização.", false),
+
+    AUTHORIZATION_LIST_UNAVAILABLE(503, "authorization_list_unavailable",
+            "Erro de sistema ao consultar as autorizações pendentes da conta {conta}. Tente novamente.", true);
 
     /** Nome do campo para correção (único campo da tela). */
     public static final String ACCOUNT_ID_FIELD = "account_id";
