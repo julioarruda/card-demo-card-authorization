@@ -1337,45 +1337,28 @@ public interface ScreenFraudMarkingWriter {
 ```
 
 ### api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java
-```python
-// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
-package com.example.demo.repository;
-
-import com.example.demo.entity.PendingAuthorizationDetail;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
-
-/**
- * Acesso aos detalhes das autorizações pendentes. Um resumo pode ter 100 000 detalhes (AC-33): não há leitura que
- * traga a lista inteira de uma conta; só a gravação de um novo detalhe e a contagem.
- */
-@Repository
-public interface PendingAuthorizationDetailRepository extends JpaRepository<PendingAuthorizationDetail, Long> {
-
-    long countByAccountId(Long accountId);
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationDetailReader.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/DetailScreenAction.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/DetailScreenOutcome.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/ReasonDescription.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/ErrorLocation.java
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/dto/AuthorizationDetailInteractionDto.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/dto/AuthorizationDetailScreenDto.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
 (omitted: exceeds the context cap; read the file if you need it)
@@ -1384,7 +1367,7 @@ public interface PendingAuthorizationDetailRepository extends JpaRepository<Pend
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/repository/JpaScreenFraudMarkingWriter.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/ScreenFraudMarkingUnit.java
 (does not exist yet: it will be created)
@@ -1402,13 +1385,13 @@ public interface PendingAuthorizationDetailRepository extends JpaRepository<Pend
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/types/authorization-detail.ts
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/app/api/authorization-detail/interactions/route.ts
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/services/authorizationDetailService.ts
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/app/authorization-detail/page.tsx
 (does not exist yet: it will be created)
