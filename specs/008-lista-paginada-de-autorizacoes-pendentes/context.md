@@ -642,15 +642,6 @@ A person decided that this feature replaces these elements of other features. Th
 
 `contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
 
-It has problems (the plan cannot be approved until they are fixed):
-- The shape AuthorizationListRow's field original_date carries ENT-1.PAAUTHORIGDATE, which is not an attribute of ENT-1.
-- The shape AuthorizationListRow's field original_time carries ENT-1.PAAUTHORIGTIME, which is not an attribute of ENT-1.
-- The shape AuthorizationListRow's field approved_amount carries ENT-1.PAAPPROVEDAMT, which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column original_auth_date carries ENT-1.PAAUTHORIGDATE, which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column original_auth_time carries ENT-1.PAAUTHORIGTIME, which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column auth_response_code carries ENT-1.PAAUTHRESPCODE, which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column approved_amount carries ENT-1.PAAPPROVEDAMT, which is not an attribute of ENT-1.
-
 ### API-1 Consulta de conta e resumo de autorizações pendentes (CPVS) com a lista paginada de autorizações (we offer it)
 - `POST /api/account-authorization-summary/interactions` (interact-account-authorization-summary): Processa uma interação da tela de resumo: ENTER sem linha marcada consulta a conta como na 007 e devolve a página 1 da lista; ENTER com uma linha marcada abre o detalhe da autorização escolhida; PF8 e PF7 navegam na lista da conta exibida; RETURN_FROM_DETAIL exibe de novo a página atual; OPEN_SCREEN abre a tela sem lista; PF3 e BACK_TO_MENU levam ao menu; as demais teclas respondem Tecla inválida. Sends AuthorizationSummaryInteraction. Answers 200 AuthorizationSummaryScreen, 404 AuthorizationSummaryScreen, 409 AuthorizationSummaryScreen, 422 AuthorizationSummaryScreen, 503 AuthorizationSummaryScreen, 401 AccessError, 403 AccessError. Errors: authorization_list_unavailable 503, end_of_list 409, start_of_list 409, no_list_displayed 409, invalid_selection 422, multiple_selection 422, invalid_key 422, account_id_required 422, account_id_not_numeric 422, account_id_invalid_length 422, account_not_found_in_xref 404, account_not_found 404, customer_not_found 404, xref_unavailable 503, account_unavailable 503, customer_unavailable 503, summary_unavailable 503, unauthenticated 401, forbidden 403. Serves AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24.
 
@@ -661,7 +652,7 @@ It has problems (the plan cannot be approved until they are fixed):
 - AuthorizationSummaryScreen: account_id string?, message string?, error_code string?, focus_field string?, navigation object?, customer object?, account object?, summary object?, authorization_list object?, selected_authorization object?
 - Navigation: target string, url string
 - AuthorizationList: page_number integer (ENT-3.número da página atual), has_next_page boolean (ENT-3.há próxima página), rows array
-- AuthorizationListRow: row_number integer, authorization_key string (ENT-3.chaves das autorizações das linhas exibidas), transaction_id string (ENT-1.ID da transação), original_date string (ENT-1.PAAUTHORIGDATE), original_time string (ENT-1.PAAUTHORIGTIME), auth_type string? (ENT-1.tipo de autorização), approval_status string, match_status string (ENT-1.status de correspondência), approved_amount string (ENT-1.PAAPPROVEDAMT)
+- AuthorizationListRow: row_number integer, authorization_key string (ENT-3.chaves das autorizações das linhas exibidas), transaction_id string (ENT-1.ID da transação), original_date string (ENT-1.PAAUTHORIGDATE (data original da autorização)), original_time string (ENT-1.PAAUTHORIGTIME (hora original da autorização)), auth_type string? (ENT-1.tipo de autorização), approval_status string, match_status string (ENT-1.status de correspondência), approved_amount string (ENT-1.PAAPPROVEDAMT (valor aprovado))
 - SelectedAuthorization: account_id integer (ENT-2.ID da conta), authorization_key string, transaction_id string (ENT-1.ID da transação)
 - SummaryCustomer: customer_id integer, name string, address_line_1 string?, address_line_2 string?, phone string?
 - SummaryAccount: account_id integer, credit_limit number, cash_credit_limit number

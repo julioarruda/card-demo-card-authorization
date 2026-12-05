@@ -8,7 +8,7 @@ Marque `[x]` ao concluir. Cada tarefa com arquivos indica o seu componente (`—
 
 Não há pré-requisito P-n. O único elemento de outra funcionalidade contrariado é 007 AC-13/BR-9, listado em "Supersedes". O teste dele é ajustado em T-09, a mesma tarefa que muda o comportamento (plano, "Impacto em funcionalidades entregues").
 
-- [ ] **T-01** Escrever os testes de aceitação de AC-1 a AC-24, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 008-lista-paginada-de-autorizacoes-pendentes` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
+- [x] **T-01** Escrever os testes de aceitação de AC-1 a AC-24, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 008-lista-paginada-de-autorizacoes-pendentes` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
   - Criar a porta `PendingAuthorizationDetailReader`, só com as assinaturas `readPage(accountId, fromDate, fromTime, limit)` e `findByKey(accountId, date, time)`.
   - Criar o substituto `ScriptedPendingAuthorizationDetailReader`. Ele envolve o bean `jpaPendingAuthorizationDetailReader` (por `@Qualifier`), falha quando o teste manda, conta as leituras e guarda o limite e as linhas de cada leitura (NFR-4).
   - A configuração do teste importa `AuthorizationAcceptanceTest.FakePortsConfiguration`, o `ScriptedPendingAuthorizationSummaryReader` da 007 e o `StubJwtDecoder.Registrar`.
