@@ -1,10 +1,11 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela",
-  "graph_commit": "cfbd181a469ab2de5bb3c6bb15f4c36a3ef72ac6f6935aabd4903189b3f20609",
+  "graph_commit": "30afdd83ad79429f51074a672812bd2a0517a2e8989fcdaaaf74075d7d11074a",
   "documents": {
+    "answers.md": "2ca02b777465fa922460a1e72f350b608df66556ae2130f1ed0237b0509e76c1",
     "request.md": "850246179b3d89e25728f5f93fe0d7e92e7e2d593702586767ab431fb180c89a",
-    "spec.md": "1f5a0d928260ed904770c62f95fb9280d7bc1f5ba436db9ca5a87e4adfc9a720"
+    "spec.md": "8296196f2409f54de4904e820af142788d7149e3a654ec1227348306e3498df5"
   },
   "approvals": []
 }
