@@ -1,0 +1,95 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-05T18:46:34+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "341afb5ed2dbb0c7",
+    "reason": "O T-02 fica sozinho na onda 1 porque define o contrato que os testes e todas as outras tarefas usam. O T-01 vai para o tester na onda 2, para escrever os testes sobre as assinaturas reais; T-03, T-04 e T-05 rodam em paralelo com ele, ainda na onda 2. Depois vêm o T-06, que é o núcleo do purge, na onda 3, e o T-07 na onda 4. O T-02 vai para o developer porque cruza DTOs, serviços e migração. As outras tarefas de código do api (Spring) vão para o backend. Usei a classe deep no contrato, nas transações JPA e na execução do purge, e a fast nas tarefas mecânicas. O T-08 não tem arquivos e fica com a plataforma.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-02",
+        "agent": "developer",
+        "wave": 1,
+        "instruction": "Este é o contrato de todas as tarefas seguintes e dos testes do T-01: crie exatamente os nomes do plano (portas, DTOs, enums `PurgeStoreStatus`/`PurgeMessageType`, `PurgeStoreResultDto` com status e código do resultado). Os esqueletos lançam `UnsupportedOperationException` só nos métodos, nunca no construtor, porque o contexto precisa subir. `PurgeRunner` só com `@ConditionalOnProperty(name=\"authorization.purge-run\", havingValue=\"true\")` e `protected void exit(int)`, para o `ApplicationDefaultContextTest` continuar subindo sem o lote. `PurgeParametersResolver` com as constantes 5, 5 e 10. Migração `purge_checkpoint` (ENT-2: `checkpoint_id CHAR(8)` PK, `last_account_id BIGINT NOT NULL`, `written_at TIMESTAMP NOT NULL`) válida em H2 e em PostgreSQL, seguindo o padrão de migração que o projeto já usa. Rode `python -m adlc tests api` para conferir que compila e que os testes das features 001 a 009 continuam passando.",
+        "class": "deep"
+      },
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 2,
+        "instruction": "Use as assinaturas que o T-02 criou, sem inventar outras. Cubra AC-1 a AC-32 com os métodos `test_ac<n>_...` da tabela \"Test strategy\" e `// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes` mais o slug no Javadoc da classe. Os substitutos `@Primary` ficam numa configuração aninhada, para não vazarem para o contexto dos testes de outras features. `ScriptedPendingAuthorizationPurgeStore` delega ao `JpaPendingAuthorizationPurgeStore` real pelo nome do bean, e `abort` sempre delega. A regra de gravação soma 1 a `cash_balance` por JDBC na transação corrente, para provar o commit e o rollback. Use dados fictícios (cartões com prefixo 999) e limpe o estado entre os testes, inclusive `purge_checkpoint`. No teste do lote, a subclasse de `PurgeRunner` guarda o código passado a `exit` e nunca chama `System.exit`. Rode `python -m adlc tests api`: os testes devem falhar por `UnsupportedOperationException`, não por erro de compilação nem de contexto."
+      },
+      {
+        "task": "T-03",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Controle as transações à mão com o `PlatformTransactionManager`. `start` abre a transação de trabalho. `writeCheckpoint` apaga a linha, insere a nova, confirma, limpa a sessão e abre a transação seguinte. `finish` apaga a linha e confirma. `abort` faz rollback e nunca lança, nem sem transação aberta. Leia um resumo por vez por `account_id > after` e um detalhe por vez por `id > after`. Sem linha, devolva `END_OF_DATA` ou `NO_MORE_DETAILS`. Em falha de banco, devolva `UNAVAILABLE` (conexão ou abertura de transação) ou `FAILED`, com o SQLState no código e nunca a mensagem da exceção (AC-29, AC-32). Mantenha o nome do bean estável, porque o substituto do teste delega a ele pelo nome.",
+        "class": "deep"
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "As propriedades são texto e ficam vazias por padrão; `purge-run` é `false`. Ponha o comando de execução do lote em comentário no `application.properties`. Regras: dias `^[0-9]{1,2}$` de 1 a 99, senão 5; frequências `^[0-9]{1,5}$` maiores que zero, senão 5 e 10, cada uma independente da outra; debug só com `Y` exato (nem `y`, nem com espaços). Valor inválido não gera mensagem. `exceedsExpiry` conta dias corridos reais (`ChronoUnit.DAYS` sobre datas), não diferença de horas. Não mude o construtor nem a assinatura dos DTOs criados pelo T-02."
+      },
+      {
+        "task": "T-05",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "`NoPendingAuthorizationPurgeRule` sempre responde \"não expurgar\", tanto para detalhes quanto para resumos (DEC-0184). `Slf4jPurgeRunLog` usa `INFO` para `TRACE` e `CHECKPOINT_SUCCESS` e `ERROR` para `ERROR`. Registre só a conta, as contagens e o código do resultado, nunca o número do cartão nem outros dados sensíveis (AC-28).",
+        "class": "fast"
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "Leia os parâmetros uma única vez por execução e a data do `Clock` injetado. A regra recebe o `PurgeRunContextDto`. Com debug ligado, registre o rastreio antes de cada leitura e de cada expurgo, com a conta. O checkpoint usa `RMAD%04d` e volta de 9999 para 0000. A mensagem de sucesso sai a cada N checkpoints, com ou sem debug. Só conte expurgos com `SUCCESS`. No fim dos dados, chame `finish()` e devolva 0, sem mensagem de totais. Em resultado inesperado ou falha de checkpoint: mensagem de BR-13, depois `CBPAUP0C ABENDING ...`, `abort()` e código 16, sem nenhuma outra chamada à porta (o `PurgeCallJournal` verifica a ordem). Siga os contadores de BR-11 à risca. Rode `python -m adlc tests api` até AC-9 a AC-32 passarem.",
+        "class": "deep"
+      },
+      {
+        "task": "T-07",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "No `run`, chame `runPurge()` e passe o código do resultado a `exit(int)`. `exit` faz `System.exit(SpringApplication.exit(context, () -> code))` e precisa continuar `protected`, para o teste sobrescrever. Mantenha o `@ConditionalOnProperty` de `authorization.purge-run=true`. Confira com `python -m adlc tests api` que AC-24, AC-31 e o `ApplicationDefaultContextTest` passam.",
+        "class": "fast"
+      }
+    ],
+    "cost_usd": 0.1239
+  },
+  {
+    "round": 1,
+    "at": "2026-12-05T19:31:19+00:00",
+    "step": "implement",
+    "kind": "review",
+    "tasks": [
+      "T-02",
+      "T-04"
+    ],
+    "signature": "a7d7b97809c4e9c2",
+    "run": "2026-12-05T18:46:05+00:00",
+    "actions": [
+      {
+        "task": "T-02",
+        "action": "again",
+        "agent": "developer",
+        "instruction": "Achado R-1 da revisão: em api/src/main/java/com/example/demo/dto/PurgeParametersDto.java o campo `debug` é `boolean`, mas o contrato aprovado (shapes.PurgeEffectiveParameters.debug) é string com enum [\"Y\",\"N\"]. Troque o campo para `String debug` (valor \"Y\" ou \"N\"; padrão \"N\"), com getter/setter de String, e mantenha um método derivado `public boolean isDebug() { return \"Y\".equals(debug); }` para que AuthorizationPurgeService (trace) e os testes que usam `isDebug()` continuem compilando sem mudança. Cuidado com conflito de getters se usar Lombok: o `getDebug()` devolve String e o `isDebug()` é escrito à mão. Não mexa em outros arquivos. Rode `mvn -q test` em `api` para conferir que a suíte compila e passa.",
+        "files": [],
+        "llm_class": "fast"
+      },
+      {
+        "task": "T-04",
+        "action": "again",
+        "agent": "backend",
+        "instruction": "Achado R-1 da revisão: depois que a T-02 tornar `PurgeParametersDto.debug` uma String \"Y\"/\"N\" (com `isDebug()` derivado), ajuste api/src/main/java/com/example/demo/service/PurgeParametersResolver.java (linha ~38, `\"Y\".equals(debug)`) para preencher o DTO com \"Y\" só quando o valor informado for exatamente \"Y\" e \"N\" em qualquer outro caso (vazio, nulo, \"y\", \" Y\", etc.), sem mensagem para valor inválido. Não altere padrões 5/5/10 nem as demais regras. Só os arquivos da T-04. Rode `mvn -q test` em `api` e confirme que os testes AC-1 a AC-12 e o restante da suíte passam.",
+        "files": [],
+        "llm_class": "fast"
+      }
+    ],
+    "reason": "A revisão encontrou (R-1, médio) que o indicador de debug efetivo está guardado como boolean, e não como a string \"Y\"/\"N\" definida no contrato aprovado. Para corrigir não é preciso mudar a spec nem o contrato: basta alinhar o código a eles. Por isso a correção fica com as tarefas donas dos arquivos citados. A T-02 muda o DTO e mantém um isDebug() derivado, para não quebrar o serviço nem os testes. A T-04 faz o resolver devolver \"Y\" só para \"Y\" exato e \"N\" em qualquer outro caso.",
+    "stopped": null,
+    "cost_usd": 0.0879,
+    "outcome": "fixed"
+  }
+]

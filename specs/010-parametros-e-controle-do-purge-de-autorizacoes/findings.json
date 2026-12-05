@@ -1,0 +1,105 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [
+        {
+          "id": "R-1",
+          "source": "review",
+          "severity": "medium",
+          "title": "Indicador de debug efetivo como boolean, e não como string Y/N do contrato",
+          "problem": "Os contratos aprovados definem PurgeEffectiveParameters.debug como `type: string, enum: [\"Y\", \"N\"]`. O DTO que representa esse shape guarda o debug como boolean, então o valor efetivo da execução (devolvido em PurgeRunResultDto) não é \"Y\"/\"N\" como foi aprovado.",
+          "evidence": "api/src/main/java/com/example/demo/dto/PurgeParametersDto.java:24 (`private boolean debug;`); api/src/main/java/com/example/demo/service/PurgeParametersResolver.java:38 (`\"Y\".equals(debug)`); contracts, shapes.PurgeEffectiveParameters.debug",
+          "fix": "Guardar em PurgeParametersDto o debug como String com valor \"Y\" ou \"N\". O resolver devolve \"Y\" só quando o valor informado é exatamente \"Y\" e \"N\" em qualquer outro caso. Se for útil, manter um `isDebug()` derivado (`\"Y\".equals(debug)`) para AuthorizationPurgeService.trace e ajustar os testes que comparam o valor efetivo.",
+          "origin": "change",
+          "pattern": false,
+          "status": "resolved",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": 2,
+          "resolution": "api/src/main/java/com/example/demo/dto/PurgeParametersDto.java:25 agora declara `private String debug = \"N\";`, e as linhas 34-37 trazem `isDebug()` derivado de \"Y\".equals(debug), com @JsonIgnore. api/src/main/java/com/example/demo/service/PurgeParametersResolver.java:38 devolve `\"Y\".equals(debug) ? \"Y\" : \"N\"`. api/src/main/java/com/example/demo/service/AuthorizationPurgeService.java:220 usa parameters.isDebug().",
+          "needs_person": false
+        },
+        {
+          "id": "R-2",
+          "source": "review",
+          "severity": "low",
+          "title": "Exceção não tratada da regra ou do log escapa de runPurge: sem código 16, sem ABENDING e com a transação aberta",
+          "problem": "AuthorizationPurgeService.execute só trata as falhas que chegam como PurgeStoreResultDto. Uma RuntimeException lançada por rule.isDetailToPurge/purgeDetail/isSummaryToPurge/purgeSummary (por exemplo uma falha JDBC na regra que outra funcionalidade vai entregar) ou por runLog.show sai de runPurge sem passar por abend(). Com isso a mensagem \"CBPAUP0C ABENDING ...\" não é mostrada e store.abort() não é chamado: a transação de trabalho fica aberta no ThreadLocal do store. Além disso, PurgeRunner.run propaga a exceção, a subida do Spring falha e o processo sai com 1, não com 16, que é o código que o agendador reconhece (US-5, NFR-5).",
+          "evidence": "api/src/main/java/com/example/demo/service/AuthorizationPurgeService.java:66 (execute sem try/catch), :131-:151 (chamadas à regra sem proteção); api/src/main/java/com/example/demo/service/PurgeRunner.java:29; api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationPurgeStore.java:65 (transação guardada em ThreadLocal, só removida por commit ou abort)",
+          "fix": "Em AuthorizationPurgeService.execute (ou em runPurge), capturar RuntimeException em volta do laço e encaminhar para abend(...) com uma mensagem ERROR de diagnóstico que traga só o nome da classe da exceção, a conta corrente e a contagem, nunca a mensagem da exceção. Assim saem o ABENDING, o store.abort() e o código 16.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 2,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-05T19:31:19+00:00",
+          "commit": "ab595f6cfcb0cd8fe5bd41ed9f84e1669d9537da",
+          "verdict": "fail",
+          "agent": "code-reviewer",
+          "new": [
+            "R-1",
+            "R-2"
+          ],
+          "resolved": [],
+          "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-05T19:40:28+00:00",
+          "commit": "041952a8b839198851843375554bf74ae8a7733e",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [
+            "R-1"
+          ],
+          "incremental": true
+        }
+      ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "low",
+          "title": "Exceção da regra do purge ou do log escapa de runPurge sem ABENDING, sem abort e sem código 16",
+          "problem": "AuthorizationPurgeService.execute só trata falhas que chegam como PurgeStoreResultDto. Uma RuntimeException lançada por rule.isDetailToPurge, purgeDetail, isSummaryToPurge, purgeSummary (por exemplo uma falha JDBC na regra que outra funcionalidade vai entregar) ou por runLog.show sai de runPurge sem passar por abend(). Nesse caso, \"CBPAUP0C ABENDING ...\" não é mostrada e store.abort() não é chamado, então a transação de trabalho fica aberta no ThreadLocal. Além disso, PurgeRunner.run propaga a exceção e o processo sai com 1, e não com 16, que é o código que o agendador reconhece (US-5, NFR-5).",
+          "evidence": "api/src/main/java/com/example/demo/service/AuthorizationPurgeService.java:66 (execute sem try/catch) e :131-151 (chamadas à regra sem proteção); api/src/main/java/com/example/demo/service/PurgeRunner.java:29; api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationPurgeStore.java:65 (a transação fica no ThreadLocal e só sai dele por commit ou abort).",
+          "fix": "Em AuthorizationPurgeService.runPurge/execute, capturar RuntimeException em volta do laço e encaminhá-la para abend(...) com uma mensagem ERROR de diagnóstico que traga só o nome da classe da exceção, a conta corrente e a contagem, nunca a mensagem da exceção. Assim a execução mostra o ABENDING, chama store.abort() e devolve 16.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-05T19:52:19+00:00",
+          "commit": "422b59572388ba4ede02b0f342d6953f20c8261a",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}
