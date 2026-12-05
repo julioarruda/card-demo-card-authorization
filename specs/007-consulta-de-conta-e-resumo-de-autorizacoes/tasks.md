@@ -8,7 +8,7 @@ Marque `[x]` ao concluir. Cada tarefa com arquivos indica o seu componente (`—
 
 Não há pré-requisito P-n. A spec não tem a seção "Supersedes" e não contradiz nenhum elemento de outra funcionalidade (plano, "Impacto em funcionalidades entregues").
 
-- [ ] **T-01** Escrever os testes de aceitação de AC-1 a AC-14, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
+- [x] **T-01** Escrever os testes de aceitação de AC-1 a AC-14, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 007-consulta-de-conta-e-resumo-de-autorizacoes` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
   - Estender os substitutos de teste:
     - `FakeMasterDataClient`: `lookupCardXrefByAccount` com contador e falha simulável; `addCustomer` com nome, endereço e telefone.
     - `StubJwtDecoder`: token `ACCOUNT_SUMMARY_TOKEN`, com o escopo `account-authorization-summary`.

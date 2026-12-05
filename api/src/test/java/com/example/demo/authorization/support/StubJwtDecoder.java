@@ -21,6 +21,9 @@ import org.springframework.util.ClassUtils;
  *   <li>{@link #AUTHORIZED_TOKEN}: chamador autenticado com o escopo {@link #FRAUD_MARKING_SCOPE} (a permissão própria
  *       da marcação e remoção de fraude, BR-13);
  *   <li>{@link #NO_PERMISSION_TOKEN}: chamador autenticado, mas só com outro escopo ({@link #OTHER_SCOPE});
+ *   <li>{@link #ACCOUNT_SUMMARY_TOKEN} (feature 007-consulta-de-conta-e-resumo-de-autorizacoes, D-8): usuário
+ *       autenticado com o escopo {@link #ACCOUNT_SUMMARY_SCOPE}, a permissão própria da consulta de conta e resumo de
+ *       autorizações (BR-10);
  *   <li>qualquer outro token é inválido ({@code BadJwtException}), o que a cadeia de segurança trata como não
  *       autenticado (AC-18).
  * </ul>
@@ -48,6 +51,15 @@ public final class StubJwtDecoder implements InvocationHandler {
     /** Token fictício de um chamador autenticado sem o escopo {@link #FRAUD_MARKING_SCOPE}. */
     public static final String NO_PERMISSION_TOKEN = "token-ficticio-sem-permissao";
 
+    /**
+     * A permissão própria da consulta de conta e resumo de autorizações (feature 007, autoridade
+     * {@code SCOPE_account-authorization-summary}).
+     */
+    public static final String ACCOUNT_SUMMARY_SCOPE = "account-authorization-summary";
+
+    /** Token fictício de um usuário da consulta de autorizações, com o escopo {@link #ACCOUNT_SUMMARY_SCOPE}. */
+    public static final String ACCOUNT_SUMMARY_TOKEN = "token-ficticio-consulta-de-conta-e-resumo";
+
     /** Um token que este decodificador não reconhece (inválido). */
     public static final String INVALID_TOKEN = "token-ficticio-invalido";
 
@@ -59,6 +71,7 @@ public final class StubJwtDecoder implements InvocationHandler {
     static final String BAD_JWT_EXCEPTION_CLASS = "org.springframework.security.oauth2.jwt.BadJwtException";
 
     private static final String SUBJECT = "gestao-de-fraude";
+    private static final String ACCOUNT_SUMMARY_SUBJECT = "usuario-ficticio-consulta-de-autorizacoes";
     private static final Instant ISSUED_AT = Instant.parse("2026-01-01T00:00:00Z");
     private static final Instant EXPIRES_AT = Instant.parse("2099-12-31T23:59:59Z");
 
@@ -104,14 +117,22 @@ public final class StubJwtDecoder implements InvocationHandler {
         if (NO_PERMISSION_TOKEN.equals(token)) {
             return jwt(token, OTHER_SCOPE);
         }
+        if (ACCOUNT_SUMMARY_TOKEN.equals(token)) {
+            return jwt(token, ACCOUNT_SUMMARY_SCOPE, ACCOUNT_SUMMARY_SUBJECT);
+        }
         throw invalidToken();
     }
 
     /** {@code Jwt.withTokenValue(token).header("alg", "none").subject(...).claim("scope", scope)...build()}. */
     private static Object jwt(String token, String scope) {
+        return jwt(token, scope, SUBJECT);
+    }
+
+    /** Como {@link #jwt(String, String)}, com o sujeito dado. */
+    private static Object jwt(String token, String scope, String subject) {
         Object builder = invokeStatic(load(JWT_CLASS), "withTokenValue", new Class<?>[] {String.class}, token);
         builder = call(builder, "header", new Class<?>[] {String.class, Object.class}, "alg", "none");
-        builder = call(builder, "subject", new Class<?>[] {String.class}, SUBJECT);
+        builder = call(builder, "subject", new Class<?>[] {String.class}, subject);
         builder = call(builder, "claim", new Class<?>[] {String.class, Object.class}, "scope", scope);
         builder = call(builder, "issuedAt", new Class<?>[] {Instant.class}, ISSUED_AT);
         builder = call(builder, "expiresAt", new Class<?>[] {Instant.class}, EXPIRES_AT);

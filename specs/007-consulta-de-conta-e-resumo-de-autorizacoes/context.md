@@ -626,6 +626,37 @@ This project modernizes the legacy domain Card Authorization (IMS/DB2/MQ). Each 
 | Account & Card Master Data (`account_and_card`) | CVACT01Y.cpy, CVACT02Y.cpy, CVACT03Y.cpy, CVCUS01Y.cpy | — |
 | Security & Navigation (`security_and_navigation`) | COSGN00C.cbl | — |
 
+## The plan's contracts
+
+`contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
+
+### API-1 Consulta de conta e resumo de autorizações pendentes (CPVS) (we offer it)
+- `POST /api/account-authorization-summary/interactions` (interact-account-authorization-summary): Processa uma interação da consulta: ENTER valida o ID da conta e consulta referência cruzada, conta, cliente e resumo, nessa ordem; PF3 e BACK_TO_MENU devolvem o endereço do menu principal sem consultar nada; qualquer outra tecla responde Tecla inválida. A resposta tem sempre a forma da tela. Sends AuthorizationSummaryInteraction. Answers 200 AuthorizationSummaryScreen, 404 AuthorizationSummaryScreen, 422 AuthorizationSummaryScreen, 503 AuthorizationSummaryScreen, 401 AccessError, 403 AccessError. Errors: account_id_required 422, account_id_not_numeric 422, account_id_invalid_length 422, invalid_key 422, account_not_found_in_xref 404, account_not_found 404, customer_not_found 404, xref_unavailable 503, account_unavailable 503, customer_unavailable 503, summary_unavailable 503, unauthenticated 401, forbidden 403. Serves AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14.
+
+### API-2 Consulta de dados mestres de conta e cartão (contrato do consumidor da 001, a reconciliar com a Account & Card Master Data) (offered by EXT-1)
+- `GET /accounts/{account_id}/card-xref` (lookup-card-xref-by-account): Procura a referência cruzada pelo ID da conta (índice alternativo da conta) e devolve o ID do cliente e o número do cartão; com mais de um cartão na conta, devolve o de menor número. Answers 200 CardXref, 404 MasterDataError. Errors: card_xref_not_found 404. Serves AC-1, AC-6, AC-7, AC-10.
+- `GET /accounts/{account_id}` (get-account): Obtém a conta pelo ID da conta, com o limite de crédito e o limite de crédito de saque (mesma operação da 001). Answers 200 Account, 404 MasterDataError. Errors: account_not_found 404. Serves AC-1, AC-8, AC-10.
+- `GET /customers/{customer_id}` (get-customer): Obtém o cliente pelo ID do cliente, agora com o nome, as duas linhas do endereço e o telefone (mesma operação da 001). Answers 200 Customer, 404 MasterDataError. Errors: customer_not_found 404. Serves AC-1, AC-9, AC-10.
+
+### Shapes
+
+- AuthorizationSummaryInteraction: action string, account_id string?
+- AuthorizationSummaryScreen: account_id string?, message string?, error_code string?, focus_field string?, navigation object?, customer object?, account object?, summary object?
+- Navigation: target string, url string
+- SummaryCustomer: customer_id integer (ENT-3.CUSTID), name string (ENT-3.nome), address_line_1 string? (ENT-3.endereço linha 1), address_line_2 string? (ENT-3.endereço linha 2), phone string? (ENT-3.telefone)
+- SummaryAccount: account_id integer (ENT-1.ACCTID), credit_limit number (ENT-1.limite de crédito), cash_credit_limit number (ENT-1.limite de crédito de saque)
+- SummaryTotals: approved_auth_count integer (ENT-4.contagem de aprovadas), approved_auth_amount number (ENT-4.valor aprovado), declined_auth_count integer (ENT-4.contagem de recusadas), declined_auth_amount number (ENT-4.valor recusado), credit_balance number (ENT-4.saldo de crédito), cash_balance number (ENT-4.saldo de saque)
+- AccessError: status string, code string, message string?
+- CardXref: card_number string (ENT-2.número do cartão), customer_id integer (ENT-2.ID do cliente), account_id integer (ENT-2.ID da conta)
+- Account: account_id integer (ENT-1.ACCTID), account_status string?, current_balance number, credit_limit number (ENT-1.limite de crédito), cash_credit_limit number (ENT-1.limite de crédito de saque)
+- Customer: customer_id integer (ENT-3.CUSTID), name string (ENT-3.nome), address_line_1 string? (ENT-3.endereço linha 1), address_line_2 string? (ENT-3.endereço linha 2), phone string? (ENT-3.telefone)
+- MasterDataError: code string, message string?
+
+### Tables (postgresql)
+
+- pending_authorization_summary (ENT-4, follows `api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql`): account_id bigint PK, customer_id bigint NOT NULL, credit_limit numeric(12,2) NOT NULL, cash_limit numeric(12,2) NOT NULL, credit_balance numeric(15,2) NOT NULL, cash_balance numeric(15,2) NOT NULL, approved_auth_count integer NOT NULL, approved_auth_amount numeric(15,2) NOT NULL, declined_auth_count integer NOT NULL, declined_auth_amount numeric(15,2) NOT NULL
+- error_log (ENT-5, follows `api/src/main/resources/db/migration/V2__Create_error_log_table.sql`): id bigint PK, log_date date NOT NULL, log_time char(9) NOT NULL, program_id varchar(8) NOT NULL, transaction_id varchar(4) NOT NULL, location_code char(4) NOT NULL, level varchar(8) NOT NULL, subsystem varchar(4) NOT NULL, error_code_1 varchar(100), error_code_2 varchar(100), message varchar(50) NOT NULL, event_key varchar(500)
+
 ## Components
 
 The repository has these parts. Each task names one with `— component: <name>`, and its files stay inside that component's code and test folders, or are its dependency files at the root of its folder (`pyproject.toml`, `uv.lock`, `package.json`, its lock file…, when the task adds a library); a task never spans two, and no file of a task sits outside every component.
@@ -682,3 +713,813 @@ Criterion IDs (AC-n; CA-n in older specs) are per feature: each acceptance test 
 Fixtures:
 
 Files:
+
+## Files the tasks touch
+
+### api/src/test/java/com/example/demo/authorization/AccountAuthorizationSummaryAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### api/src/test/java/com/example/demo/authorization/support/FakeMasterDataClient.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.authorization.support;
+
+import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardDto;
+import com.example.demo.dto.CardXrefDto;
+import com.example.demo.dto.CustomerDto;
+import com.example.demo.service.MasterDataClient;
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Substituto em memória da porta {@link MasterDataClient} (EXT-4, Account &amp; Card Master Data) para os
+ * testes de aceitação da feature 001-autorizar-ou-recusar-cartao-em-tempo-real.
+ *
+ * <p>Honra o contrato API-1: "não encontrado" é {@link Optional#empty()} e a falha técnica é
+ * {@link MasterDataClient.MasterDataAccessException}, simulável por operação
+ * ({@code lookup-card-xref}, {@code lookup-card}, {@code get-account}, {@code get-customer}). Só guarda dados
+ * fictícios.
+ *
+ * <p>Feature 003-decisao-de-autorizacao-e-registro-do-resultado (D-8): a operação {@code lookup-card} (registro
+ * do cartão, ENT-9) devolve o indicador de cartão ativo. {@link #addCardXref} cadastra também um registro do cartão
+ * ativo, para os testes da 001 e da 002 seguirem válidos; {@link #markCardInactive}, {@link #removeCard} e
+ * {@link #failLookupCard} montam os cenários novos.
+ */
+public class FakeMasterDataClient implements MasterDataClient {
+
+    private record XrefData(long customerId, long accountId) {
+    }
+
+    private record AccountData(String accountStatus, BigDecimal currentBalance, BigDecimal creditLimit,
+            BigDecimal cashCreditLimit) {
+    }
+
+    private final Map<String, XrefData> cardXrefs = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> cards = new ConcurrentHashMap<>();
+    private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
+    private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
+
+    private volatile boolean failLookupCardXref;
+    private volatile boolean failLookupCard;
+    private volatile boolean failGetAccount;
+    private volatile boolean failGetCustomer;
+
+    private final AtomicInteger lookupCardXrefCalls = new AtomicInteger();
+    private final AtomicInteger lookupCardCalls = new AtomicInteger();
+    private final AtomicInteger getAccountCalls = new AtomicInteger();
+    private final AtomicInteger getCustomerCalls = new AtomicInteger();
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public Optional<CardXrefDto> lookupCardXref(String cardNumber) {
+        lookupCardXrefCalls.incrementAndGet();
+        if (failLookupCardXref) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em lookup-card-xref");
+        }
+        XrefData data = cardNumber == null ? null : cardXrefs.get(cardNumber);
+        if (data == null) {
+            return Optional.empty();
+        }
+        CardXrefDto dto = new CardXrefDto();
+        dto.setCardNumber(cardNumber);
+        dto.setCustomerId(data.customerId());
+        dto.setAccountId(data.accountId());
+        return Optional.of(dto);
+    }
+
+    @Override
+    public Optional<CardDto> lookupCard(String cardNumber) {
+        lookupCardCalls.incrementAndGet();
+        if (failLookupCard) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em lookup-card");
+        }
+        Boolean active = cardNumber == null ? null : cards.get(cardNumber);
+        if (active == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new CardDto(cardNumber, active));
+    }
+
+    @Override
+    public Optional<AccountDto> getAccount(Long accountId) {
+        getAccountCalls.incrementAndGet();
+        if (failGetAccount) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em get-account");
+        }
+        AccountData data = accountId == null ? null : accounts.get(accountId);
+        if (data == null) {
+            return Optional.empty();
+        }
+        AccountDto dto = new AccountDto();
+        dto.setAccountId(accountId);
+        dto.setAccountStatus(data.accountStatus());
+        dto.setCurrentBalance(data.currentBalance());
+        dto.setCreditLimit(data.creditLimit());
+        dto.setCashCreditLimit(data.cashCreditLimit());
+        return Optional.of(dto);
+    }
+
+    @Override
+    public Optional<CustomerDto> getCustomer(Long customerId) {
+        getCustomerCalls.incrementAndGet();
+        if (failGetCustomer) {
+            throw new MasterDataClient.MasterDataAccessException("falha técnica simulada em get-customer");
+        }
+        if (customerId == null || !customers.containsKey(customerId)) {
+            return Optional.empty();
+        }
+        CustomerDto dto = new CustomerDto();
+        dto.setCustomerId(customerId);
+        return Optional.of(dto);
+    }
+
+    // ------------------------------------------------------- dados de teste
+
+    /**
+     * Cadastra a referência cruzada de um cartão fictício (ID do cliente e ID da conta) e, junto, o registro do
+     * cartão, ativo (D-8).
+     */
+    public FakeMasterDataClient addCardXref(String cardNumber, long customerId, long accountId) {
+        cardXrefs.put(cardNumber, new XrefData(customerId, accountId));
+        cards.put(cardNumber, Boolean.TRUE);
+        return this;
+    }
+
+    /** Marca como não ativo o registro do cartão (cartão inativo, 4200). */
+    public FakeMasterDataClient markCardInactive(String cardNumber) {
+        cards.put(cardNumber, Boolean.FALSE);
+        return this;
+    }
+
+    /** Remove o registro do cartão: {@code lookup-card} passa a não o encontrar (A005, 3100). */
+    public FakeMasterDataClient removeCard(String cardNumber) {
+        cards.remove(cardNumber);
+        return this;
+    }
+
+    /** Cadastra uma conta; os valores monetários chegam como texto decimal com ponto ("2000.00"). */
+    public FakeMasterDataClient addAccount(long accountId, String accountStatus, String currentBalance,
+            String creditLimit, String cashCreditLimit) {
+        accounts.put(accountId, new AccountData(accountStatus, new BigDecimal(currentBalance),
+                new BigDecimal(creditLimit), new BigDecimal(cashCreditLimit)));
+        return this;
+    }
+
+    /** Cadastra um cliente. */
+    public FakeMasterDataClient addCustomer(long customerId) {
+        customers.put(customerId, Boolean.TRUE);
+        return this;
+    }
+
+    // ------------------------------------------------------ falhas técnicas
+
+    /** A partir de agora, {@code lookup-card-xref} falha por motivo técnico (C001). */
+    public void failLookupCardXref() {
+        failLookupCardXref = true;
+    }
+
+    /** A partir de agora, {@code lookup-card} falha por motivo técnico (C004). */
+    public void failLookupCard() {
+        failLookupCard = true;
+    }
+
+    /** A partir de agora, {@code get-account} falha por motivo técnico (C002). */
+    public void failGetAccount() {
+        failGetAccount = true;
+    }
+
+    /** A partir de agora, {@code get-customer} falha por motivo técnico (C003). */
+    public void failGetCustomer() {
+        failGetCustomer = true;
+    }
+
+    /** Desliga as falhas técnicas simuladas, mantendo os dados cadastrados. */
+    public void clearFailures() {
+        failLookupCardXref = false;
+        failLookupCard = false;
+        failGetAccount = false;
+        failGetCustomer = false;
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    public int lookupCardXrefCalls() {
+        return lookupCardXrefCalls.get();
+    }
+
+    public int lookupCardCalls() {
+        return lookupCardCalls.get();
+    }
+
+    public int getAccountCalls() {
+        return getAccountCalls.get();
+    }
+
+    public int getCustomerCalls() {
+        return getCustomerCalls.get();
+    }
+
+    /** Zera só os contadores de chamadas. */
+    public void clearCalls() {
+        lookupCardXrefCalls.set(0);
+        lookupCardCalls.set(0);
+        getAccountCalls.set(0);
+        getCustomerCalls.set(0);
+    }
+
+    /** Zera todo o estado (dados, falhas e contadores) entre testes. */
+    public void reset() {
+        cardXrefs.clear();
+        cards.clear();
+        accounts.clear();
+        customers.clear();
+        clearFailures();
+        clearCalls();
+    }
+}
+```
+
+### api/src/test/java/com/example/demo/authorization/support/StubJwtDecoder.java
+```python
+// Feature: 005-marcacao-e-remocao-de-fraude-em-autorizacao
+package com.example.demo.authorization.support;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.time.Instant;
+import org.springframework.beans.factory.support.BeanDefinitionRegistry;
+import org.springframework.beans.factory.support.RootBeanDefinition;
+import org.springframework.context.annotation.ImportBeanDefinitionRegistrar;
+import org.springframework.core.type.AnnotationMetadata;
+import org.springframework.util.ClassUtils;
+
+/**
+ * Decodificador de token substituto ({@code org.springframework.security.oauth2.jwt.JwtDecoder}) para os testes de
+ * aceitação da feature 005-marcacao-e-remocao-de-fraude-em-autorizacao (plano, D-3 e D-15).
+ *
+ * <p>Conhece só tokens fictícios, sem assinatura nem segredo:
+ * <ul>
+ *   <li>{@link #AUTHORIZED_TOKEN}: chamador autenticado com o escopo {@link #FRAUD_MARKING_SCOPE} (a permissão própria
+ *       da marcação e remoção de fraude, BR-13);
+ *   <li>{@link #NO_PERMISSION_TOKEN}: chamador autenticado, mas só com outro escopo ({@link #OTHER_SCOPE});
+ *   <li>qualquer outro token é inválido ({@code BadJwtException}), o que a cadeia de segurança trata como não
+ *       autenticado (AC-18).
+ * </ul>
+ *
+ * <p><b>Por que reflexão.</b> As classes de JWT do Spring Security vêm de {@code spring-boot-starter-oauth2-resource-server},
+ * dependência que a tarefa T-05 acrescenta ao {@code pom.xml}; até lá elas não estão no classpath. Para os testes
+ * compilarem e rodarem antes e depois dessa tarefa, este substituto não cita esses tipos no código: o decodificador é
+ * um {@link Proxy} da interface carregada pelo nome, e o {@code Jwt} é montado pelo seu construtor público
+ * ({@code Jwt.withTokenValue(...)...build()}). O {@link Registrar}, importado pela configuração do teste, registra o
+ * bean {@code @Primary} com o tipo {@code JwtDecoder} só quando a interface existe; sem ela, não registra nada.
+ * Quando a dependência estiver no {@code pom.xml}, esta classe pode passar a implementar {@code JwtDecoder}
+ * diretamente, sem mudar os testes.
+ */
+public final class StubJwtDecoder implements InvocationHandler {
+
+    /** A permissão própria da operação {@code mark-authorization-fraud} (autoridade {@code SCOPE_fraud-marking}). */
+    public static final String FRAUD_MARKING_SCOPE = "fraud-marking";
+
+    /** Outro escopo qualquer, que não dá acesso à marcação de fraude. */
+    public static final String OTHER_SCOPE = "authorization-read";
+
+    /** Token fictício do sistema de Gestão de fraude, com o escopo {@link #FRAUD_MARKING_SCOPE}. */
+    public static final String AUTHORIZED_TOKEN = "token-ficticio-gestao-de-fraude";
+
+    /** Token fictício de um chamador autenticado sem o escopo {@link #FRAUD_MARKING_SCOPE}. */
+    public static final String NO_PERMISSION_TOKEN = "token-ficticio-sem-permissao";
+
+    /** Um token que este decodificador não reconhece (inválido). */
+    public static final String INVALID_TOKEN = "token-ficticio-invalido";
+
+    /** Nome do bean registrado por {@link Registrar}. */
+    public static final String BEAN_NAME = "stubJwtDecoder";
+
+    static final String JWT_DECODER_CLASS = "org.springframework.security.oauth2.jwt.JwtDecoder";
+    static final String JWT_CLASS = "org.springframework.security.oauth2.jwt.Jwt";
+    static final String BAD_JWT_EXCEPTION_CLASS = "org.springframework.security.oauth2.jwt.BadJwtException";
+
+    private static final String SUBJECT = "gestao-de-fraude";
+    private static final Instant ISSUED_AT = Instant.parse("2026-01-01T00:00:00Z");
+    private static final Instant EXPIRES_AT = Instant.parse("2099-12-31T23:59:59Z");
+
+    private StubJwtDecoder() {
+    }
+
+    /** Verdadeiro quando a interface {@code JwtDecoder} está no classpath. */
+    public static boolean isAvailable() {
+        return ClassUtils.isPresent(JWT_DECODER_CLASS, classLoader());
+    }
+
+    /** Um novo decodificador substituto, que implementa {@code JwtDecoder}; exige {@link #isAvailable()}. */
+    public static Object create() {
+        Class<?> decoderType = load(JWT_DECODER_CLASS);
+        return Proxy.newProxyInstance(decoderType.getClassLoader(), new Class<?>[] {decoderType},
+                new StubJwtDecoder());
+    }
+
+    @Override
+    public Object invoke(Object proxy, Method method, Object[] args) {
+        String name = method.getName();
+        int arity = args == null ? 0 : args.length;
+        if ("decode".equals(name) && arity == 1) {
+            return decode((String) args[0]);
+        }
+        if ("toString".equals(name) && arity == 0) {
+            return "StubJwtDecoder";
+        }
+        if ("hashCode".equals(name) && arity == 0) {
+            return System.identityHashCode(proxy);
+        }
+        if ("equals".equals(name) && arity == 1) {
+            return proxy == args[0];
+        }
+        throw new UnsupportedOperationException("StubJwtDecoder não implementa " + method);
+    }
+
+    /** O {@code Jwt} do token fictício; um token desconhecido é inválido. */
+    private static Object decode(String token) {
+        if (AUTHORIZED_TOKEN.equals(token)) {
+            return jwt(token, FRAUD_MARKING_SCOPE);
+        }
+        if (NO_PERMISSION_TOKEN.equals(token)) {
+            return jwt(token, OTHER_SCOPE);
+        }
+        throw invalidToken();
+    }
+
+    /** {@code Jwt.withTokenValue(token).header("alg", "none").subject(...).claim("scope", scope)...build()}. */
+    private static Object jwt(String token, String scope) {
+        Object builder = invokeStatic(load(JWT_CLASS), "withTokenValue", new Class<?>[] {String.class}, token);
+        builder = call(builder, "header", new Class<?>[] {String.class, Object.class}, "alg", "none");
+        builder = call(builder, "subject", new Class<?>[] {String.class}, SUBJECT);
+        builder = call(builder, "claim", new Class<?>[] {String.class, Object.class}, "scope", scope);
+        builder = call(builder, "issuedAt", new Class<?>[] {Instant.class}, ISSUED_AT);
+        builder = call(builder, "expiresAt", new Class<?>[] {Instant.class}, EXPIRES_AT);
+        return call(builder, "build", new Class<?>[0]);
+    }
+
+    /** {@code new BadJwtException(...)}: token não reconhecido. */
+    private static RuntimeException invalidToken() {
+        try {
+            return (RuntimeException) load(BAD_JWT_EXCEPTION_CLASS).getConstructor(String.class)
+                    .newInstance("Token fictício inválido");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Não foi possível criar BadJwtException", e);
+        }
+    }
+
+    private static Object invokeStatic(Class<?> type, String name, Class<?>[] types, Object... args) {
+        try {
+            return type.getMethod(name, types).invoke(null, args);
+        } catch (InvocationTargetException e) {
+            throw rethrow(e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Não foi possível chamar " + type.getName() + "." + name, e);
+        }
+    }
+
+    private static Object call(Object target, String name, Class<?>[] types, Object... args) {
+        try {
+            return target.getClass().getMethod(name, types).invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw rethrow(e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Não foi possível chamar " + target.getClass().getName() + "." + name, e);
+        }
+    }
+
+    private static RuntimeException rethrow(InvocationTargetException e) {
+        Throwable cause = e.getCause();
+        if (cause instanceof RuntimeException runtime) {
+            return runtime;
+        }
+        if (cause instanceof Error error) {
+            throw error;
+        }
+        return new IllegalStateException(cause);
+    }
+
+    private static Class<?> load(String className) {
+        try {
+            return ClassUtils.forName(className, classLoader());
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException(className + " não está no classpath", e);
+        }
+    }
+
+    private static ClassLoader classLoader() {
+        return StubJwtDecoder.class.getClassLoader();
+    }
+
+    /**
+     * Registra o decodificador substituto como bean {@code @Primary} do tipo {@code JwtDecoder}, antes das
+     * autoconfigurações (que então não criam o decodificador da JWKS). Sem a interface no classpath, não registra
+     * nada. Uso: {@code @Import(StubJwtDecoder.Registrar.class)} na configuração do teste.
+     */
+    public static final class Registrar implements ImportBeanDefinitionRegistrar {
+
+        @Override
+        public void registerBeanDefinitions(AnnotationMetadata importingClassMetadata,
+                BeanDefinitionRegistry registry) {
+            if (!isAvailable() || registry.containsBeanDefinition(BEAN_NAME)) {
+                return;
+            }
+            RootBeanDefinition definition = new RootBeanDefinition(load(JWT_DECODER_CLASS));
+            definition.setInstanceSupplier(StubJwtDecoder::create);
+            definition.setPrimary(true);
+            registry.registerBeanDefinition(BEAN_NAME, definition);
+        }
+    }
+}
+```
+
+### api/src/test/java/com/example/demo/authorization/support/ScriptedPendingAuthorizationSummaryReader.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/CustomerDto.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/** Cliente (API-1 {@code Customer}). */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class CustomerDto {
+
+    private Long customerId;
+}
+```
+
+### api/src/main/java/com/example/demo/service/MasterDataClient.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.service;
+
+import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardDto;
+import com.example.demo.dto.CardXrefDto;
+import com.example.demo.dto.CustomerDto;
+import java.util.Optional;
+
+/**
+ * Porta de EXT-4 (Account &amp; Card Master Data), contrato API-1 do lado consumidor.
+ *
+ * <p>"Não encontrado" é {@link Optional#empty()}; qualquer outra falha é {@link MasterDataAccessException}
+ * (falha técnica: C001, C002, C003).
+ */
+public interface MasterDataClient {
+
+    /** {@code lookup-card-xref}: referência cruzada do cartão (ID do cliente e ID da conta). */
+    Optional<CardXrefDto> lookupCardXref(String cardNumber);
+
+    /**
+     * {@code lookup-card} (003): registro do cartão (número e indicador de ativo). Não encontrado é vazio;
+     * qualquer outra falha, inclusive resposta sem o indicador, é {@link MasterDataAccessException} (C004).
+     */
+    Optional<CardDto> lookupCard(String cardNumber);
+
+    /** {@code get-account}: conta pelo ID. */
+    Optional<AccountDto> getAccount(Long accountId);
+
+    /** {@code get-customer}: cliente pelo ID. */
+    Optional<CustomerDto> getCustomer(Long customerId);
+
+    /** Falha técnica no acesso aos dados mestres (diferente de "não encontrado"). */
+    class MasterDataAccessException extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        public MasterDataAccessException(String message) {
+            super(message);
+        }
+
+        public MasterDataAccessException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/PendingAuthorizationSummaryReader.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/client/StandInMasterDataClient.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.client;
+
+import com.example.demo.dto.AccountDto;
+import com.example.demo.dto.CardDto;
+import com.example.demo.dto.CardXrefDto;
+import com.example.demo.dto.CustomerDto;
+import com.example.demo.service.MasterDataClient;
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/**
+ * Substituto em memória de EXT-4 (Account &amp; Card Master Data) atrás da porta {@link MasterDataClient}.
+ *
+ * <p>Honra o contrato API-1 do lado consumidor, sem rede: "não encontrado" (404 {@code card_xref_not_found},
+ * {@code card_not_found}, {@code account_not_found}, {@code customer_not_found}) é {@link Optional#empty()}; qualquer falha técnica
+ * é {@link MasterDataClient.MasterDataAccessException}. Existe enquanto o adaptador real de EXT-4 não existe
+ * (plano, D-11) e não cria tabelas locais de conta, cartão ou cliente (NFR-2).
+ *
+ * <p>Os dados são só fictícios (cartões com prefixo 999). O número do cartão nunca vai para o registro de log
+ * (NFR-3). Nos testes de aceitação a porta é trocada por um substituto {@code @Primary}, então este bean
+ * nunca concorre com ele.
+ */
+@Component
+public class StandInMasterDataClient implements MasterDataClient {
+
+    private static final Logger LOG = LoggerFactory.getLogger(StandInMasterDataClient.class);
+
+    /** Formato do número do cartão em {@code CardXrefLookup} (API-1). */
+    private static final Pattern CARD_NUMBER = Pattern.compile("^[0-9]{16}$");
+
+    private record XrefData(long customerId, long accountId) {
+    }
+
+    private record AccountData(String accountStatus, BigDecimal currentBalance, BigDecimal creditLimit,
+            BigDecimal cashCreditLimit) {
+    }
+
+    private final Map<String, XrefData> cardXrefs = new ConcurrentHashMap<>();
+    /** Registro do cartão (ENT-9): número do cartão para o indicador de ativo. */
+    private final Map<String, Boolean> cards = new ConcurrentHashMap<>();
+    private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
+    private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
+
+    public StandInMasterDataClient() {
+        seedFictitiousData();
+    }
+
+    @Override
+    public Optional<CardXrefDto> lookupCardXref(String cardNumber) {
+        try {
+            if (cardNumber == null || !CARD_NUMBER.matcher(cardNumber).matches()) {
+                return Optional.empty();
+            }
+            XrefData data = cardXrefs.get(cardNumber);
+            if (data == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new CardXrefDto(cardNumber, data.customerId(), data.accountId()));
+        } catch (RuntimeException e) {
+            // Sem o número do cartão na mensagem nem no log.
+            LOG.warn("Falha técnica em lookup-card-xref: {}", e.getClass().getSimpleName());
+            throw new MasterDataAccessException("falha técnica em lookup-card-xref", e);
+        }
+    }
+
+    @Override
+    public Optional<CardDto> lookupCard(String cardNumber) {
+        try {
+            if (cardNumber == null || !CARD_NUMBER.matcher(cardNumber).matches()) {
+                return Optional.empty();
+            }
+            Boolean active = cards.get(cardNumber);
+            if (active == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new CardDto(cardNumber, active));
+        } catch (RuntimeException e) {
+            LOG.warn("Falha técnica em lookup-card: {}", e.getClass().getSimpleName());
+            throw new MasterDataAccessException("falha técnica em lookup-card", e);
+        }
+    }
+
+    @Override
+    public Optional<AccountDto> getAccount(Long accountId) {
+        try {
+            if (accountId == null) {
+                return Optional.empty();
+            }
+            AccountData data = accounts.get(accountId);
+            if (data == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new AccountDto(accountId, data.accountStatus(), data.currentBalance(),
+                    data.creditLimit(), data.cashCreditLimit()));
+        } catch (RuntimeException e) {
+            LOG.warn("Falha técnica em get-account: {}", e.getClass().getSimpleName());
+            throw new MasterDataAccessException("falha técnica em get-account", e);
+        }
+    }
+
+    @Override
+    public Optional<CustomerDto> getCustomer(Long customerId) {
+        try {
+            if (customerId == null || !customers.containsKey(customerId)) {
+                return Optional.empty();
+            }
+            return Optional.of(new CustomerDto(customerId));
+        } catch (RuntimeException e) {
+            LOG.warn("Falha técnica em get-customer: {}", e.getClass().getSimpleName());
+            throw new MasterDataAccessException("falha técnica em get-customer", e);
+        }
+    }
+
+    /** Dados fictícios de partida do substituto; nenhum corresponde a pessoa ou cartão reais. */
+    private void seedFictitiousData() {
+        cardXrefs.put("9990000000000001", new XrefData(900000001L, 80000000001L));
+        cards.put("9990000000000001", Boolean.TRUE);
+        accounts.put(80000000001L, new AccountData("Y", new BigDecimal("500.00"), new BigDecimal("2000.00"),
+                new BigDecimal("500.00")));
+        customers.put(900000001L, Boolean.TRUE);
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationSummaryReader.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/ErrorLocation.java
+```python
+package com.example.demo.enums;
+
+import static com.example.demo.enums.ErrorLevel.CRITICAL;
+import static com.example.demo.enums.ErrorLevel.WARNING;
+import static com.example.demo.enums.ErrorSubsystem.APP;
+import static com.example.demo.enums.ErrorSubsystem.CICS;
+import static com.example.demo.enums.ErrorSubsystem.DB;
+import static com.example.demo.enums.ErrorSubsystem.IMS;
+import static com.example.demo.enums.ErrorSubsystem.MQ;
+
+/**
+ * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
+ * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
+ */
+public enum ErrorLocation {
+
+    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
+    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
+    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
+    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
+    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
+    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
+
+    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
+    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
+    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
+    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
+
+    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
+    D002("D002", "FRAUD MARK WRITE FAILED", CRITICAL, DB),
+
+    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
+    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
+    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
+    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
+    I005("I005", "IMS TERM FAILED", WARNING, IMS),
+
+    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
+    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
+    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
+    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ);
+
+    private final String code;
+    private final String message;
+    private final ErrorLevel level;
+    private final ErrorSubsystem subsystem;
+
+    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
+        this.code = code;
+        this.message = message;
+        this.level = level;
+        this.subsystem = subsystem;
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public ErrorLevel getLevel() {
+        return level;
+    }
+
+    public ErrorSubsystem getSubsystem() {
+        return subsystem;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/enums/SummaryScreenAction.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/enums/SummaryScreenOutcome.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/AuthorizationSummaryInteractionDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/dto/AuthorizationSummaryScreenDto.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.config;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/**
+ * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
+ *
+ * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
+ * faltar por completo.
+ */
+@Data
+@Component
+@ConfigurationProperties(prefix = "authorization")
+public class AuthorizationProperties {
+
+    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
+    private long lockWaitMs = 10_000L;
+
+    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
+    private long replyValidityMs = 50_000L;
+
+    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
+    private int acceptedSize = 500;
+
+    /**
+     * Nome da fila de requisição monitorada pelo gatilho (EXT-1, D-4): o lançador verifica, sem consumir, se há
+     * solicitações nela e, havendo, inicia um ciclo com essa fila no gatilho. O ciclo só usa a fila do gatilho,
+     * nunca esta propriedade (AC-8).
+     */
+    private String requestQueue = "AUTH.REQUEST";
+
+    /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
+    private int maxConcurrentCycles = 1;
+
+    /** Intervalo, em ms, entre as verificações do gatilho (D-4); padrão 1 000. */
+    private long triggerCheckIntervalMs = 1_000L;
+
+    /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
+    private String triggerData = "";
+
+    /**
+     * Nome da fila de eventos de autorização com indicadores de fraude (EVT-1, feature 004, D-2), lida pelo
+     * {@code JmsFraudEventListener}; padrão AUTH.FRAUD.EVENT.
+     */
+    private String fraudEventQueue = "AUTH.FRAUD.EVENT";
+
+    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
+    private boolean receiverEnabled = false;
+}
+```
+
+### api/src/main/resources/application.properties
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/java/com/example/demo/service/AccountAuthorizationSummaryService.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/controller/AccountAuthorizationSummaryController.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/config/SecurityConfig.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### web/src/types/authorization-summary.ts
+(does not exist yet: it will be created)
+
+### web/src/lib/auth-middleware.ts
+(does not exist yet: it will be created)
+
+### web/src/app/api/authorization-summary/interactions/route.ts
+(does not exist yet: it will be created)
+
+### web/src/services/authorizationSummaryService.ts
+(does not exist yet: it will be created)
+
+### web/src/app/authorization-summary/page.tsx
+(does not exist yet: it will be created)
+
+### web/src/app/menu/page.tsx
+(does not exist yet: it will be created)
