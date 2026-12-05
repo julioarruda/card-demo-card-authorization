@@ -58,7 +58,7 @@ Não há pré-requisito P-n:
 
   Rodar a suíte inteira (`AuthorizationProperties` e `application.properties` são compartilhados).
   - covers: AC-10, AC-11, AC-12, AC-21, AC-22 — component: api — files: api/src/main/java/com/example/demo/service/PurgeParameters.java, api/src/main/java/com/example/demo/config/AuthorizationProperties.java, api/src/main/resources/application.properties — depends on: T-01
-- [ ] **T-05** Implementar `ExpiredAuthorizationPurgeService.run` (D-3, D-6, D-7, D-8):
+- [x] **T-05** Implementar `ExpiredAuthorizationPurgeService.run` (D-3, D-6, D-7, D-8):
   - resolve os parâmetros e lê a data corrente uma vez, por `LocalDate.now(clock)`;
   - transação programática por grupo (`PlatformTransactionManager`) e o laço resumo → detalhes em ordem crescente;
   - idade em dias corridos, comparada com `>` ao prazo; exclusão dos expirados; acumulação por `ResponseCode.APPROVED` (valor aprovado) ou outro código (valor da transação);
@@ -69,7 +69,7 @@ Não há pré-requisito P-n:
 
   Os testes de AC-1 a AC-23 que chamam o serviço passam.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23 — component: api — files: api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeService.java — depends on: T-02, T-03, T-04
-- [ ] **T-06** [P] Ponto de entrada em lote (D-2):
+- [x] **T-06** [P] Ponto de entrada em lote (D-2):
   - `ExpiredAuthorizationPurgeLauncher` (`@Component`, `@Profile("purge")`, `ApplicationRunner` e `ExitCodeGenerator`): chama o serviço com os três textos de `AuthorizationProperties.getPurge()` e guarda o código de retorno para `getExitCode()`.
   - `application-purge.properties` com `spring.main.web-application-type=none`.
   - Em `DemoApplication.main`, com o perfil `purge` ativo, `System.exit(SpringApplication.exit(context))` depois do `run`. Sem o perfil, o comportamento atual não muda.
