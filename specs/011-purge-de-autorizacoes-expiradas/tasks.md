@@ -25,14 +25,14 @@ Não há pré-requisito P-n:
     - os testes novos falham, porque o contexto não sobe sem `jpaPurgeStore` e o serviço não faz nada;
     - os de 001 a 009 continuam passando.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23 — component: api — files: api/src/test/java/com/example/demo/authorization/ExpiredAuthorizationPurgeAcceptanceTest.java, api/src/test/java/com/example/demo/authorization/support/ScriptedPurgeStore.java, api/src/main/java/com/example/demo/service/PurgeStore.java, api/src/main/java/com/example/demo/dto/PurgeDetailDto.java, api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeService.java
-- [ ] **T-02** Vocabulário do Registro de erro (tabela `error_log`, ENT-3, sem migração):
+- [x] **T-02** Vocabulário do Registro de erro (tabela `error_log`, ENT-3, sem migração):
   - `ErrorLevel.INFO("Information")`;
   - em `ErrorLogService.emit`, o caso `INFO -> log.info(...)`, sem nenhuma outra mudança;
   - os códigos P001 a P008 em `ErrorLocation`, com mensagem, nível e subsistema da tabela do plano ("Data model").
 
   Rodar a suíte inteira (os três arquivos são compartilhados).
   - covers: AC-14, AC-15, AC-16, AC-17, AC-18, AC-22, AC-23 — component: api — files: api/src/main/java/com/example/demo/enums/ErrorLevel.java, api/src/main/java/com/example/demo/service/ErrorLogService.java, api/src/main/java/com/example/demo/enums/ErrorLocation.java — depends on: T-01
-- [ ] **T-03** [P] Acesso a dados do purge (tabelas `pending_authorization_summary`, ENT-1, e `pending_authorization_detail`, ENT-2; sem mudança de esquema), conforme D-5:
+- [x] **T-03** [P] Acesso a dados do purge (tabelas `pending_authorization_summary`, ENT-1, e `pending_authorization_detail`, ENT-2; sem mudança de esquema), conforme D-5:
   - Em `PendingAuthorizationSummaryRepository`:
     - `findFirstByAccountIdGreaterThanOrderByAccountIdAsc`;
     - `subtractTotals`: `@Modifying`, `UPDATE` relativo só das quatro colunas de totais;
@@ -51,7 +51,7 @@ Não há pré-requisito P-n:
     - nunca lê o número do cartão.
   - Rodar a suíte inteira (os repositórios são da 001 e da 009).
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-17, AC-18 — component: api — files: api/src/main/java/com/example/demo/repository/PendingAuthorizationSummaryRepository.java, api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java, api/src/main/java/com/example/demo/repository/JpaPurgeStore.java — depends on: T-01
-- [ ] **T-04** [P] Parâmetros da execução (D-4):
+- [x] **T-04** [P] Parâmetros da execução (D-4):
   - `PurgeParameters.resolve(String, String, String)`: aparar as pontas; só dígitos ASCII, de 1 a 99; senão os padrões 5, 5 e 10; nunca exceção.
   - Em `AuthorizationProperties`, a propriedade aninhada `purge` (`expiryDays`, `commitFrequency`, `progressMessageFrequency`, texto, padrão vazio).
   - Em `application.properties`, a seção da 011 com `authorization.purge.expiry-days=`, `authorization.purge.commit-frequency=` e `authorization.purge.progress-message-frequency=`, vazios.
