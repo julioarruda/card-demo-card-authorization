@@ -31,6 +31,19 @@ public class PurgeParametersResolver {
      */
     public PurgeParametersDto resolve(String expiryDays, String checkpointFrequency,
             String checkpointDisplayFrequency, String debug) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        return new PurgeParametersDto(
+                parse(expiryDays, "[0-9]{1,2}", 99, DEFAULT_EXPIRY_DAYS),
+                parse(checkpointFrequency, "[0-9]{1,5}", 99_999, DEFAULT_CHECKPOINT_FREQUENCY),
+                parse(checkpointDisplayFrequency, "[0-9]{1,5}", 99_999, DEFAULT_CHECKPOINT_DISPLAY_FREQUENCY),
+                "Y".equals(debug));
+    }
+
+    /** O número de {@code raw} se ele casa com o formato e vai de 1 a {@code max}; senão o padrão. */
+    private static int parse(String raw, String format, int max, int defaultValue) {
+        if (raw == null || !raw.matches(format)) {
+            return defaultValue;
+        }
+        int value = Integer.parseInt(raw);
+        return value >= 1 && value <= max ? value : defaultValue;
     }
 }

@@ -61,4 +61,22 @@ public class AuthorizationProperties {
      * autorização (feature 009, D-10); padrão {@code /pending-authorizations}.
      */
     private String pendingAuthorizationListUrl = "/pending-authorizations";
+
+    /**
+     * Dias de expiração do purge de autorizações (feature 010, D-4), como texto: um valor inválido não impede a subida,
+     * o {@code PurgeParametersResolver} o troca pelo padrão; vazio por padrão.
+     */
+    private String purgeExpiryDays = "";
+
+    /** Frequência de checkpoint do purge, como texto (feature 010, D-4); vazia por padrão. */
+    private String purgeCheckpointFrequency = "";
+
+    /** Frequência de exibição da mensagem de checkpoint do purge, como texto (feature 010, D-4); vazia por padrão. */
+    private String purgeCheckpointDisplayFrequency = "";
+
+    /** Indicador de debug do purge, como texto: ligado só com {@code Y} (feature 010, D-4); vazio por padrão. */
+    private String purgeDebug = "";
+
+    /** Se a aplicação inicia como lote do purge (feature 010, D-3); desligado por padrão. */
+    private boolean purgeRun = false;
 }

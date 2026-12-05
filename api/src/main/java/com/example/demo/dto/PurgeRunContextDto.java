@@ -2,6 +2,7 @@
 package com.example.demo.dto;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -29,6 +30,6 @@ public class PurgeRunContextDto {
      * @return {@code true} se excede o prazo
      */
     public boolean exceedsExpiry(LocalDate authorizationDate) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        return ChronoUnit.DAYS.between(authorizationDate, referenceDate) > expiryDays;
     }
 }
