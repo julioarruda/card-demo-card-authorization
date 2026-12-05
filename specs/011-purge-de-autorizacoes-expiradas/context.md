@@ -1123,7 +1123,8 @@ package com.example.demo.enums;
 public enum ErrorLevel {
 
     WARNING("Warning"),
-    CRITICAL("Critical");
+    CRITICAL("Critical"),
+    INFO("Information");
 
     private final String displayName;
 
@@ -1233,6 +1234,7 @@ public class ErrorLogService {
         switch (entry.getLevel()) {
             case CRITICAL -> log.error(line, fields);
             case WARNING -> log.warn(line, fields);
+            case INFO -> log.info(line, fields);
         }
     }
 
@@ -1264,6 +1266,7 @@ public class ErrorLogService {
 package com.example.demo.enums;
 
 import static com.example.demo.enums.ErrorLevel.CRITICAL;
+import static com.example.demo.enums.ErrorLevel.INFO;
 import static com.example.demo.enums.ErrorLevel.WARNING;
 import static com.example.demo.enums.ErrorSubsystem.APP;
 import static com.example.demo.enums.ErrorSubsystem.CICS;
@@ -1312,7 +1315,17 @@ public enum ErrorLocation {
     // Feature 009: detalhe da autorizacao e marcacao de fraude pela tela; mensagem de ate 50 caracteres.
     W001("W001", "AUTH DETAIL VIEW READ FAILED", CRITICAL, DB),
     W002("W002", "AUTH DETAIL NEXT READ FAILED", CRITICAL, DB),
-    W003("W003", "AUTH DETAIL FRAUD MARK FAILED", CRITICAL, DB);
+    W003("W003", "AUTH DETAIL FRAUD MARK FAILED", CRITICAL, DB),
+
+    // Feature 011: purge das autorizacoes expiradas (plano, "Data model"); mensagem de ate 50 caracteres.
+    P001("P001", "PURGE SUMMARY READ FAILED", CRITICAL, DB),
+    P002("P002", "PURGE DETAIL READ FAILED", CRITICAL, DB),
+    P003("P003", "PURGE DETAIL DELETE FAILED", CRITICAL, DB),
+    P004("P004", "PURGE SUMMARY UPDATE FAILED", CRITICAL, DB),
+    P005("P005", "PURGE SUMMARY DELETE FAILED", CRITICAL, DB),
+    P006("P006", "PURGE COMMIT FAILED", CRITICAL, DB),
+    P007("P007", "PURGE COMMIT PROGRESS", INFO, APP),
+    P008("P008", "CBPAUP0C ABENDING", INFO, APP);
 
     private final String code;
     private final String message;
@@ -1348,69 +1361,86 @@ public enum ErrorLocation {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/java/com/example/demo/repository/JpaPurgeStore.java
 ```python
-// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
-// Feature: 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela
+// Feature: 011-purge-de-autorizacoes-expiradas
 package com.example.demo.repository;
 
-import com.example.demo.entity.PendingAuthorizationDetail;
-import jakarta.persistence.LockModeType;
-import java.time.LocalDate;
+import com.example.demo.dto.PurgeDetailDto;
+import com.example.demo.entity.PendingAuthorizationSummary;
+import com.example.demo.service.PurgeStore;
+import java.math.BigDecimal;
 import java.util.Optional;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
-import org.springframework.stereotype.Repository;
+import org.springframework.data.domain.Limit;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Acesso aos detalhes das autorizações pendentes. Um resumo pode ter 100 000 detalhes (AC-33): não há leitura que
- * traga a lista inteira de uma conta; só a gravação de um novo detalhe e a contagem.
+ * Adaptador JPA da porta {@link PurgeStore} (011, D-5). Todos os métodos exigem a transação do grupo de resumos
+ * aberta pelo purge ({@link Propagation#MANDATORY}). Exclusões e {@code UPDATE} afetam exatamente uma linha, senão
+ * falham; nenhuma exceção é engolida. O número do cartão nunca é lido.
  */
-@Repository
-public interface PendingAuthorizationDetailRepository extends JpaRepository<PendingAuthorizationDetail, Long> {
+@Component("jpaPurgeStore")
+@Transactional(propagation = Propagation.MANDATORY)
+public class JpaPurgeStore implements PurgeStore {
 
-    long countByAccountId(Long accountId);
+    private static final Limit ONE = Limit.of(1);
 
-    /**
-     * O Detalhe selecionado (009, D-5): o da conta com exatamente a data e a hora dadas. Sem bloqueio.
-     */
-    @Query("select d from PendingAuthorizationDetail d where d.accountId = :accountId"
-            + " and d.authorizationDate = :authorizationDate and d.authorizationTime = :authorizationTime")
-    Optional<PendingAuthorizationDetail> findSelected(@Param("accountId") Long accountId,
-            @Param("authorizationDate") LocalDate authorizationDate,
-            @Param("authorizationTime") String authorizationTime);
+    private final PendingAuthorizationSummaryRepository summaries;
+    private final PendingAuthorizationDetailRepository details;
 
-    /**
-     * O Detalhe seguinte da mesma conta (009, D-6): o primeiro com (data, hora) estritamente menor que a dada, na
-     * ordem decrescente (data e depois hora), com {@code LIMIT 1}. No mesmo dia, uma hora menor também qualifica.
-     * Usa o índice único (conta, data, hora).
-     */
-    @Query(value = "select * from pending_authorization_detail d where d.account_id = :accountId"
-            + " and (d.authorization_date < :authorizationDate"
-            + " or (d.authorization_date = :authorizationDate and d.authorization_time < :authorizationTime))"
-            + " order by d.authorization_date desc, d.authorization_time desc limit 1", nativeQuery = true)
-    Optional<PendingAuthorizationDetail> findNext(@Param("accountId") Long accountId,
-            @Param("authorizationDate") LocalDate authorizationDate,
-            @Param("authorizationTime") String authorizationTime);
+    public JpaPurgeStore(PendingAuthorizationSummaryRepository summaries,
+            PendingAuthorizationDetailRepository details) {
+        this.summaries = summaries;
+        this.details = details;
+    }
 
-    /**
-     * O Detalhe selecionado, bloqueado para gravação (009, D-7): usado só pela unidade de trabalho de PF5.
-     */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select d from PendingAuthorizationDetail d where d.accountId = :accountId"
-            + " and d.authorizationDate = :authorizationDate and d.authorizationTime = :authorizationTime")
-    Optional<PendingAuthorizationDetail> findSelectedForUpdate(@Param("accountId") Long accountId,
-            @Param("authorizationDate") LocalDate authorizationDate,
-            @Param("authorizationTime") String authorizationTime);
+    @Override
+    public Optional<Long> readNextSummary(Long afterAccountId) {
+        long after = afterAccountId == null ? Long.MIN_VALUE : afterAccountId;
+        return summaries.findFirstByAccountIdGreaterThanOrderByAccountIdAsc(after)
+                .map(PendingAuthorizationSummary::getAccountId);
+    }
+
+    @Override
+    public Optional<PurgeDetailDto> readNextDetail(long accountId, PurgeDetailDto after) {
+        return (after == null
+                ? details.findFirstForPurge(accountId, ONE)
+                : details.findNextForPurge(accountId, after.getAuthorizationDate(), after.getAuthorizationTime(), ONE))
+                .stream().findFirst();
+    }
+
+    @Override
+    public void deleteDetail(long detailId) {
+        requireOneRow(details.deleteDetailById(detailId), "exclusão do detalhe");
+    }
+
+    @Override
+    public void subtractTotals(long accountId, int approvedCount, BigDecimal approvedAmount, int declinedCount,
+            BigDecimal declinedAmount) {
+        requireOneRow(summaries.subtractTotals(accountId, approvedCount, approvedAmount, declinedCount,
+                declinedAmount), "ajuste dos totais do resumo");
+    }
+
+    @Override
+    public void deleteSummary(long accountId) {
+        requireOneRow(summaries.deleteSummary(accountId), "exclusão do resumo");
+    }
+
+    private static void requireOneRow(int affected, String operation) {
+        if (affected != 1) {
+            throw new IllegalStateException(
+                    "Esperada exatamente uma linha afetada na " + operation + ", mas foram " + affected);
+        }
+    }
 }
 ```
 
-### api/src/main/java/com/example/demo/repository/JpaPurgeStore.java
-(does not exist yet: it will be created)
-
 ### api/src/main/java/com/example/demo/service/PurgeParameters.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
 (omitted: exceeds the context cap; read the file if you need it)
