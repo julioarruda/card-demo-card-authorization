@@ -24,7 +24,7 @@ A entrega depende da funcionalidade 008 (lista paginada), que deve ser entregue 
     - os testes novos falham, porque o contexto não sobe sem os adaptadores e a rota não existe;
     - os de 001 a 007 continuam passando.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24 — component: api — files: api/src/test/java/com/example/demo/authorization/AuthorizationDetailAcceptanceTest.java, api/src/test/java/com/example/demo/authorization/support/StubJwtDecoder.java, api/src/test/java/com/example/demo/authorization/support/ScriptedPendingAuthorizationDetailReader.java, api/src/test/java/com/example/demo/authorization/support/ScriptedScreenFraudMarkingWriter.java, api/src/main/java/com/example/demo/service/PendingAuthorizationDetailReader.java, api/src/main/java/com/example/demo/service/ScreenFraudMarkingWriter.java
-- [ ] **T-02** Leitura do Detalhe (tabela `pending_authorization_detail`, ENT-1).
+- [x] **T-02** Leitura do Detalhe (tabela `pending_authorization_detail`, ENT-1).
   - Acrescentar ao `PendingAuthorizationDetailRepository`:
     - `findSelected(accountId, authorizationDate, authorizationTime)`;
     - `findNext(accountId, authorizationDate, authorizationTime)`: o primeiro da mesma conta com (data, hora) menor, na ordem decrescente, `LIMIT 1` (D-6);
@@ -34,7 +34,7 @@ A entrega depende da funcionalidade 008 (lista paginada), que deve ser entregue 
   - Criar o adaptador `JpaPendingAuthorizationDetailReader` da porta `PendingAuthorizationDetailReader`: `@Transactional(readOnly = true)`, sem bloqueio. Vazio = `Optional.empty()`; falha = exceção.
   - Rodar a suíte inteira (o repositório é da 001).
   - covers: AC-1, AC-2, AC-3, AC-4, AC-7, AC-8, AC-10, AC-11, AC-12, AC-13, AC-15 — component: api — files: api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java, api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationDetailReader.java — depends on: T-01
-- [ ] **T-03** [P] Criar o vocabulário da tela e a configuração da lista:
+- [x] **T-03** [P] Criar o vocabulário da tela e a configuração da lista:
   - `DetailScreenAction`;
   - `DetailScreenOutcome`, com status, `error_code`, mensagem e `keep_display` (plano, "Data model");
   - `ReasonDescription` (BR-3);
@@ -44,7 +44,7 @@ A entrega depende da funcionalidade 008 (lista paginada), que deve ser entregue 
 
   Rodar a suíte inteira (`ErrorLocation` e `AuthorizationProperties` são compartilhados).
   - covers: AC-1, AC-2, AC-4, AC-5, AC-6, AC-7, AC-8, AC-11, AC-13, AC-14, AC-16, AC-20, AC-23 — component: api — files: api/src/main/java/com/example/demo/enums/DetailScreenAction.java, api/src/main/java/com/example/demo/enums/DetailScreenOutcome.java, api/src/main/java/com/example/demo/enums/ReasonDescription.java, api/src/main/java/com/example/demo/enums/ErrorLocation.java, api/src/main/java/com/example/demo/dto/AuthorizationDetailInteractionDto.java, api/src/main/java/com/example/demo/dto/AuthorizationDetailScreenDto.java, api/src/main/java/com/example/demo/config/AuthorizationProperties.java, api/src/main/resources/application.properties — depends on: T-01
-- [ ] **T-04** [P] Criar o adaptador `JpaScreenFraudMarkingWriter` da porta `ScreenFraudMarkingWriter`. Todas as operações são `Propagation.MANDATORY`, na transação de quem chama:
+- [x] **T-04** [P] Criar o adaptador `JpaScreenFraudMarkingWriter` da porta `ScreenFraudMarkingWriter`. Todas as operações são `Propagation.MANDATORY`, na transação de quem chama:
   - `fraudRecordExists`: `find` com `PESSIMISTIC_WRITE` em `authorization_fraud` (ENT-3).
   - `insertFraudRecord`: `persist` + `flush`, nunca `merge`.
   - `updateFraudIndicator`: pelo `AuthorizationFraudRepository.updateFraudIndicator` existente; uma linha, senão falha.
@@ -79,7 +79,7 @@ A entrega depende da funcionalidade 008 (lista paginada), que deve ser entregue 
 
   Rodar a suíte inteira, inclusive `FraudMarkingAcceptanceTest`, `AccountAuthorizationSummaryAcceptanceTest` e `ApplicationDefaultContextTest`. Os testes AC-1 a AC-24 desta funcionalidade passam.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24 — component: api — files: api/src/main/java/com/example/demo/controller/AuthorizationDetailController.java, api/src/main/java/com/example/demo/config/SecurityConfig.java — depends on: T-06
-- [ ] **T-08** [P] No `web`, criar a camada de acesso à operação `interact-authorization-detail`:
+- [x] **T-08** [P] No `web`, criar a camada de acesso à operação `interact-authorization-detail`:
   - os tipos do pedido e da resposta (API-1);
   - a rota `POST /api/authorization-detail/interactions`, que repassa ao `api` pelo `forwardAuthRequest`/`handleAuthApiResponse` existentes e devolve o corpo e o status recebidos, inclusive 401, 403, 404, 422 e 503;
   - o serviço `authorizationDetailService.interact`, que não lança erro nesses status.
