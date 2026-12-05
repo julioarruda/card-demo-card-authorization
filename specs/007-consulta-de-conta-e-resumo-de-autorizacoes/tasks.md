@@ -34,7 +34,7 @@ Não há pré-requisito P-n. A spec não tem a seção "Supersedes" e não contr
   - os DTOs do pedido e da resposta da operação `interact-account-authorization-summary`, em snake_case e com nulos omitidos;
   - a propriedade `authorization.main-menu-url` (`${MAIN_MENU_URL:/menu}`).
   - covers: AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-12, AC-13 — component: api — files: api/src/main/java/com/example/demo/enums/ErrorLocation.java, api/src/main/java/com/example/demo/enums/SummaryScreenAction.java, api/src/main/java/com/example/demo/enums/SummaryScreenOutcome.java, api/src/main/java/com/example/demo/dto/AuthorizationSummaryInteractionDto.java, api/src/main/java/com/example/demo/dto/AuthorizationSummaryScreenDto.java, api/src/main/java/com/example/demo/config/AuthorizationProperties.java, api/src/main/resources/application.properties — depends on: T-01
-- [ ] **T-05** Implementar `AccountAuthorizationSummaryService`:
+- [x] **T-05** Implementar `AccountAuthorizationSummaryService`:
   - a ação: ENTER, navegação (PF3 e BACK_TO_MENU) ou tecla inválida (D-2, D-9);
   - a validação BR-1, na ordem de D-4;
   - a sequência BR-2 (referência cruzada, conta, cliente, Resumo), com parada no primeiro "não encontrado" ou falha (D-5);
@@ -46,7 +46,7 @@ Não há pré-requisito P-n. A spec não tem a seção "Supersedes" e não contr
   - No `SecurityConfig`, exigir `SCOPE_account-authorization-summary` em `/api/account-authorization-summary/**`, com os textos de 401/403 desta rota (D-8). Os textos de `/api/fraud-markings` não mudam.
   - Rodar a suíte inteira, inclusive `FraudMarkingAcceptanceTest` (401/403 da 005) e `ApplicationDefaultContextTest`; os testes AC-1 a AC-14 desta funcionalidade passam.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14 — component: api — files: api/src/main/java/com/example/demo/controller/AccountAuthorizationSummaryController.java, api/src/main/java/com/example/demo/config/SecurityConfig.java — depends on: T-05
-- [ ] **T-07** [P] No `web`, criar a camada de acesso à operação `interact-account-authorization-summary`:
+- [x] **T-07** [P] No `web`, criar a camada de acesso à operação `interact-account-authorization-summary`:
   - os tipos do pedido e da resposta (API-1);
   - `web/src/lib/auth-middleware.ts`: `forwardAuthRequest`, que repassa o `Authorization` ao `api` em `BACKEND_API_URL`, e `handleAuthApiResponse`, que devolve `{data, status}` (D-14);
   - a rota `POST /api/authorization-summary/interactions`, que devolve o corpo e o status recebidos, inclusive 401, 403, 404, 422 e 503;
