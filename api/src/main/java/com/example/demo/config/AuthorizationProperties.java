@@ -55,4 +55,10 @@ public class AuthorizationProperties {
      * resumo de autorizações (feature 007, D-9); padrão {@code /menu}, a página substituta do componente web.
      */
     private String mainMenuUrl = "/menu";
+
+    /**
+     * Endereço da lista de autorizações pendentes devolvido por PF3 e pela abertura sem seleção no detalhe da
+     * autorização (feature 009, D-10); padrão {@code /pending-authorizations}.
+     */
+    private String pendingAuthorizationListUrl = "/pending-authorizations";
 }
