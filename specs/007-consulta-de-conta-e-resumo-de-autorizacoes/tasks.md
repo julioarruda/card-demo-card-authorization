@@ -69,4 +69,4 @@ Não há pré-requisito P-n. A spec não tem a seção "Supersedes" e não contr
     - F5, F7, F8 e F12 com dados exibidos → "Tecla inválida." e a tela mantida;
     - conta-base com e sem resumo → valores 5.000,00, 1.800,00 e campos do resumo em branco.
   - covers: AC-1, AC-2, AC-3, AC-11, AC-12, AC-13 — component: web — files: web/src/app/authorization-summary/page.tsx, web/src/app/menu/page.tsx — depends on: T-07
-- [ ] **T-09** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api` (001 a 005 e os AC-1 a AC-14 desta funcionalidade) e `npm run lint` no `web` — depends on: T-01, T-02, T-03, T-04, T-05, T-06, T-07, T-08
+- [x] **T-09** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api` (001 a 005 e os AC-1 a AC-14 desta funcionalidade) e `npm run lint` no `web` — depends on: T-01, T-02, T-03, T-04, T-05, T-06, T-07, T-08
