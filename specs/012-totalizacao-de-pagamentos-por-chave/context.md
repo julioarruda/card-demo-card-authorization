@@ -1348,13 +1348,13 @@ public interface PaymentTotalsStore {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/resources/db/migration/V4__Create_payment_tables.sql
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/entity/PaymentTotals.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/entity/PaymentRecord.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/repository/PaymentRecordRepository.java
 (does not exist yet: it will be created)
@@ -1369,10 +1369,10 @@ public interface PaymentTotalsStore {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/PaymentTotalsLauncher.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/resources/application-payment-totals.properties
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/DemoApplication.java
 (omitted: exceeds the context cap; read the file if you need it)

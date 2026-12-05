@@ -32,7 +32,7 @@ Não há pré-requisito P-n:
   - Entidades JPA `PaymentTotals` e `PaymentRecord`, que passam no `ddl-auto=validate` (`transactionType` com `@JdbcTypeCode(Types.CHAR)`).
   - Rodar a suíte inteira (a V4 e as entidades entram em todos os contextos, inclusive `ApplicationDefaultContextTest`).
   - covers: AC-1, AC-4, AC-6 — component: api — files: api/src/main/resources/db/migration/V4__Create_payment_tables.sql, api/src/main/java/com/example/demo/entity/PaymentTotals.java, api/src/main/java/com/example/demo/entity/PaymentRecord.java — depends on: T-01
-- [ ] **T-03** Acesso a dados da totalização (tabelas `payment_record`, ENT-2, e `payment_totals`, ENT-1), conforme D-4:
+- [x] **T-03** Acesso a dados da totalização (tabelas `payment_record`, ENT-2, e `payment_totals`, ENT-1), conforme D-4:
   - `PaymentRecordRepository`: o próximo registro com `id` maior que o dado, em `id` crescente, com JPQL `select new PaymentRecordDto(...)` e `Limit.of(1)`.
   - `PaymentTotalsRepository`:
     - `addTotals`: `@Modifying`, `UPDATE` relativo só das quatro colunas de totais, por `payment_key`; devolve as linhas afetadas;
