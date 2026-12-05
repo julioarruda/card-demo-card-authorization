@@ -45,7 +45,7 @@ Não há pré-requisito P-n:
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-11 — component: api — files: api/src/main/java/com/example/demo/repository/PaymentRecordRepository.java, api/src/main/java/com/example/demo/repository/PaymentTotalsRepository.java, api/src/main/java/com/example/demo/repository/JpaPaymentTotalsStore.java — depends on: T-02
 - [x] **T-04** [P] Códigos do Registro de erro (tabela `error_log`, ENT-3, sem migração): T001 `PAYMENT RECORD READ FAILED` e T002 `PAYMENT TOTALS WRITE FAILED` em `ErrorLocation`, ambos `CRITICAL`/`DB` (plano, "Data model"). Nenhum outro código muda. Rodar a suíte inteira (arquivo compartilhado).
   - covers: AC-9, AC-10 — component: api — files: api/src/main/java/com/example/demo/enums/ErrorLocation.java — depends on: T-01
-- [ ] **T-05** Implementar `PaymentTotalsService.run` (D-3, D-4, D-6):
+- [x] **T-05** Implementar `PaymentTotalsService.run` (D-3, D-4, D-6):
   - fase de leitura numa transação `readOnly` (`TransactionTemplate`): lê os registros um a um em `id` crescente e acumula por chave exata, num `LinkedHashMap`: contagem + 1; tipo exatamente `"C"` soma aos créditos e ao líquido; qualquer outro tipo soma aos débitos e subtrai do líquido; valor zero também entra;
   - na falha de leitura: um T001 com `error_code_1` (SQLState e classes, por `ScreenFraudMarkingException.detailOf`), `error_code_2` = `records_read=<n>` e `event_key` vazio; nenhuma gravação; retorno 16;
   - sem nenhuma chave acumulada: retorno 0, sem gravar;
