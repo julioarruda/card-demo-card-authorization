@@ -710,64 +710,692 @@ Files:
 (does not exist yet: it will be created)
 
 ### api/src/main/java/com/example/demo/service/PendingAuthorizationPurgeStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.service;
+
+import com.example.demo.dto.PurgeStoreResultDto;
+import com.example.demo.entity.PendingAuthorizationDetail;
+import com.example.demo.entity.PendingAuthorizationSummary;
+import java.time.LocalDateTime;
+
+/**
+ * Porta das operações de banco do purge e da unidade de trabalho (BR-8, BR-12; plano, D-6 e D-7). O adaptador é
+ * {@code JpaPendingAuthorizationPurgeStore} (bean {@code jpaPendingAuthorizationPurgeStore}).
+ *
+ * <p>Cada operação devolve um {@link PurgeStoreResultDto} com o status; o serviço avalia o status e trata qualquer
+ * resultado inesperado como falha.
+ */
+public interface PendingAuthorizationPurgeStore {
+
+    /**
+     * Abre a transação de trabalho e lê a conta de retomada guardada em {@code purge_checkpoint}.
+     *
+     * @return o resultado; o registro é a conta do último resumo confirmado, ou {@code null} sem checkpoint guardado
+     */
+    PurgeStoreResultDto<Long> start();
+
+    /**
+     * Lê o resumo seguinte, em ordem crescente de conta.
+     *
+     * @param afterAccountId a conta depois da qual ler; {@code null} para o primeiro
+     * @return o resultado com o resumo lido, ou {@code END_OF_DATA}
+     */
+    PurgeStoreResultDto<PendingAuthorizationSummary> readNextSummary(Long afterAccountId);
+
+    /**
+     * Lê o detalhe seguinte da conta, em ordem crescente de {@code id}.
+     *
+     * @param accountId     a conta do resumo corrente
+     * @param afterDetailId o detalhe depois do qual ler; {@code null} para o primeiro
+     * @return o resultado com o detalhe lido, ou {@code NO_MORE_DETAILS}
+     */
+    PurgeStoreResultDto<PendingAuthorizationDetail> readNextDetail(Long accountId, Long afterDetailId);
+
+    /**
+     * Troca a linha de {@code purge_checkpoint}, confirma a transação de trabalho e abre a seguinte.
+     *
+     * @param checkpointId  o identificador, "RMAD" mais 4 dígitos
+     * @param lastAccountId a conta do último resumo confirmado
+     * @param writtenAt     a data e hora da gravação
+     * @return o resultado da gravação
+     */
+    PurgeStoreResultDto<Void> writeCheckpoint(String checkpointId, Long lastAccountId, LocalDateTime writtenAt);
+
+    /**
+     * Fim normal: apaga a linha de {@code purge_checkpoint} e confirma a transação de trabalho.
+     *
+     * @return o resultado da confirmação
+     */
+    PurgeStoreResultDto<Void> finish();
+
+    /** Desfaz a transação de trabalho aberta; nunca lança. */
+    void abort();
+}
+```
 
 ### api/src/main/java/com/example/demo/service/PendingAuthorizationPurgeRule.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.service;
+
+import com.example.demo.dto.PurgeRunContextDto;
+import com.example.demo.dto.PurgeStoreResultDto;
+import com.example.demo.entity.PendingAuthorizationDetail;
+import com.example.demo.entity.PendingAuthorizationSummary;
+
+/**
+ * Porta da regra do purge (expiração, expurgo de detalhe e de resumo), que pertence a outra funcionalidade (DEC-0184;
+ * plano, D-8). A implementação padrão é {@code NoPendingAuthorizationPurgeRule}, que não expurga nada.
+ *
+ * <p>A implementação grava na transação de trabalho da execução, vinculada à thread, para que o desfazer valha.
+ */
+public interface PendingAuthorizationPurgeRule {
+
+    /**
+     * Se o detalhe deve ser expurgado.
+     *
+     * @param detail  o detalhe lido
+     * @param context os dias de expiração efetivos e a data de referência
+     * @return {@code true} se deve ser expurgado
+     */
+    boolean isDetailToPurge(PendingAuthorizationDetail detail, PurgeRunContextDto context);
+
+    /**
+     * Expurga o detalhe.
+     *
+     * @param detail o detalhe
+     * @return o resultado; só {@code SUCCESS} é sucesso
+     */
+    PurgeStoreResultDto<Void> purgeDetail(PendingAuthorizationDetail detail);
+
+    /**
+     * Se o resumo deve ser expurgado, depois do último detalhe dele.
+     *
+     * @param summary o resumo lido
+     * @param context os dias de expiração efetivos e a data de referência
+     * @return {@code true} se deve ser expurgado
+     */
+    boolean isSummaryToPurge(PendingAuthorizationSummary summary, PurgeRunContextDto context);
+
+    /**
+     * Expurga o resumo.
+     *
+     * @param summary o resumo
+     * @return o resultado; só {@code SUCCESS} é sucesso
+     */
+    PurgeStoreResultDto<Void> purgeSummary(PendingAuthorizationSummary summary);
+}
+```
 
 ### api/src/main/java/com/example/demo/service/PurgeRunLog.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.service;
+
+import com.example.demo.dto.PurgeRunMessageDto;
+
+/**
+ * Porta das mensagens da execução do purge (ENT-6; plano, D-9). A implementação é {@code Slf4jPurgeRunLog}, que
+ * escreve no log da aplicação.
+ */
+public interface PurgeRunLog {
+
+    /**
+     * Mostra a mensagem no registro da execução.
+     *
+     * @param message a mensagem
+     */
+    void show(PurgeRunMessageDto message);
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PurgeParametersDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/** Parâmetros efetivos de uma execução do purge (ENT-1, {@code PurgeEffectiveParameters}); só em memória (NFR-1). */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PurgeParametersDto {
+
+    /** Dias de expiração, de 1 a 99; padrão 5. */
+    private int expiryDays;
+
+    /** Frequência de checkpoint, de 1 a 99999 resumos; padrão 5. */
+    private int checkpointFrequency;
+
+    /** Frequência de exibição, de 1 a 99999 checkpoints; padrão 10. */
+    private int checkpointDisplayFrequency;
+
+    /** Indicador de debug: ligado só com o valor {@code Y}; padrão desligado. */
+    private boolean debug;
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PurgeRunContextDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.dto;
+
+import java.time.LocalDate;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Contexto entregue à regra do purge (plano, D-5): os dias de expiração efetivos e a data de referência capturada uma
+ * vez no início da execução.
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PurgeRunContextDto {
+
+    /** Dias de expiração efetivos (ENT-1). */
+    private int expiryDays;
+
+    /** Data de referência da execução. */
+    private LocalDate referenceDate;
+
+    /**
+     * Se a autorização da data dada excede o prazo: dias corridos de {@code authorizationDate} até a data de referência
+     * maiores que os dias de expiração (BR-6).
+     *
+     * @param authorizationDate a data da autorização
+     * @return {@code true} se excede o prazo
+     */
+    public boolean exceedsExpiry(LocalDate authorizationDate) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PurgeCountersDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Contadores da execução do purge (ENT-3): só em memória, zerados no início de cada execução e nunca mostrados em
+ * mensagem (BR-11).
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PurgeCountersDto {
+
+    /** Resumos lidos. */
+    private long summariesRead;
+
+    /** Resumos expurgados. */
+    private long summariesPurged;
+
+    /** Detalhes lidos. */
+    private long detailsRead;
+
+    /** Detalhes expurgados. */
+    private long detailsPurged;
+
+    /** Resumos desde o último checkpoint. */
+    private int summariesSinceCheckpoint;
+
+    /** Checkpoints desde a última mensagem de sucesso. */
+    private int checkpointsSinceMessage;
+
+    /** Contador do identificador do checkpoint, de 0 a 9999. */
+    private int checkpointIdCounter;
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PurgeRunResultDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.dto;
+
+import java.time.LocalDate;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/** Resultado de uma execução do purge: código de término, parâmetros efetivos, data de referência e contadores. */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PurgeRunResultDto {
+
+    /** Código de término: 0 (fim normal) ou 16 (falha). */
+    private int exitCode;
+
+    /** Parâmetros efetivos da execução (ENT-1). */
+    private PurgeParametersDto parameters;
+
+    /** Data de referência da execução. */
+    private LocalDate referenceDate;
+
+    /** Contadores ao fim da execução (ENT-3). */
+    private PurgeCountersDto counters;
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PurgeRunMessageDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.dto;
+
+import com.example.demo.enums.PurgeMessageType;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Mensagem da execução do purge (ENT-6, {@code PurgeRunMessage}), mostrada no registro da execução e não guardada.
+ * Nunca traz número do cartão nem valores de transação (NFR-3).
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PurgeRunMessageDto {
+
+    /** Tipo: rastreio, sucesso de checkpoint ou erro. */
+    private PurgeMessageType type;
+
+    /** Texto da mensagem. */
+    private String text;
+
+    /** ID da conta; opcional. */
+    private Long accountId;
+
+    /** Código do resultado; opcional. */
+    private String resultCode;
+
+    /** Total de resumos lidos ou de detalhes lidos; opcional. */
+    private Long count;
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PurgeStoreResultDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.dto;
+
+import com.example.demo.enums.PurgeStoreStatus;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Resultado de uma operação de banco do purge (BR-12; plano, D-6): o status, o código do resultado (o nome do status,
+ * seguido do SQLState quando a falha vem do banco; nunca a mensagem da exceção) e o registro lido, se houver.
+ *
+ * @param <T> o tipo do registro devolvido pela operação
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PurgeStoreResultDto<T> {
+
+    /** Status da operação. */
+    private PurgeStoreStatus status;
+
+    /** Código do resultado. */
+    private String resultCode;
+
+    /** Registro lido; {@code null} se a operação não devolve registro. */
+    private T record;
+}
+```
 
 ### api/src/main/java/com/example/demo/enums/PurgeStoreStatus.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.enums;
+
+/** Resultado de uma operação de banco do purge (BR-12; plano, D-6). */
+public enum PurgeStoreStatus {
+
+    /** Um registro foi lido. */
+    RECORD_READ,
+
+    /** Não há mais detalhes sob o resumo corrente. */
+    NO_MORE_DETAILS,
+
+    /** Fim dos dados. */
+    END_OF_DATA,
+
+    /** A operação terminou com sucesso. */
+    SUCCESS,
+
+    /** Registro não encontrado. */
+    NOT_FOUND,
+
+    /** Banco indisponível. */
+    UNAVAILABLE,
+
+    /** A operação falhou. */
+    FAILED
+}
+```
 
 ### api/src/main/java/com/example/demo/enums/PurgeMessageType.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.enums;
+
+/** Tipo da mensagem da execução do purge (ENT-6). */
+public enum PurgeMessageType {
+
+    /** Rastreio, só com o debug ligado. */
+    TRACE,
+
+    /** Sucesso de checkpoint. */
+    CHECKPOINT_SUCCESS,
+
+    /** Erro. */
+    ERROR
+}
+```
 
 ### api/src/main/java/com/example/demo/service/AuthorizationPurgeService.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.service;
+
+import com.example.demo.dto.PurgeRunResultDto;
+import org.springframework.stereotype.Service;
+
+/** Uma execução do purge de autorizações (UC-1; plano, D-5 a D-10), síncrona, com término 0 ou 16. */
+@Service
+public class AuthorizationPurgeService {
+
+    /**
+     * Executa o purge uma vez.
+     *
+     * @return o código de término, os parâmetros efetivos, a data de referência e os contadores
+     */
+    public PurgeRunResultDto runPurge() {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/service/PurgeParametersResolver.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.service;
+
+import com.example.demo.dto.PurgeParametersDto;
+import org.springframework.stereotype.Component;
+
+/**
+ * Determina os parâmetros efetivos do purge (ENT-1) a partir dos valores brutos da configuração: o valor que falta ou é
+ * inválido recebe o padrão, sem mensagem (BR-1 a BR-5; plano, D-4).
+ */
+@Component
+public class PurgeParametersResolver {
+
+    /** Dias de expiração padrão. */
+    public static final int DEFAULT_EXPIRY_DAYS = 5;
+
+    /** Frequência de checkpoint padrão. */
+    public static final int DEFAULT_CHECKPOINT_FREQUENCY = 5;
+
+    /** Frequência de exibição padrão. */
+    public static final int DEFAULT_CHECKPOINT_DISPLAY_FREQUENCY = 10;
+
+    /**
+     * Os parâmetros efetivos dos valores brutos dados.
+     *
+     * @param expiryDays                 dias de expiração, como informados
+     * @param checkpointFrequency        frequência de checkpoint, como informada
+     * @param checkpointDisplayFrequency frequência de exibição, como informada
+     * @param debug                      indicador de debug, como informado
+     * @return os parâmetros efetivos
+     */
+    public PurgeParametersDto resolve(String expiryDays, String checkpointFrequency,
+            String checkpointDisplayFrequency, String debug) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/service/NoPendingAuthorizationPurgeRule.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.service;
+
+import com.example.demo.dto.PurgeRunContextDto;
+import com.example.demo.dto.PurgeStoreResultDto;
+import com.example.demo.entity.PendingAuthorizationDetail;
+import com.example.demo.entity.PendingAuthorizationSummary;
+import org.springframework.stereotype.Component;
+
+/**
+ * Implementação padrão da regra do purge, até a funcionalidade que a define ser entregue: não expurga nada
+ * (DEC-0184; plano, D-8).
+ */
+@Component
+public class NoPendingAuthorizationPurgeRule implements PendingAuthorizationPurgeRule {
+
+    @Override
+    public boolean isDetailToPurge(PendingAuthorizationDetail detail, PurgeRunContextDto context) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+
+    @Override
+    public PurgeStoreResultDto<Void> purgeDetail(PendingAuthorizationDetail detail) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+
+    @Override
+    public boolean isSummaryToPurge(PendingAuthorizationSummary summary, PurgeRunContextDto context) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+
+    @Override
+    public PurgeStoreResultDto<Void> purgeSummary(PendingAuthorizationSummary summary) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/service/Slf4jPurgeRunLog.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.service;
+
+import com.example.demo.dto.PurgeRunMessageDto;
+import org.springframework.stereotype.Component;
+
+/** Mensagens da execução do purge no log da aplicação (ENT-6; plano, D-9). */
+@Component
+public class Slf4jPurgeRunLog implements PurgeRunLog {
+
+    @Override
+    public void show(PurgeRunMessageDto message) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationPurgeStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.repository;
+
+import com.example.demo.dto.PurgeStoreResultDto;
+import com.example.demo.entity.PendingAuthorizationDetail;
+import com.example.demo.entity.PendingAuthorizationSummary;
+import com.example.demo.service.PendingAuthorizationPurgeStore;
+import java.time.LocalDateTime;
+import org.springframework.stereotype.Component;
+
+/**
+ * Adaptador JPA da porta {@link PendingAuthorizationPurgeStore} (plano, D-6 e D-7), com a transação de trabalho
+ * controlada à mão.
+ */
+@Component
+public class JpaPendingAuthorizationPurgeStore implements PendingAuthorizationPurgeStore {
+
+    @Override
+    public PurgeStoreResultDto<Long> start() {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+
+    @Override
+    public PurgeStoreResultDto<PendingAuthorizationSummary> readNextSummary(Long afterAccountId) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+
+    @Override
+    public PurgeStoreResultDto<PendingAuthorizationDetail> readNextDetail(Long accountId, Long afterDetailId) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+
+    @Override
+    public PurgeStoreResultDto<Void> writeCheckpoint(String checkpointId, Long lastAccountId,
+            LocalDateTime writtenAt) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+
+    @Override
+    public PurgeStoreResultDto<Void> finish() {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+
+    @Override
+    public void abort() {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/service/PurgeRunner.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.service;
+
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ApplicationContext;
+import org.springframework.stereotype.Component;
+
+/**
+ * Lote do purge (NFR-5; plano, D-3): só existe com {@code authorization.purge-run=true}; roda o purge e encerra o
+ * processo com o código da execução (0 ou 16).
+ */
+@Component
+@ConditionalOnProperty(name = "authorization.purge-run", havingValue = "true")
+public class PurgeRunner implements ApplicationRunner {
+
+    private final AuthorizationPurgeService purgeService;
+    private final ApplicationContext context;
+
+    public PurgeRunner(AuthorizationPurgeService purgeService, ApplicationContext context) {
+        this.purgeService = purgeService;
+        this.context = context;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+
+    /**
+     * Encerra o processo com o código dado.
+     *
+     * @param code o código de término
+     */
+    protected void exit(int code) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/entity/PurgeCheckpoint.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.sql.Types;
+import java.time.LocalDateTime;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+
+/**
+ * Checkpoint do purge (ENT-2, tabela {@code purge_checkpoint}): o identificador ("RMAD" mais 4 dígitos), a conta do
+ * último resumo confirmado e a data e hora da gravação. A tabela guarda no máximo uma linha (plano, D-6 e D-7).
+ */
+@Entity
+@Table(name = "purge_checkpoint")
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PurgeCheckpoint {
+
+    /** Identificador do checkpoint, 8 posições: "RMAD" mais 4 dígitos. */
+    @Id
+    @JdbcTypeCode(Types.CHAR)
+    @Column(name = "checkpoint_id", nullable = false, length = 8)
+    private String checkpointId;
+
+    /** ID da conta do último resumo confirmado, para a retomada da execução seguinte. */
+    @Column(name = "last_account_id", nullable = false)
+    private Long lastAccountId;
+
+    /** Data e hora da gravação, do {@code Clock} da aplicação. */
+    @Column(name = "written_at", nullable = false)
+    private LocalDateTime writtenAt;
+}
+```
 
 ### api/src/main/java/com/example/demo/repository/PurgeCheckpointRepository.java
-(does not exist yet: it will be created)
+```python
+// Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+package com.example.demo.repository;
+
+import com.example.demo.entity.PurgeCheckpoint;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+/** Acesso ao Checkpoint do purge (ENT-2, tabela {@code purge_checkpoint}). */
+public interface PurgeCheckpointRepository extends JpaRepository<PurgeCheckpoint, String> {
+}
+```
 
 ### api/src/main/resources/db/migration/V4__Create_purge_checkpoint_table.sql
-(does not exist yet: it will be created)
+```python
+-- Feature: 010-parametros-e-controle-do-purge-de-autorizacoes
+-- Checkpoint do purge (ENT-2). Sintaxe aceita pelo H2 e pelo PostgreSQL.
+-- Tabela nova, sem dados anteriores: nenhuma tabela existente muda. Reversão: DROP TABLE purge_checkpoint.
+--
+-- Guarda no máximo uma linha: o último checkpoint da execução corrente, ou o da execução interrompida enquanto a
+-- seguinte não grava o seu (BR-8, BR-14, NFR-1). checkpoint_id = "RMAD" mais 4 dígitos. Sem chave estrangeira para o
+-- resumo: a conta pode deixar de ter resumo depois de expurgada pela regra de outra funcionalidade.
+
+CREATE TABLE purge_checkpoint (
+    checkpoint_id   CHAR(8)   NOT NULL,
+    last_account_id BIGINT    NOT NULL,
+    written_at      TIMESTAMP NOT NULL,
+    CONSTRAINT pk_purge_checkpoint PRIMARY KEY (checkpoint_id)
+);
+```
 
 ### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
 ```python
