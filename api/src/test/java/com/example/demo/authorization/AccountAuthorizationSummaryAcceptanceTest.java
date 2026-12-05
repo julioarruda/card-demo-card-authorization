@@ -513,6 +513,9 @@ class AccountAuthorizationSummaryAcceptanceTest {
      * AC-13 (US-4) Dado a consulta exibindo os dados da conta-base, quando o usuário pressiona uma tecla sem função na
      * consulta, por exemplo PF5, PF7, PF8 ou PF12, então a consulta exibe a mensagem "Tecla inválida.", sem códigos
      * técnicos, não faz nenhuma consulta e mantém o ID da conta e os dados que já estavam na tela.
+     *
+     * <p>PF7 e PF8 deixaram de ser teclas sem função: navegam na lista de autorizações pendentes (008 AC-7, AC-11,
+     * AC-16 e AC-17); por isso este teste usa só PF5, PF12 e uma ação desconhecida.
      */
     @Test
     @DisplayName("AC-13 tecla sem função responde Tecla inválida sem consultar nada")
@@ -523,7 +526,7 @@ class AccountAuthorizationSummaryAcceptanceTest {
         summaryReader.clearCalls();
 
         // Quando / Então: as teclas do critério e uma ação desconhecida
-        for (String action : List.of("PF5", "PF7", "PF8", "PF12", "XYZ")) {
+        for (String action : List.of("PF5", "PF12", "XYZ")) {
             HttpResult result = send(action, ACCOUNT);
 
             assertScreenError(result, 422, "invalid_key", "Tecla inválida.");

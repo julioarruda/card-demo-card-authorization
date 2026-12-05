@@ -55,4 +55,10 @@ public class AuthorizationProperties {
      * resumo de autorizações (feature 007, D-9); padrão {@code /menu}, a página substituta do componente web.
      */
     private String mainMenuUrl = "/menu";
+
+    /**
+     * Endereço do detalhe da autorização escolhida na lista (feature 008, D-11); padrão {@code /authorization-detail}, a
+     * página substituta do componente web enquanto a tela de detalhe não existe.
+     */
+    private String authorizationDetailUrl = "/authorization-detail";
 }

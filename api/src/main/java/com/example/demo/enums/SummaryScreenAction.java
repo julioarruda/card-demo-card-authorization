@@ -22,7 +22,11 @@ public enum SummaryScreenAction {
     PF9,
     PF10,
     PF11,
-    PF12;
+    PF12,
+    /** Feature 008: abre a tela sem lista e descarta o estado de navegação. */
+    OPEN_SCREEN,
+    /** Feature 008: volta do detalhe e exibe de novo a página atual da lista. */
+    RETURN_FROM_DETAIL;
 
     /**
      * Lê o texto do pedido: só os nomes exatos, com diferença entre maiúsculas e minúsculas. Valor ausente, vazio ou
@@ -45,8 +49,14 @@ public enum SummaryScreenAction {
         return this == PF3 || this == BACK_TO_MENU;
     }
 
-    /** Se a ação é uma tecla sem função (PF1, PF2 e PF4 a PF12). */
+    /** Se a ação navega na lista de autorizações (PF7 ou PF8, feature 008). */
+    public boolean isListNavigation() {
+        return this == PF7 || this == PF8;
+    }
+
+    /** Se a ação é uma tecla sem função (PF1, PF2, PF4 a PF6 e PF9 a PF12). */
     public boolean isWithoutFunction() {
-        return !isNavigation() && this != ENTER;
+        return !isNavigation() && !isListNavigation() && this != ENTER && this != OPEN_SCREEN
+                && this != RETURN_FROM_DETAIL;
     }
 }

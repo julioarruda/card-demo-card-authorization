@@ -1,0 +1,191 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-05T11:35:44+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "2d28ab2ef69d40fd",
+    "reason": "O tester escreve os testes de aceitação e a porta compartilhada, em classe deep porque todas as tarefas dependem desse contrato. Na onda 2, em paralelo: o data faz as migrações V4/V5 e as consultas do repositório; o backend faz o vocabulário e o formatador; o frontend faz os tipos. Na onda 3 entram o store de navegação (backend) e as telas web (frontend). Na onda 4, o `AuthorizationListService` em classe deep, pelas regras sutis de paginação e de falha. Na onda 5, a ligação à operação e o ajuste do teste da 007, que tem PF7/PF8 substituídos. A T-13 fica fora porque não tem arquivos.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Primeira linha do arquivo `// Feature: 008-lista-paginada-de-autorizacoes-pendentes` e o slug no Javadoc da classe; um teste por AC-1 a AC-24, cada um citando o seu AC. A porta `PendingAuthorizationDetailReader` tem só `readPage(accountId, fromDate, fromTime, limit)` e `findByKey(accountId, date, time)`: as tarefas T-05 e T-08 dependem dessas assinaturas, então nada além delas em `api/src/main`. `ScriptedPendingAuthorizationDetailReader` envolve o bean `jpaPendingAuthorizationDetailReader` por `@Qualifier`, conta as leituras e guarda o limite e as linhas de cada leitura (NFR-4: o limite esperado é 6). A configuração importa `AuthorizationAcceptanceTest.FakePortsConfiguration`, `ScriptedPendingAuthorizationSummaryReader` e `StubJwtDecoder.Registrar`. Semeie por JDBC a conta-base A1..A12 (a mais recente primeiro) e a conta-dois B1..B7. Antes de cada teste, limpe as tabelas de navegação, `error_log`, Detalhe e Resumo. Rode `python -m adlc tests api`: os testes novos devem falhar porque o contexto não sobe, e os de 001 a 007 devem continuar passando.",
+        "class": "deep"
+      },
+      {
+        "task": "T-02",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "A V4 só troca `ck_pad_match_status` para aceitar P, D, E e M (D-12), sem coluna nova e sem mexer em dados. Use DROP CONSTRAINT/ADD CONSTRAINT com o mesmo nome. Rode `python -m adlc tests api`: os testes de 001 a 007 devem continuar passando.",
+        "class": "fast"
+      },
+      {
+        "task": "T-03",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "Na V5, siga exatamente as tabelas `authorization_list_navigation` e `authorization_list_navigation_page` da seção \"Data model\" do plano, sem FK para `pending_authorization_summary` (D-3). A chave composta da página fica em `AuthorizationListNavigationPageId` (Serializable, com equals/hashCode). `AuthorizationListNavigationPageRepository.deleteByUserId` precisa de `@Modifying` e funcionar dentro de uma transação. As chaves são texto de 17 dígitos. Os nomes das colunas devem bater com o mapeamento JPA (o projeto valida o esquema)."
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 3,
+        "instruction": "O registro `AuthorizationListNavigationState` é o contrato que T-08 usa: conta, página, há próxima, chave de início da próxima e as cinco chaves das linhas, todas como texto de 17 dígitos (vazio/nulo quando a linha não está preenchida). `saveDisplayedPage` grava o cabeçalho e a chave da página numa única transação. `discard` apaga as páginas e o cabeçalho numa única transação. `findPageFirstKey` lê a chave de início de uma página. Não capture nenhuma falha de acesso: ela tem de subir como exceção, porque T-08 depende disso para o V005."
+      },
+      {
+        "task": "T-05",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "Em `PendingAuthorizationDetailRepository`, só acrescente métodos de leitura e não mude `countByAccountId`. A página a partir da chave é inclusiva, na ordem `authorization_date DESC, authorization_time DESC`: uma linha entra quando a data é menor que a da chave, ou quando a data é igual e a hora é menor ou igual. Respeite o limite recebido. O bean `jpaPendingAuthorizationDetailReader` implementa a porta da T-01 sem mudar as assinaturas, com `@Transactional(readOnly = true)` e sem lock. `AuthorizationKey.parse` aceita só 17 dígitos com data válida e rejeita o resto; `toText` faz o caminho inverso. Rode `python -m adlc tests api`: os testes de 001 a 007 devem continuar passando."
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Só vocabulário: o serviço da 007 não muda, e PF7/PF8 continuam respondendo \"Tecla inválida.\". Não altere `isNavigation()`; `isListNavigation()` é novo. Em `selections`, `row` é lido como texto. Na resposta, `authorization_list` e `selected_authorization` vão em snake_case, com nulos omitidos (`@JsonInclude(NON_NULL)`), e os campos da 007 não mudam. A propriedade é `authorization.authorization-detail-url=${AUTHORIZATION_DETAIL_URL:/authorization-detail}`. Use exatamente os nomes de `SummaryScreenOutcome` do plano, porque T-08 e T-10 dependem deles."
+      },
+      {
+        "task": "T-07",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Métodos sobre valores simples. Data original: só com 6 dígitos, mês 01–12 e dia 01–31 vira MM/DD/AA; qualquer outro texto sai como guardado, sem exceção. Status: A só com \"00\" e D com qualquer outro código, inclusive nulo. Valor: formato brasileiro com duas casas, `setScale(2, RoundingMode.UNNECESSARY)`, sem sinal, sem `double` e sem depender do Locale da JVM."
+      },
+      {
+        "task": "T-08",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "Cada leitura usa limite 6: cinco linhas mais uma para saber se há próxima (NFR-4). `end_of_list` e `start_of_list` respondem sem nenhuma leitura. PF7 e PF8 usam as chaves guardadas, sem limite de páginas. `RETURN_FROM_DETAIL` relê a partir da chave da página atual. `no_list_displayed` vale quando não há estado. A seleção segue a ordem de D-7 e relê só por conta e chave, sem consultar a conta nem o Resumo. Na falha técnica: um único V005, com a chave igual ao ID da conta; a página fica mantida e as chaves das linhas são apagadas. Use só as portas: `PendingAuthorizationDetailReader` e `AuthorizationListNavigationStore`.",
+        "class": "deep"
+      },
+      {
+        "task": "T-09",
+        "agent": "backend",
+        "wave": 5,
+        "instruction": "ENTER sem linha marcada descarta o estado e consulta como na 007; com Resumo, devolve `authorization_list` da página 1. Se a lista falhar, responda 503 com os dados da 007 e sem lista. ENTER com marca vai à seleção. PF7, PF8, `OPEN_SCREEN` e `RETURN_FROM_DETAIL` vão ao `AuthorizationListService`. As demais teclas continuam \"Tecla inválida.\" sem tocar o estado, e PF3/BACK_TO_MENU ficam como na 007. O controlador passa `Authentication.getName()`. No teste da 007, ajuste apenas `test_ac13_tecla_sem_funcao_responde_tecla_invalida_sem_consultar`: tire PF7 e PF8, mantenha PF5, PF12 e \"XYZ\", e faça o Javadoc citar AC-7, AC-11, AC-16 e AC-17 da 008. Rode `python -m adlc tests api`: os AC-1 a AC-24 e os testes de 001 a 007 devem passar."
+      },
+      {
+        "task": "T-10",
+        "agent": "frontend",
+        "wave": 2,
+        "instruction": "Só tipos, em `web/src/types/authorization-summary.ts`, espelhando o contrato API-1 em snake_case: as ações `OPEN_SCREEN` e `RETURN_FROM_DETAIL`, `selections` (com `row` como string), `AuthorizationList`, `AuthorizationListRow`, `SelectedAuthorization`, os novos `error_code` e o `target` `authorization_detail`. Não mexa no serviço nem na rota. Rode `python -m adlc tests web` (lint).",
+        "class": "fast"
+      },
+      {
+        "task": "T-11",
+        "agent": "frontend",
+        "wave": 3,
+        "instruction": "Ao abrir, envie `OPEN_SCREEN`; com `?resume=1`, restaure o cabeçalho do `sessionStorage` e envie `RETURN_FROM_DETAIL`. Mostre sempre cinco linhas, com o campo de seleção (maxLength 1) só nas preenchidas, e limpe as linhas e as marcas antes de cada página. `authorization_list` troca só as linhas e põe `account_id` no campo. `authorization_list_unavailable` fora do ENTER limpa as linhas e mantém o cabeçalho. Avisos e recusas mudam só a mensagem. Com `authorization_detail`, guarde a seleção e o cabeçalho e navegue. Permita uma interação por vez. Texto de ajuda: F7 volta, F8 avança, S + Enter abre o detalhe. Use as mesmas chaves de `sessionStorage` da T-12. Rode `python -m adlc tests web`."
+      },
+      {
+        "task": "T-12",
+        "agent": "frontend",
+        "wave": 3,
+        "instruction": "A página fica dentro de `ProtectedRoute`. Leia a seleção do `sessionStorage`, com as mesmas chaves que a T-11 grava, e mostre a conta com 11 dígitos, a chave e o ID da transação, com o aviso de que a página é provisória. \"Voltar à lista\" leva a `/authorization-summary?resume=1`. Sem seleção guardada, volte direto à consulta. Rode `python -m adlc tests web`.",
+        "class": "fast"
+      }
+    ],
+    "cost_usd": 0.1452
+  },
+  {
+    "round": 1,
+    "at": "2026-12-05T13:31:05+00:00",
+    "step": "implement",
+    "kind": "verification",
+    "tasks": [
+      "T-01"
+    ],
+    "signature": "9d96c60627867b7a",
+    "run": "2026-12-05T12:42:26+00:00",
+    "actions": [
+      {
+        "task": "DIAG-1-1",
+        "action": "diagnose",
+        "agent": "backend",
+        "instruction": "Descobrir por que `PendingAuthorizationListAcceptanceTest.test_ac4_sem_dados_da_conta_ou_sem_resumo_nao_exibe_lista` acusa 1 leitura da lista em vez de 0 (asserção em `assertNoListAndNothingReadThenSelectionRefused`, linha 1187, chamada na linha 324). Verificar: (1) qual cenário do teste (conta inexistente, sem dados da conta ou sem Resumo) leva à leitura e qual pedido o precede; (2) se `AccountAuthorizationSummaryService` pede a página 1 ao `AuthorizationListService` quando a conta não tem dados ou não tem Resumo, ou quando a consulta não é exibida por completo (a lista só pode ser lida com Resumo, AC-4); (3) se o contador de leituras do `ScriptedPendingAuthorizationDetailReader` é zerado entre os passos do teste, ou se a leitura contada vem de um passo anterior do mesmo teste (ex.: um ENTER de preparação com a conta-base). Responder com a causa, a evidência (linhas do serviço e do teste) e a correção proposta, dizendo se ela fica no serviço (T-09) ou no teste (T-01). Rodar os testes com `mvn -q test` no `api`.",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "O teste de AC-4 espera nenhuma leitura da lista quando a conta não tem dados ou não tem Resumo, mas conta 1 leitura. A evidência não mostra se é o serviço da T-09 que lê a lista sem Resumo ou se o teste da T-01 conta uma leitura de um passo anterior por não zerar o contador. Antes de decidir quem corrige, peço um diagnóstico.",
+    "stopped": null,
+    "cost_usd": 0.113,
+    "outcome": "diagnosed",
+    "diagnosis": [
+      {
+        "task": "DIAG-1-1",
+        "agent": "backend",
+        "text": "**Cause:** The failing count comes from the test's own preparation step, not from the service. Line 320 calls `displayBasePage1()`, which does an ENTER with the base account and reads page 1 of the list. The counter on `ScriptedPendingAuthorizationDetailReader` is not cleared before the AC-4 query at line 321. So `assertNoListAndNothingReadThenSelectionRefused` (line 1187) sees that earlier read as `pageReadCalls() == 1`.\n\n**Evidence:**\n- **Scenario:** The failure is at line 324, in the first scenario, invalid ID `\"123\"`. The ENTER with `\"123\"` precedes it and is answered with 422 `account_id_invalid_length` and no `authorization_list`. The test's request/response log shows exactly this, and the assertion at line 1186 passed.\n- **Service:** `AccountAuthorizationSummaryService.interact` (lines 112–122) reads nothing for that ENTER.\n  - `select` is called first (line 115).\n  - `discardOnNewConsultation` follows (line 120).\n  - `consult` returns at lines 141–144, on the ID validation failure, before any lookup.\n  - The only call that reads the list is `displayFirstPage` at line 192, and it sits inside `if (summary.isPresent())` (line 190). That branch is reached only after the xref, account, customer and summary steps have all succeeded.\n  - So with an invalid ID, a missing account, a system error or no Summary, the service never asks for page 1. This matches AC-4.\n- **Counter:** `ScriptedPendingAuthorizationDetailReader.clearCalls()` runs only in `reset()` before each test and when the tests call it explicitly. `displayBasePage1()` (lines 1026–1028) does not call it. The test never clears it between line 320 and line 324.\n- **Same flaw later:** The helper also asserts `detailReader.readCalls() == 0` at line 1190. `readCalls()` is `pageReads + keyReads`, so it counts the same stale read. The other scenarios call `displayBasePage1()` at lines 327, 334 and 343 and then use the same helper at lines 331, 340 and 352. They would fail the same way once the first one is fixed.\n\n**Fix:** This is a test fix (T-01, tester), and the service (T-09) stays as it is.\n- **Where:** In `test_ac4_...`, call `detailReader.clearCalls()` right after each `displayBasePage1()` (lines 320, 327, 334, 343), before the query being checked.\n- **Why not in the helper:** Do not put the clear inside `displayBasePage1()` itself. Other tests use it and then count reads, for example the `isEqualTo(1)` checks at lines 422, 699 and 717.\n- **Alternative:** Add a `displayBasePage1ThenClearCalls()` helper (or similar) and use it in this test.\n- **Optional:** The `detailReader.clearCalls()` at the start of `assertNoListAndNothingReadThenSelectionRefused` would be wrong, because it would hide reads made by the query being checked.\n\n**Confidence:** high. The reading is based on the service and test code plus the logged output. I did not run `mvn -q test` again, because the log already shows the failing step. Rerunning after adding `clearCalls()` to the four scenarios would settle it."
+      }
+    ]
+  },
+  {
+    "round": 2,
+    "at": "2026-12-05T13:31:52+00:00",
+    "step": "implement",
+    "kind": "verification",
+    "tasks": [
+      "T-01"
+    ],
+    "signature": "9d96c60627867b7a",
+    "run": "2026-12-05T12:42:26+00:00",
+    "actions": [
+      {
+        "task": "T-01",
+        "action": "again",
+        "agent": "tester",
+        "instruction": "O teste `PendingAuthorizationListAcceptanceTest.test_ac4_sem_dados_da_conta_ou_sem_resumo_nao_exibe_lista` falha com [nenhuma leitura da lista nesta consulta] expected 0 but was 1. O diagnóstico mostrou que o erro é do próprio teste. A leitura contada vem do passo de preparação `displayBasePage1()` (linha 320): ele faz ENTER na conta-base e lê a página 1, e o contador do `ScriptedPendingAuthorizationDetailReader` não é zerado antes da consulta verificada. O serviço não lê a lista com ID inválido, sem conta ou sem Resumo, e não deve mudar. Correção: em `test_ac4_...`, chamar `detailReader.clearCalls()` logo depois de cada `displayBasePage1()` (linhas 320, 327, 334 e 343) e antes da consulta que é verificada. Outra opção é criar um helper `displayBasePage1ThenClearCalls()` e usá-lo só nesse teste. NÃO coloque o clear dentro de `displayBasePage1()`, porque outros testes contam leituras depois dele (`isEqualTo(1)` nas linhas 422, 699 e 717). NÃO coloque o clear no início de `assertNoListAndNothingReadThenSelectionRefused`, porque isso esconderia leituras da própria consulta. Mantenha as asserções de AC-4 como estão. Altere apenas o arquivo do teste e rode `mvn -q test` no `api`: os 24 testes desta funcionalidade e os de 001 a 007 devem passar.",
+        "files": [],
+        "llm_class": ""
+      }
+    ],
+    "reason": "O teste de AC-4 falha porque conta 1 leitura da lista onde espera 0. Essa leitura vem de um passo de preparação do próprio teste, e não do serviço. O diagnóstico confirmou com evidência que o serviço só lê a lista quando há Resumo. O defeito está no teste de aceitação (T-01): ele não zera o contador entre o passo de preparação e a consulta verificada. Por isso a tarefa volta ao tester com a correção que o diagnóstico propôs: zerar o contador nos quatro cenários do teste de AC-4, sem mexer no helper que outros testes usam.",
+    "stopped": null,
+    "cost_usd": 0.121,
+    "outcome": "fixed"
+  },
+  {
+    "round": 3,
+    "at": "2026-12-05T13:41:56+00:00",
+    "step": "implement",
+    "kind": "review",
+    "tasks": [
+      "T-10",
+      "T-11",
+      "T-12"
+    ],
+    "signature": "889c5b713f27382d",
+    "run": "2026-12-05T12:42:26+00:00",
+    "actions": [
+      {
+        "task": "T-12",
+        "action": "again",
+        "agent": "frontend",
+        "instruction": "Achado R-1 (alto) da revisão: a página /authorization-detail lê a seleção na chave 'authorization-summary:selected-authorization' (com dois-pontos, linha 11). A tela de resumo grava em 'authorization-summary.selected-authorization' (com ponto, web/src/app/authorization-summary/page.tsx:50). Por isso readSelection() sempre devolve null, a página volta à consulta sem ?resume=1 e o estado da lista é descartado, o que quebra AC-18. Correção: em web/src/app/authorization-detail/page.tsx, usar exatamente a chave 'authorization-summary.selected-authorization'. Confira também que o formato do objeto lido (conta, chave, ID da transação) é o mesmo que a tela de resumo grava, e que 'Voltar à lista' leva a '/authorization-summary?resume=1'. Altere só esse arquivo. Rode `npm run lint` no web e refaça a verificação manual: S na linha 2 da página 2 mostra a conta 12345678901, a chave de A7 e 'TX0000000007'; 'Voltar à lista' volta à página 2 com A6 a A10 e o cabeçalho da conta.",
+        "files": [],
+        "llm_class": ""
+      },
+      {
+        "task": "T-10",
+        "action": "again",
+        "agent": "frontend",
+        "instruction": "Achado R-2 (médio) da revisão: o contrato API-1 define `selections[].row` como inteiro de 1 a 5, mas web/src/types/authorization-summary.ts:25 declara `row: string`. Troque para `row: number` em AuthorizationRowSelection. Não mude mais nada no contrato. Altere só esse arquivo e rode `npm run lint` no web. A T-11 vai passar a enviar o número.",
+        "files": [],
+        "llm_class": "fast"
+      },
+      {
+        "task": "T-11",
+        "action": "again",
+        "agent": "frontend",
+        "instruction": "Achado R-2 (médio) da revisão: em web/src/app/authorization-summary/page.tsx:232, a tela envia `row: String(row.row_number)`, mas o contrato API-1 define `row` como inteiro. Envie `row: row.row_number` (número), de acordo com o tipo `row: number` que a T-10 passa a declarar. Mantenha a chave de gravação da seleção como 'authorization-summary.selected-authorization': a T-12 vai ler essa mesma chave. Altere só esse arquivo e rode `npm run lint` no web.",
+        "files": [],
+        "llm_class": "fast"
+      }
+    ],
+    "reason": "A revisão encontrou dois problemas no web e nenhum no api. Os dois se resolvem com as tarefas que já são donas dos arquivos. - **R-1 (alto):** a tela de resumo grava a autorização escolhida com uma chave, e a página do detalhe lê com outra. Por isso a seleção nunca é encontrada e AC-18 não funciona. A T-12 passa a ler a mesma chave que a tela de resumo grava. - **R-2 (médio):** o contrato aprovado define o número da linha selecionada como inteiro, mas o web envia texto. A T-10 corrige o tipo e a T-11 corrige o envio. Nenhuma dessas correções muda o contrato.",
+    "stopped": null,
+    "cost_usd": 0.1293,
+    "outcome": "fixed"
+  }
+]
