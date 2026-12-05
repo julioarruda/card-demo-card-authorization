@@ -1,0 +1,10 @@
+{
+  "hash_profile": "adlc-hash-1",
+  "feature": "008-lista-paginada-de-autorizacoes-pendentes",
+  "graph_commit": "63379d1caa83f327f1594ffeb324263b77dd9412aaa0f29cdc0c98f8dd60ee94",
+  "documents": {
+    "request.md": "ac938189ac44a443c06dc36e6d6c2854e86707a6aa1900a07f82511379181b84",
+    "spec.md": "1320c609a13ebfd4030810bd85a9ec5a09ee638f7be5cd577fa8356d3fc6c819"
+  },
+  "approvals": []
+}

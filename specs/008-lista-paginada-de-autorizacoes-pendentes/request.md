@@ -1,0 +1,1 @@
+A tela de resumo lista até cinco autorizações por página, com data, hora, tipo, status A ou D, correspondência e valor. O usuário navega com PF8 e PF7, com avisos ao chegar ao fim ou ao início, e seleciona uma linha com S para ver o detalhe. O sistema guarda as chaves das páginas anteriores para voltar corretamente.
