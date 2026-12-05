@@ -44,7 +44,12 @@ public enum ErrorLocation {
     V001("V001", "SUMMARY VIEW XREF READ FAILED", CRITICAL, CICS),
     V002("V002", "SUMMARY VIEW ACCT READ FAILED", CRITICAL, CICS),
     V003("V003", "SUMMARY VIEW CUST READ FAILED", CRITICAL, CICS),
-    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB);
+    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB),
+
+    // Feature 009: detalhe da autorizacao e marcacao de fraude pela tela; mensagem de ate 50 caracteres.
+    W001("W001", "AUTH DETAIL VIEW READ FAILED", CRITICAL, DB),
+    W002("W002", "AUTH DETAIL NEXT READ FAILED", CRITICAL, DB),
+    W003("W003", "AUTH DETAIL FRAUD MARK FAILED", CRITICAL, DB);
 
     private final String code;
     private final String message;
