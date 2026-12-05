@@ -1,0 +1,48 @@
+# Contratos de 010-parametros-e-controle-do-purge-de-autorizacoes
+# O purge é um lote sem interação com usuário (CLM-0260): não expõe nem consome API HTTP, não publica nem consome
+# eventos e não troca dados com sistema externo (NFR-2). Recebe os quatro parâmetros da configuração da execução
+# (propriedades authorization.purge-* ou variáveis de ambiente equivalentes), mostra as mensagens no registro da
+# execução (log da aplicação) e grava só o Checkpoint do purge (ENT-2), necessário para a retomada (BR-8, NFR-1).
+# Lê o Resumo (ENT-4, pending_authorization_summary) e o Detalhe (ENT-5, pending_authorization_detail) existentes
+# (V1) sem mudar o esquema deles.
+format: contracts-1
+database: postgresql
+
+apis: []
+
+events: []
+
+shapes:
+  PurgeRunConfiguration:
+    # Valores brutos da configuração da execução, como informados; cada um pode faltar ou ser inválido e então recebe
+    # o padrão (BR-2 a BR-5). Não carregam atributo da spec: o atributo é o valor efetivo (PurgeEffectiveParameters).
+    fields:
+      - {name: purge_expiry_days, type: string, required: false, max_length: 100}
+      - {name: purge_checkpoint_frequency, type: string, required: false, max_length: 100}
+      - {name: purge_checkpoint_display_frequency, type: string, required: false, max_length: 100}
+      - {name: purge_debug, type: string, required: false, max_length: 100}
+  PurgeEffectiveParameters:
+    fields:
+      - {name: expiry_days, type: integer, required: true, minimum: 1, maximum: 99, entity: "ENT-1.dias de expiração"}
+      - {name: checkpoint_frequency, type: integer, required: true, minimum: 1, maximum: 99999, entity: "ENT-1.frequência de checkpoint"}
+      - {name: checkpoint_display_frequency, type: integer, required: true, minimum: 1, maximum: 99999, entity: "ENT-1.frequência de exibição"}
+      - {name: debug, type: string, required: true, enum: ["Y", "N"], entity: "ENT-1.indicador de debug"}
+  PurgeRunMessage:
+    # Mensagem mostrada no registro da execução, não guardada (ENT-6). TRACE = rastreio, CHECKPOINT_SUCCESS = sucesso de
+    # checkpoint, ERROR = erro. Nunca traz número do cartão nem valores de transação (NFR-3, DEC-0051).
+    fields:
+      - {name: type, type: string, required: true, enum: ["TRACE", "CHECKPOINT_SUCCESS", "ERROR"], entity: "ENT-6.tipo"}
+      - {name: text, type: string, required: true, max_length: 200, entity: "ENT-6.texto"}
+      - {name: account_id, type: integer, required: false, entity: "ENT-6.ID da conta"}
+      - {name: result_code, type: string, required: false, max_length: 50, entity: "ENT-6.código do resultado"}
+      - {name: count, type: integer, required: false, entity: "ENT-6.total de resumos lidos ou de detalhes lidos"}
+
+stores:
+  - entity: ENT-2
+    table: purge_checkpoint
+    # Guarda no máximo uma linha: o último checkpoint da execução corrente ou da interrompida. Gravar um checkpoint troca
+    # a linha e confirma a transação de trabalho; o fim normal apaga a linha na confirmação final (BR-8, BR-14, NFR-1).
+    columns:
+      - {name: checkpoint_id, type: "char(8)", primary_key: true, attribute: "identificador"}
+      - {name: last_account_id, type: bigint, nullable: false, attribute: "ID da conta do último resumo confirmado"}
+      - {name: written_at, type: timestamp, nullable: false, attribute: "data e hora da gravação"}
