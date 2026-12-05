@@ -1,0 +1,10 @@
+{
+  "hash_profile": "adlc-hash-1",
+  "feature": "011-purge-de-autorizacoes-expiradas",
+  "graph_commit": "9f09887b8f091531e44026076df5eb8f1d057c9fd6e1657af6b838b7f6029fb9",
+  "documents": {
+    "request.md": "6e884afa490933cf325a109f16a5ef2947a925850bd5f3d26c3aa5c197be652f",
+    "spec.md": "8128ad617b1fa8b657f38fea1a1126d4d890514108d8655d2f4150a90638868d"
+  },
+  "approvals": []
+}
