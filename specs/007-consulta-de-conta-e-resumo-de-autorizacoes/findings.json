@@ -14,6 +14,41 @@
           "incremental": false
         }
       ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "info",
+          "title": "Partes de UI de AC-12 e AC-13 sem teste automatizado",
+          "problem": "Nenhum teste automatizado confere que a ação 'Voltar ao menu' está sempre visível (AC-12) nem que a tela mantém o ID e os dados depois de 'Tecla inválida.' (AC-13). Os testes da API cobrem o contrato, e o código web faz o que a spec pede; só a verificação manual da T-08 confere essas duas partes.",
+          "evidence": "web/src/app/authorization-summary/page.tsx:177-179 (o botão é renderizado sempre) e :101-105 (invalid_key troca só a mensagem); não há teste de componente no web.",
+          "fix": "Opcional: um teste de componente da página que confira o botão 'Voltar ao menu' renderizado em todos os estados e a tela mantida depois de uma resposta invalid_key.",
+          "origin": "change",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-05T10:07:52+00:00",
+          "commit": "a351ec48330a0b7dd52d03e6aabbe686e9521d9a",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
     }
   },
   "version": 1
