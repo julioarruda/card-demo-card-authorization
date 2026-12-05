@@ -705,7 +705,7 @@ Files:
 ## Files the tasks touch
 
 ### api/src/test/java/com/example/demo/authorization/AuthorizationDetailAcceptanceTest.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/test/java/com/example/demo/authorization/support/StubJwtDecoder.java
 ```python
@@ -735,6 +735,8 @@ import org.springframework.util.ClassUtils;
  *   <li>{@link #ACCOUNT_SUMMARY_TOKEN} (feature 007-consulta-de-conta-e-resumo-de-autorizacoes, D-8): usuário
  *       autenticado com o escopo {@link #ACCOUNT_SUMMARY_SCOPE}, a permissão própria da consulta de conta e resumo de
  *       autorizações (BR-10);
+ *   <li>{@link #ACCOUNT_SUMMARY_FRAUD_MARKING_TOKEN} (feature 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela,
+ *       BR-10): usuário autenticado com os dois escopos, {@link #ACCOUNT_SUMMARY_SCOPE} e {@link #FRAUD_MARKING_SCOPE};
  *   <li>qualquer outro token é inválido ({@code BadJwtException}), o que a cadeia de segurança trata como não
  *       autenticado (AC-18).
  * </ul>
@@ -771,6 +773,19 @@ public final class StubJwtDecoder implements InvocationHandler {
     /** Token fictício de um usuário da consulta de autorizações, com o escopo {@link #ACCOUNT_SUMMARY_SCOPE}. */
     public static final String ACCOUNT_SUMMARY_TOKEN = "token-ficticio-consulta-de-conta-e-resumo";
 
+    /**
+     * Os dois escopos do usuário do detalhe da autorização que pode marcar fraude (feature
+     * 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela, BR-10, DEC-0178): a permissão da consulta (007) e a da
+     * marcação de fraude (005), separados por espaço, como o provedor os envia no claim {@code scope}.
+     */
+    public static final String ACCOUNT_SUMMARY_FRAUD_MARKING_SCOPES = ACCOUNT_SUMMARY_SCOPE + " " + FRAUD_MARKING_SCOPE;
+
+    /**
+     * Token fictício de um usuário da consulta de autorizações que também tem a permissão de marcação de fraude
+     * (feature 009), com os escopos {@link #ACCOUNT_SUMMARY_FRAUD_MARKING_SCOPES}.
+     */
+    public static final String ACCOUNT_SUMMARY_FRAUD_MARKING_TOKEN = "token-ficticio-consulta-e-marcacao-de-fraude";
+
     /** Um token que este decodificador não reconhece (inválido). */
     public static final String INVALID_TOKEN = "token-ficticio-invalido";
 
@@ -783,6 +798,7 @@ public final class StubJwtDecoder implements InvocationHandler {
 
     private static final String SUBJECT = "gestao-de-fraude";
     private static final String ACCOUNT_SUMMARY_SUBJECT = "usuario-ficticio-consulta-de-autorizacoes";
+    private static final String ACCOUNT_SUMMARY_FRAUD_MARKING_SUBJECT = "usuario-ficticio-consulta-e-marcacao-de-fraude";
     private static final Instant ISSUED_AT = Instant.parse("2026-01-01T00:00:00Z");
     private static final Instant EXPIRES_AT = Instant.parse("2099-12-31T23:59:59Z");
 
@@ -830,6 +846,9 @@ public final class StubJwtDecoder implements InvocationHandler {
         }
         if (ACCOUNT_SUMMARY_TOKEN.equals(token)) {
             return jwt(token, ACCOUNT_SUMMARY_SCOPE, ACCOUNT_SUMMARY_SUBJECT);
+        }
+        if (ACCOUNT_SUMMARY_FRAUD_MARKING_TOKEN.equals(token)) {
+            return jwt(token, ACCOUNT_SUMMARY_FRAUD_MARKING_SCOPES, ACCOUNT_SUMMARY_FRAUD_MARKING_SUBJECT);
         }
         throw invalidToken();
     }
@@ -926,16 +945,396 @@ public final class StubJwtDecoder implements InvocationHandler {
 ```
 
 ### api/src/test/java/com/example/demo/authorization/support/ScriptedPendingAuthorizationDetailReader.java
-(does not exist yet: it will be created)
+```python
+// Feature: 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela
+package com.example.demo.authorization.support;
+
+import com.example.demo.entity.PendingAuthorizationDetail;
+import com.example.demo.service.PendingAuthorizationDetailReader;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.dao.DataAccessResourceFailureException;
+
+/**
+ * Substituto roteirizável da porta {@link PendingAuthorizationDetailReader} (leitura do Detalhe de autorização
+ * pendente, ENT-1) para os testes de aceitação da feature 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela
+ * (plano, D-12).
+ *
+ * <p>Sem roteiro, delega ao adaptador real, o bean de nome {@link #DELEGATE_BEAN_NAME}, para o detalhe ler o que foi
+ * semeado no banco. Com roteiro, a próxima leitura roteirizada falha uma única vez por motivo técnico, sem chegar ao
+ * banco:
+ * <ul>
+ *   <li>{@link #failNextFindSelected()}: a próxima leitura da autorização selecionada (ENTER, AC-8);
+ *   <li>{@link #failNextFindNext()}: a próxima leitura da autorização seguinte (PF8, AC-13).
+ * </ul>
+ * A falha é uma {@link DataAccessResourceFailureException} com uma {@link SQLException} de estado
+ * {@link #SCRIPTED_SQL_STATE} como causa; o texto das duas traz {@link #SCRIPTED_FAILURE_MESSAGE}, que nunca pode
+ * chegar à tela nem ao Registro de erro.
+ *
+ * <p>Conta todas as leituras pedidas à porta, inclusive as que falham, para os testes verificarem que nada foi lido ou
+ * que nada foi tentado de novo. {@link #reset()} limpa o roteiro e as contagens.
+ */
+public class ScriptedPendingAuthorizationDetailReader implements PendingAuthorizationDetailReader {
+
+    /** Nome do bean do adaptador real ao qual este substituto delega. */
+    public static final String DELEGATE_BEAN_NAME = "jpaPendingAuthorizationDetailReader";
+
+    /** Texto das exceções roteirizadas; não pode chegar à tela nem ao Registro de erro (BR-11, NFR-3). */
+    public static final String SCRIPTED_FAILURE_MESSAGE = "falha técnica roteirizada na leitura do Detalhe";
+
+    /** SQLState da causa das exceções roteirizadas (conexão com o armazenamento indisponível). */
+    public static final String SCRIPTED_SQL_STATE = "08001";
+
+    /** Nome simples da classe das exceções roteirizadas. */
+    public static final String SCRIPTED_EXCEPTION_CLASS = DataAccessResourceFailureException.class.getSimpleName();
+
+    private final PendingAuthorizationDetailReader delegate;
+
+    private final AtomicInteger findSelectedCalls = new AtomicInteger();
+    private final AtomicInteger findNextCalls = new AtomicInteger();
+    private final AtomicBoolean failNextFindSelected = new AtomicBoolean();
+    private final AtomicBoolean failNextFindNext = new AtomicBoolean();
+
+    /** @param delegate o adaptador real, o bean de nome {@link #DELEGATE_BEAN_NAME} */
+    public ScriptedPendingAuthorizationDetailReader(PendingAuthorizationDetailReader delegate) {
+        this.delegate = Objects.requireNonNull(delegate, "delegate");
+    }
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public Optional<PendingAuthorizationDetail> findSelected(Long accountId, LocalDate authorizationDate,
+            String authorizationTime) {
+        findSelectedCalls.incrementAndGet();
+        if (failNextFindSelected.getAndSet(false)) {
+            throw scriptedFailure();
+        }
+        return delegate.findSelected(accountId, authorizationDate, authorizationTime);
+    }
+
+    @Override
+    public Optional<PendingAuthorizationDetail> findNext(Long accountId, LocalDate authorizationDate,
+            String authorizationTime) {
+        findNextCalls.incrementAndGet();
+        if (failNextFindNext.getAndSet(false)) {
+            throw scriptedFailure();
+        }
+        return delegate.findNext(accountId, authorizationDate, authorizationTime);
+    }
+
+    // --------------------------------------------------------------- roteiro
+
+    /** A próxima leitura da autorização selecionada falha uma vez por motivo técnico (W001). */
+    public void failNextFindSelected() {
+        failNextFindSelected.set(true);
+    }
+
+    /** A próxima leitura da autorização seguinte falha uma vez por motivo técnico (W002). */
+    public void failNextFindNext() {
+        failNextFindNext.set(true);
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    /** Quantas leituras da autorização selecionada foram pedidas, inclusive as que falharam. */
+    public int findSelectedCalls() {
+        return findSelectedCalls.get();
+    }
+
+    /** Quantas leituras da autorização seguinte foram pedidas, inclusive as que falharam. */
+    public int findNextCalls() {
+        return findNextCalls.get();
+    }
+
+    /** Todas as leituras pedidas à porta. */
+    public int readCalls() {
+        return findSelectedCalls.get() + findNextCalls.get();
+    }
+
+    /** Zera só as contagens, mantendo o roteiro. */
+    public void clearCalls() {
+        findSelectedCalls.set(0);
+        findNextCalls.set(0);
+    }
+
+    /** Limpa o roteiro e as contagens; chamado antes de cada teste. */
+    public void reset() {
+        failNextFindSelected.set(false);
+        failNextFindNext.set(false);
+        clearCalls();
+    }
+
+    private static RuntimeException scriptedFailure() {
+        return new DataAccessResourceFailureException(SCRIPTED_FAILURE_MESSAGE,
+                new SQLException(SCRIPTED_FAILURE_MESSAGE, SCRIPTED_SQL_STATE));
+    }
+}
+```
 
 ### api/src/test/java/com/example/demo/authorization/support/ScriptedScreenFraudMarkingWriter.java
-(does not exist yet: it will be created)
+```python
+// Feature: 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela
+package com.example.demo.authorization.support;
+
+import com.example.demo.entity.AuthorizationFraud;
+import com.example.demo.service.ScreenFraudMarkingWriter;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.dao.CannotAcquireLockException;
+
+/**
+ * Substituto roteirizável da porta {@link ScreenFraudMarkingWriter} (gravações da marcação de fraude pela tela, PF5)
+ * para os testes de aceitação da feature 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela (plano, D-12).
+ *
+ * <p>Sem roteiro, delega ao adaptador real, o bean de nome {@link #DELEGATE_BEAN_NAME}, na transação de quem chama.
+ * Com roteiro, a próxima chamada roteirizada falha uma única vez por motivo técnico, dentro da transação corrente e
+ * sem chegar ao banco:
+ * <ul>
+ *   <li>{@link #failNextInsertFraudRecord()}: a próxima criação do Registro de fraude (AC-20);
+ *   <li>{@link #failNextUpdateFraudIndicator()}: a próxima atualização do Registro de fraude (AC-21);
+ *   <li>{@link #failNextUpdateDetailFraudStatus()}: a próxima gravação do status de fraude no Detalhe, depois de uma
+ *       criação ou atualização do Registro de fraude que chegou ao banco na mesma transação (AC-22).
+ * </ul>
+ * A falha é uma {@link CannotAcquireLockException} com uma {@link SQLException} de estado {@link #SCRIPTED_SQL_STATE}
+ * como causa; o texto das duas traz {@link #SCRIPTED_FAILURE_MESSAGE} e o número do cartão (quando a chamada o tem),
+ * que nunca podem chegar à tela nem ao Registro de erro.
+ *
+ * <p>Conta todas as chamadas, inclusive as que falham, para os testes verificarem que nada foi gravado ou tentado de
+ * novo. {@link #reset()} limpa o roteiro e as contagens.
+ */
+public class ScriptedScreenFraudMarkingWriter implements ScreenFraudMarkingWriter {
+
+    /** Nome do bean do adaptador real ao qual este substituto delega. */
+    public static final String DELEGATE_BEAN_NAME = "jpaScreenFraudMarkingWriter";
+
+    /** Texto das exceções roteirizadas; não pode chegar à tela nem ao Registro de erro (BR-11, NFR-3). */
+    public static final String SCRIPTED_FAILURE_MESSAGE = "falha técnica roteirizada na marcação de fraude";
+
+    /** SQLState da causa das exceções roteirizadas (impasse de bloqueio). */
+    public static final String SCRIPTED_SQL_STATE = "40001";
+
+    /** Nome simples da classe das exceções roteirizadas. */
+    public static final String SCRIPTED_EXCEPTION_CLASS = CannotAcquireLockException.class.getSimpleName();
+
+    private final ScreenFraudMarkingWriter delegate;
+
+    private final AtomicInteger fraudRecordExistsCalls = new AtomicInteger();
+    private final AtomicInteger insertFraudRecordCalls = new AtomicInteger();
+    private final AtomicInteger updateFraudIndicatorCalls = new AtomicInteger();
+    private final AtomicInteger updateDetailFraudStatusCalls = new AtomicInteger();
+    private final AtomicBoolean failNextInsertFraudRecord = new AtomicBoolean();
+    private final AtomicBoolean failNextUpdateFraudIndicator = new AtomicBoolean();
+    private final AtomicBoolean failNextUpdateDetailFraudStatus = new AtomicBoolean();
+
+    /** @param delegate o adaptador real, o bean de nome {@link #DELEGATE_BEAN_NAME} */
+    public ScriptedScreenFraudMarkingWriter(ScreenFraudMarkingWriter delegate) {
+        this.delegate = Objects.requireNonNull(delegate, "delegate");
+    }
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public boolean fraudRecordExists(String cardNumber, LocalDateTime authTimestamp) {
+        fraudRecordExistsCalls.incrementAndGet();
+        return delegate.fraudRecordExists(cardNumber, authTimestamp);
+    }
+
+    @Override
+    public void insertFraudRecord(AuthorizationFraud record) {
+        insertFraudRecordCalls.incrementAndGet();
+        if (failNextInsertFraudRecord.getAndSet(false)) {
+            throw scriptedFailure(record == null ? null : record.getCardNumber());
+        }
+        delegate.insertFraudRecord(record);
+    }
+
+    @Override
+    public void updateFraudIndicator(String cardNumber, LocalDateTime authTimestamp, String authFraud,
+            LocalDate fraudReportDate) {
+        updateFraudIndicatorCalls.incrementAndGet();
+        if (failNextUpdateFraudIndicator.getAndSet(false)) {
+            throw scriptedFailure(cardNumber);
+        }
+        delegate.updateFraudIndicator(cardNumber, authTimestamp, authFraud, fraudReportDate);
+    }
+
+    @Override
+    public void updateDetailFraudStatus(Long detailId, String authFraud, LocalDate fraudReportDate) {
+        updateDetailFraudStatusCalls.incrementAndGet();
+        if (failNextUpdateDetailFraudStatus.getAndSet(false)) {
+            throw scriptedFailure(null);
+        }
+        delegate.updateDetailFraudStatus(detailId, authFraud, fraudReportDate);
+    }
+
+    // --------------------------------------------------------------- roteiro
+
+    /** A próxima criação do Registro de fraude falha uma vez por motivo técnico. */
+    public void failNextInsertFraudRecord() {
+        failNextInsertFraudRecord.set(true);
+    }
+
+    /** A próxima atualização do Registro de fraude falha uma vez por motivo técnico. */
+    public void failNextUpdateFraudIndicator() {
+        failNextUpdateFraudIndicator.set(true);
+    }
+
+    /** A próxima gravação do status de fraude no Detalhe falha uma vez por motivo técnico. */
+    public void failNextUpdateDetailFraudStatus() {
+        failNextUpdateDetailFraudStatus.set(true);
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    /** Quantas verificações de existência do Registro de fraude foram pedidas. */
+    public int fraudRecordExistsCalls() {
+        return fraudRecordExistsCalls.get();
+    }
+
+    /** Quantas criações do Registro de fraude foram pedidas, inclusive as que falharam. */
+    public int insertFraudRecordCalls() {
+        return insertFraudRecordCalls.get();
+    }
+
+    /** Quantas atualizações do Registro de fraude foram pedidas, inclusive as que falharam. */
+    public int updateFraudIndicatorCalls() {
+        return updateFraudIndicatorCalls.get();
+    }
+
+    /** Quantas gravações do status de fraude no Detalhe foram pedidas, inclusive as que falharam. */
+    public int updateDetailFraudStatusCalls() {
+        return updateDetailFraudStatusCalls.get();
+    }
+
+    /** Todas as chamadas à porta. */
+    public int totalCalls() {
+        return fraudRecordExistsCalls.get() + insertFraudRecordCalls.get() + updateFraudIndicatorCalls.get()
+                + updateDetailFraudStatusCalls.get();
+    }
+
+    /** Zera só as contagens, mantendo o roteiro. */
+    public void clearCalls() {
+        fraudRecordExistsCalls.set(0);
+        insertFraudRecordCalls.set(0);
+        updateFraudIndicatorCalls.set(0);
+        updateDetailFraudStatusCalls.set(0);
+    }
+
+    /** Limpa o roteiro e as contagens; chamado antes de cada teste. */
+    public void reset() {
+        failNextInsertFraudRecord.set(false);
+        failNextUpdateFraudIndicator.set(false);
+        failNextUpdateDetailFraudStatus.set(false);
+        clearCalls();
+    }
+
+    private static RuntimeException scriptedFailure(String cardNumber) {
+        String message = cardNumber == null ? SCRIPTED_FAILURE_MESSAGE
+                : SCRIPTED_FAILURE_MESSAGE + " do cartão " + cardNumber;
+        return new CannotAcquireLockException(message, new SQLException(message, SCRIPTED_SQL_STATE));
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/service/PendingAuthorizationDetailReader.java
-(does not exist yet: it will be created)
+```python
+// Feature: 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela
+package com.example.demo.service;
+
+import com.example.demo.entity.PendingAuthorizationDetail;
+import java.time.LocalDate;
+import java.util.Optional;
+
+/**
+ * Porta de leitura do Detalhe de autorização pendente (ENT-1, tabela {@code pending_authorization_detail}) do detalhe
+ * da autorização (plano, D-5 e D-6). O adaptador é {@code JpaPendingAuthorizationDetailReader} (bean
+ * {@code jpaPendingAuthorizationDetailReader}); os testes o trocam por um substituto que pode falhar (D-12).
+ *
+ * <p>Só leitura, sem bloqueio e sem gravação: exibir não altera nada (AC-1). A identidade do Detalhe é a conta mais a
+ * data e a hora da autorização ({@code authorization_date}, {@code authorization_time} no formato {@code HHMMSSmmm}).
+ * "Não encontrado" é {@link Optional#empty()}; qualquer falha técnica sobe como exceção (W001, W002).
+ */
+public interface PendingAuthorizationDetailReader {
+
+    /**
+     * O Detalhe selecionado: o da conta com exatamente a data e a hora da autorização dadas.
+     *
+     * @param accountId         o ID da conta
+     * @param authorizationDate a data da autorização ({@code authorization_date})
+     * @param authorizationTime a hora da autorização, {@code HHMMSSmmm} ({@code authorization_time})
+     * @return o Detalhe; vazio se não existe para a conta
+     */
+    Optional<PendingAuthorizationDetail> findSelected(Long accountId, LocalDate authorizationDate,
+            String authorizationTime);
+
+    /**
+     * O Detalhe seguinte ao dado, da mesma conta, na ordem da lista (data e hora da autorização decrescentes): o de
+     * (data, hora) imediatamente menor (D-6).
+     *
+     * @param accountId         o ID da conta
+     * @param authorizationDate a data da autorização exibida
+     * @param authorizationTime a hora da autorização exibida, {@code HHMMSSmmm}
+     * @return o Detalhe seguinte; vazio se a autorização dada é a última da conta
+     */
+    Optional<PendingAuthorizationDetail> findNext(Long accountId, LocalDate authorizationDate,
+            String authorizationTime);
+}
+```
 
 ### api/src/main/java/com/example/demo/service/ScreenFraudMarkingWriter.java
-(does not exist yet: it will be created)
+```python
+// Feature: 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela
+package com.example.demo.service;
+
+import com.example.demo.entity.AuthorizationFraud;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+/**
+ * Porta das gravações da marcação de fraude pela tela (PF5, plano D-7). O adaptador é {@code JpaScreenFraudMarkingWriter}
+ * (bean {@code jpaScreenFraudMarkingWriter}); os testes o trocam por um substituto que pode falhar (D-12).
+ *
+ * <p>Todas as operações rodam na transação de quem chama (a unidade de trabalho de PF5): o Registro de fraude (ENT-3,
+ * {@code authorization_fraud}) e o Detalhe (ENT-1, {@code pending_authorization_detail}) mudam juntos ou nenhum muda
+ * (BR-9, NFR-1). Nenhuma operação engole exceção: qualquer falha sobe e desfaz a transação inteira.
+ */
+public interface ScreenFraudMarkingWriter {
+
+    /**
+     * Se existe Registro de fraude para a chave (cartão, timestamp da autorização), lido com bloqueio na transação
+     * corrente.
+     */
+    boolean fraudRecordExists(String cardNumber, LocalDateTime authTimestamp);
+
+    /** Insere o Registro de fraude inteiro, na transação corrente (nunca mescla um registro existente). */
+    void insertFraudRecord(AuthorizationFraud record);
+
+    /**
+     * Atualiza só o indicador de fraude e a data de relato do Registro de fraude da chave exata, na transação corrente
+     * (DEC-0006).
+     *
+     * @throws RuntimeException se a atualização falha, inclusive quando não afeta exatamente uma linha
+     */
+    void updateFraudIndicator(String cardNumber, LocalDateTime authTimestamp, String authFraud,
+            LocalDate fraudReportDate);
+
+    /**
+     * Grava só o status de fraude ({@code auth_fraud}, F ou R) e a data de relato ({@code fraud_report_date}) do
+     * Detalhe de id dado, na transação corrente.
+     *
+     * @throws RuntimeException se a gravação falha, inclusive quando não afeta exatamente uma linha
+     */
+    void updateDetailFraudStatus(Long detailId, String authFraud, LocalDate fraudReportDate);
+}
+```
 
 ### api/src/main/java/com/example/demo/repository/PendingAuthorizationDetailRepository.java
 ```python
@@ -970,84 +1369,7 @@ public interface PendingAuthorizationDetailRepository extends JpaRepository<Pend
 (does not exist yet: it will be created)
 
 ### api/src/main/java/com/example/demo/enums/ErrorLocation.java
-```python
-package com.example.demo.enums;
-
-import static com.example.demo.enums.ErrorLevel.CRITICAL;
-import static com.example.demo.enums.ErrorLevel.WARNING;
-import static com.example.demo.enums.ErrorSubsystem.APP;
-import static com.example.demo.enums.ErrorSubsystem.CICS;
-import static com.example.demo.enums.ErrorSubsystem.DB;
-import static com.example.demo.enums.ErrorSubsystem.IMS;
-import static com.example.demo.enums.ErrorSubsystem.MQ;
-
-/**
- * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
- * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
- */
-public enum ErrorLocation {
-
-    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
-    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
-    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
-    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
-    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
-    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
-
-    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
-    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
-    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
-    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
-
-    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
-    D002("D002", "FRAUD MARK WRITE FAILED", CRITICAL, DB),
-
-    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
-    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
-    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
-    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
-    I005("I005", "IMS TERM FAILED", WARNING, IMS),
-
-    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
-    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
-    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
-    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ),
-
-    // Feature 007: consulta de conta e resumo de autorizacoes (D-7); mensagem de ate 50 caracteres.
-    V001("V001", "SUMMARY VIEW XREF READ FAILED", CRITICAL, CICS),
-    V002("V002", "SUMMARY VIEW ACCT READ FAILED", CRITICAL, CICS),
-    V003("V003", "SUMMARY VIEW CUST READ FAILED", CRITICAL, CICS),
-    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB);
-
-    private final String code;
-    private final String message;
-    private final ErrorLevel level;
-    private final ErrorSubsystem subsystem;
-
-    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
-        this.code = code;
-        this.message = message;
-        this.level = level;
-        this.subsystem = subsystem;
-    }
-
-    public String getCode() {
-        return code;
-    }
-
-    public String getMessage() {
-        return message;
-    }
-
-    public ErrorLevel getLevel() {
-        return level;
-    }
-
-    public ErrorSubsystem getSubsystem() {
-        return subsystem;
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/dto/AuthorizationDetailInteractionDto.java
 (does not exist yet: it will be created)
@@ -1056,203 +1378,10 @@ public enum ErrorLocation {
 (does not exist yet: it will be created)
 
 ### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
-```python
-// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
-package com.example.demo.config;
-
-import lombok.Data;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
-
-/**
- * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
- *
- * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
- * faltar por completo.
- */
-@Data
-@Component
-@ConfigurationProperties(prefix = "authorization")
-public class AuthorizationProperties {
-
-    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
-    private long lockWaitMs = 10_000L;
-
-    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
-    private long replyValidityMs = 50_000L;
-
-    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
-    private int acceptedSize = 500;
-
-    /**
-     * Nome da fila de requisição monitorada pelo gatilho (EXT-1, D-4): o lançador verifica, sem consumir, se há
-     * solicitações nela e, havendo, inicia um ciclo com essa fila no gatilho. O ciclo só usa a fila do gatilho,
-     * nunca esta propriedade (AC-8).
-     */
-    private String requestQueue = "AUTH.REQUEST";
-
-    /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
-    private int maxConcurrentCycles = 1;
-
-    /** Intervalo, em ms, entre as verificações do gatilho (D-4); padrão 1 000. */
-    private long triggerCheckIntervalMs = 1_000L;
-
-    /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
-    private String triggerData = "";
-
-    /**
-     * Nome da fila de eventos de autorização com indicadores de fraude (EVT-1, feature 004, D-2), lida pelo
-     * {@code JmsFraudEventListener}; padrão AUTH.FRAUD.EVENT.
-     */
-    private String fraudEventQueue = "AUTH.FRAUD.EVENT";
-
-    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
-    private boolean receiverEnabled = false;
-
-    /**
-     * Endereço do menu principal da Security &amp; Navigation devolvido por PF3 e BACK_TO_MENU na consulta de conta e
-     * resumo de autorizações (feature 007, D-9); padrão {@code /menu}, a página substituta do componente web.
-     */
-    private String mainMenuUrl = "/menu";
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/resources/application.properties
-```python
-spring.application.name=demo
-
-# =================================================================
-# DATABASE CONFIGURATION
-# =================================================================
-# Update these values for your PostgreSQL database
-# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
-# spring.datasource.username=postgres
-# spring.datasource.password=adminadmin
-# spring.datasource.driver-class-name=org.postgresql.Driver
-
-# =================================================================
-# H2 DATABASE CONFIGURATION
-# =================================================================
-# Update these values for your H2 database
-spring.datasource.url=jdbc:h2:mem:testdb
-spring.datasource.driver-class-name=org.h2.Driver
-spring.h2.console.enabled=true
-
-# =================================================================
-# JPA/HIBERNATE CONFIGURATION
-# =================================================================
-# Hibernate ddl auto (validate in production, create-drop for dev/test)
-spring.jpa.hibernate.ddl-auto=validate
-# Show SQL statements in logs (set to false in production)
-spring.jpa.show-sql=true
-# Format SQL statements for better readability
-spring.jpa.properties.hibernate.format_sql=true
-# PostgreSQL dialect
-# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
-spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
-# Database platform
-# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
-spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
-
-# =================================================================
-# FLYWAY CONFIGURATION
-# =================================================================
-# Flyway migration locations
-spring.flyway.locations=classpath:db/migration
-# Create flyway_schema_history table if it doesn't exist
-spring.flyway.baseline-on-migrate=true
-# Enable flyway
-spring.flyway.enabled=true
-
-# =================================================================
-# LOGGING CONFIGURATION
-# =================================================================
-# Root logging level
-logging.level.root=INFO
-# Application specific logging
-logging.level.com.example.demo=DEBUG
-# Hibernate SQL logging
-logging.level.org.hibernate.SQL=DEBUG
-logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
-
-# =================================================================
-# SERVER CONFIGURATION
-# =================================================================
-# Server port (default is 8080)
-server.port=8080
-# Context path (optional, adds prefix to all endpoints)
-# server.servlet.context-path=/api
-
-# =================================================================
-# ACTUATOR CONFIGURATION
-# =================================================================
-# Enable all actuator endpoints
-management.endpoints.web.exposure.include=*
-# Actuator base path
-management.endpoints.web.base-path=/actuator
-# Show detailed health information
-management.endpoint.health.show-details=always
-
-# =================================================================
-# DEVELOPMENT CONFIGURATION (remove in production)
-# =================================================================
-# Enable DevTools
-spring.devtools.restart.enabled=true
-# Live reload
-spring.devtools.livereload.enabled=true
-
-# =================================================================
-# SWAGGER CONFIGURATION
-# =================================================================
-springdoc.api-docs.path=/api-docs
-springdoc.swagger-ui.path=/swagger-ui.html
-springdoc.swagger-ui.enabled=true
-springdoc.show-actuator=false
-
-# =================================================================
-# AUTHORIZATION CONFIGURATION (feature 001)
-# =================================================================
-# Time to wait for the pending authorization summary when another processing holds the lock (ms)
-authorization.lock-wait-ms=10000
-# Validity of the reply message on the reply queue; replies are non-persistent (ms)
-authorization.reply-validity-ms=50000
-# Accepted size of an inbound request, in characters
-authorization.accepted-size=500
-# Name of the request queue monitored by the trigger (feature 002): when it has requests, a cycle is started
-authorization.request-queue=AUTH.REQUEST
-# The cycle launcher and the JMS adapters do not start on their own unless enabled
-authorization.receiver-enabled=false
-
-# =================================================================
-# AUTHORIZATION CYCLE CONFIGURATION (feature 002)
-# =================================================================
-# Maximum number of cycles running at the same time on the monitored queue
-authorization.max-concurrent-cycles=1
-# Interval between the trigger checks of the monitored queue (ms)
-authorization.trigger-check-interval-ms=1000
-# Trigger data carried to the cycle (no other use); empty by default
-authorization.trigger-data=
-
-# =================================================================
-# FRAUD EVENT CONFIGURATION (feature 004)
-# =================================================================
-# Name of the queue that receives the authorization events with fraud indicators (read only when the receiver is enabled)
-authorization.fraud-event-queue=AUTH.FRAUD.EVENT
-
-# =================================================================
-# FRAUD MARKING SECURITY CONFIGURATION (feature 005)
-# =================================================================
-# JWKS of the corporate identity provider that signs the tokens of POST /api/fraud-markings (scope fraud-marking).
-# The default does not resolve (".invalid" TLD): the decoder is lazy, so the context starts without network;
-# set FRAUD_MARKING_JWK_SET_URI in the deployment.
-spring.security.oauth2.resourceserver.jwt.jwk-set-uri=${FRAUD_MARKING_JWK_SET_URI:https://identity-provider.invalid/.well-known/jwks.json}
-
-# =================================================================
-# ACCOUNT AND AUTHORIZATION SUMMARY VIEW CONFIGURATION (feature 007)
-# =================================================================
-# Address of the main menu returned by PF3 / BACK_TO_MENU; the default is the substitute page of the web component
-authorization.main-menu-url=${MAIN_MENU_URL:/menu}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/repository/JpaScreenFraudMarkingWriter.java
 (does not exist yet: it will be created)
@@ -1270,90 +1399,7 @@ authorization.main-menu-url=${MAIN_MENU_URL:/menu}
 (does not exist yet: it will be created)
 
 ### api/src/main/java/com/example/demo/config/SecurityConfig.java
-```python
-package com.example.demo.config;
-
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.security.config.Customizer;
-import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.web.AuthenticationEntryPoint;
-import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.access.AccessDeniedHandler;
-
-@Configuration
-public class SecurityConfig {
-
-    /** Path of the operation mark-authorization-fraud (feature 005). */
-    static final String FRAUD_MARKING_PATH = "/api/fraud-markings";
-
-    /** The caller's own permission for the operation: the scope "fraud-marking" of the corporate identity provider. */
-    static final String FRAUD_MARKING_SCOPE = "fraud-marking";
-
-    /** Path prefix of the operation interact-account-authorization-summary (feature 007). */
-    static final String ACCOUNT_SUMMARY_PREFIX = "/api/account-authorization-summary";
-
-    /** The caller's own permission for the account summary: the scope "account-authorization-summary" (D-8). */
-    static final String ACCOUNT_SUMMARY_SCOPE = "account-authorization-summary";
-
-    private static final String ACCOUNT_SUMMARY_UNAUTHENTICATED = "Usuário não autenticado.";
-    private static final String ACCOUNT_SUMMARY_FORBIDDEN =
-            "Usuário sem permissão para a consulta de conta e resumo de autorizações.";
-
-    @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        AuthenticationEntryPoint unauthenticated = (request, response, exception) ->
-                writeFailure(response, HttpStatus.UNAUTHORIZED, "unauthenticated",
-                        isAccountSummary(request) ? ACCOUNT_SUMMARY_UNAUTHENTICATED : "UNAUTHENTICATED CALLER");
-        AccessDeniedHandler forbidden = (request, response, exception) ->
-                writeFailure(response, HttpStatus.FORBIDDEN, "forbidden",
-                        isAccountSummary(request) ? ACCOUNT_SUMMARY_FORBIDDEN
-                                : "CALLER WITHOUT FRAUD MARKING PERMISSION");
-
-        http.csrf(AbstractHttpConfigurer::disable)
-            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .authorizeHttpRequests(auth -> auth
-                .requestMatchers(FRAUD_MARKING_PATH).hasAuthority("SCOPE_" + FRAUD_MARKING_SCOPE)
-                .requestMatchers(ACCOUNT_SUMMARY_PREFIX + "/**").hasAuthority("SCOPE_" + ACCOUNT_SUMMARY_SCOPE)
-                .anyRequest().permitAll()
-            )
-            .oauth2ResourceServer(oauth2 -> oauth2
-                .jwt(Customizer.withDefaults())
-                .authenticationEntryPoint(unauthenticated)
-                .accessDeniedHandler(forbidden)
-            )
-            .exceptionHandling(handling -> handling
-                .authenticationEntryPoint(unauthenticated)
-                .accessDeniedHandler(forbidden)
-            );
-
-        return http.build();
-    }
-
-    /** True for the account summary routes, which have their own failure texts (D-8). */
-    private static boolean isAccountSummary(HttpServletRequest request) {
-        String path = request.getRequestURI();
-        return path != null && (path.equals(ACCOUNT_SUMMARY_PREFIX) || path.startsWith(ACCOUNT_SUMMARY_PREFIX + "/"));
-    }
-
-    /** Writes the failure body {"status":"F","code":...,"message":...} as JSON. Fixed texts: nothing to escape. */
-    private static void writeFailure(HttpServletResponse response, HttpStatus status, String code, String message)
-            throws IOException {
-        response.setStatus(status.value());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write("{\"status\":\"F\",\"code\":\"" + code + "\",\"message\":\"" + message + "\"}");
-    }
-}
-```
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### web/src/types/authorization-detail.ts
 (does not exist yet: it will be created)
