@@ -15,6 +15,14 @@
     "subject": "c2454064-04b1-493c-a439-1fac2061bece",
     "email": "aprovador@gft.com"
   },
+  "delivery": {
+    "sha256": "73d9e35f3980db07d1ceb8457683cf5df8558683a15d0d198ce220e1e41f688b",
+    "by": "administrator",
+    "via": "sso",
+    "at": "2026-12-05T10:16:01+00:00",
+    "subject": "3816e004-9e2d-4e1c-93ae-5346ed961e3d",
+    "email": "administrator@gft.com"
+  },
   "history": [
     {
       "gate": "spec",
@@ -33,6 +41,15 @@
       "at": "2026-12-05T01:22:19+00:00",
       "subject": "c2454064-04b1-493c-a439-1fac2061bece",
       "email": "aprovador@gft.com"
+    },
+    {
+      "gate": "delivery",
+      "sha256": "73d9e35f3980db07d1ceb8457683cf5df8558683a15d0d198ce220e1e41f688b",
+      "by": "administrator",
+      "via": "sso",
+      "at": "2026-12-05T10:16:01+00:00",
+      "subject": "3816e004-9e2d-4e1c-93ae-5346ed961e3d",
+      "email": "administrator@gft.com"
     }
   ]
 }
