@@ -68,7 +68,7 @@ A entrega depende da funcionalidade 008 (lista paginada), que deve ser entregue 
   - a navegação para a lista de D-10;
   - um único W001, W002 ou W003 por falha técnica, gravado depois do *rollback*, com a chave `<conta>|<chave>`, a operação e as classes da exceção, sem cartão e sem mensagem (plano, "Data model").
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24 — component: api — files: api/src/main/java/com/example/demo/service/AuthorizationDetailService.java — depends on: T-02, T-03, T-05
-- [ ] **T-07** Expor a operação `interact-authorization-detail` (`POST /api/authorization-detail/interactions`, API-1) no `AuthorizationDetailController`:
+- [x] **T-07** Expor a operação `interact-authorization-detail` (`POST /api/authorization-detail/interactions`, API-1) no `AuthorizationDetailController`:
   - informa ao serviço se a autenticação tem `SCOPE_fraud-marking`;
   - devolve o status HTTP do resultado com a forma `AuthorizationDetailScreen`.
 
