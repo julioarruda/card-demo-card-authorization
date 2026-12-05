@@ -1423,22 +1423,22 @@ public interface PendingAuthorizationSummaryReader {
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/repository/JpaPendingAuthorizationSummaryReader.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/ErrorLocation.java
 (omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/SummaryScreenAction.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/SummaryScreenOutcome.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/dto/AuthorizationSummaryInteractionDto.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/dto/AuthorizationSummaryScreenDto.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
 (omitted: exceeds the context cap; read the file if you need it)
