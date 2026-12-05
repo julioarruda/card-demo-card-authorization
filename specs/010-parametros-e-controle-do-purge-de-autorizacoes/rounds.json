@@ -89,6 +89,7 @@
     ],
     "reason": "A revisão encontrou (R-1, médio) que o indicador de debug efetivo está guardado como boolean, e não como a string \"Y\"/\"N\" definida no contrato aprovado. Para corrigir não é preciso mudar a spec nem o contrato: basta alinhar o código a eles. Por isso a correção fica com as tarefas donas dos arquivos citados. A T-02 muda o DTO e mantém um isDebug() derivado, para não quebrar o serviço nem os testes. A T-04 faz o resolver devolver \"Y\" só para \"Y\" exato e \"N\" em qualquer outro caso.",
     "stopped": null,
-    "cost_usd": 0.0879
+    "cost_usd": 0.0879,
+    "outcome": "fixed"
   }
 ]

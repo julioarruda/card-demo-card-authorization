@@ -12,11 +12,11 @@
           "fix": "Guardar em PurgeParametersDto o debug como String com valor \"Y\" ou \"N\". O resolver devolve \"Y\" só quando o valor informado é exatamente \"Y\" e \"N\" em qualquer outro caso. Se for útil, manter um `isDebug()` derivado (`\"Y\".equals(debug)`) para AuthorizationPurgeService.trace e ajustar os testes que comparam o valor efetivo.",
           "origin": "change",
           "pattern": false,
-          "status": "open",
+          "status": "resolved",
           "first_round": 1,
           "last_round": 1,
-          "resolved_round": null,
-          "resolution": "",
+          "resolved_round": 2,
+          "resolution": "api/src/main/java/com/example/demo/dto/PurgeParametersDto.java:25 agora declara `private String debug = \"N\";`, e as linhas 34-37 trazem `isDebug()` derivado de \"Y\".equals(debug), com @JsonIgnore. api/src/main/java/com/example/demo/service/PurgeParametersResolver.java:38 devolve `\"Y\".equals(debug) ? \"Y\" : \"N\"`. api/src/main/java/com/example/demo/service/AuthorizationPurgeService.java:220 usa parameters.isDebug().",
           "needs_person": false
         },
         {
@@ -31,7 +31,7 @@
           "pattern": false,
           "status": "open",
           "first_round": 1,
-          "last_round": 1,
+          "last_round": 2,
           "resolved_round": null,
           "resolution": "",
           "needs_person": false
@@ -50,6 +50,18 @@
           ],
           "resolved": [],
           "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-05T19:40:28+00:00",
+          "commit": "041952a8b839198851843375554bf74ae8a7733e",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [
+            "R-1"
+          ],
+          "incremental": true
         }
       ]
     }
