@@ -1,10 +1,11 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "012-totalizacao-de-pagamentos-por-chave",
-  "graph_commit": "fa66b79f1aafacabab55e4d5dc0a62a978e211efb7cf5731c3bf9303fa5c3c3e",
+  "graph_commit": "b0b697cec75c8d1330f55bc65773b5e2b385679bf8f8448484418e06d5e6c3d0",
   "documents": {
+    "answers.md": "acc1f13a6684f0a28eca12e7d9a8f2bc56d92994560065cca029916873c18989",
     "request.md": "6b230964255ceab9fc49708c6ed2e51a40283f04e7b99928a94233f0a5255d2c",
-    "spec.md": "eb778ab36280eadf5647f1498ab419a8ef237fd4c31bd174a3e07f950ade4100"
+    "spec.md": "cbff6455ee812dbc50fb1e572010d873b6fe4f1096a5989f4730d53e2e37ddb0"
   },
   "approvals": []
 }
