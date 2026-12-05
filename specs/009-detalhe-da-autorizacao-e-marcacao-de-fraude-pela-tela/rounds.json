@@ -92,6 +92,7 @@
     ],
     "reason": "A revisão de código encontrou um único problema, de severidade alta, e ele está só na tela de T-09. Quando o endereço traz apenas um dos dois parâmetros da seleção, a tela descarta o que veio. Assim o pedido chega ao api sem conta e sem chave, e o usuário é levado à lista, quando AC-6 manda exibir a mensagem de identificação inválida. O api trata esse caso corretamente, e o serviço web já omite só os campos ausentes. Por isso basta refazer T-09 com a correção que a revisão indicou.",
     "stopped": null,
-    "cost_usd": 0.0967
+    "cost_usd": 0.0967,
+    "outcome": "fixed"
   }
 ]

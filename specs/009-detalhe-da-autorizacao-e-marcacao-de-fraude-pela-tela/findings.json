@@ -12,11 +12,11 @@
           "fix": "Em page.tsx, envie ao api cada parâmetro presente no endereço, mesmo quando o outro falta: `selection.current = { accountId: searchParams.get('account_id') ?? undefined, authorizationKey: searchParams.get('authorization_key') ?? undefined };`. Assim o api decide entre AC-5 (os dois ausentes), que leva à lista, e AC-6 (só um presente ou um deles inválido), que exibe a mensagem. Na verificação manual, abra /authorization-detail?account_id=12345678901 e confira que a mensagem de AC-6 aparece e que a tela não navega para a lista.",
           "origin": "change",
           "pattern": false,
-          "status": "open",
+          "status": "resolved",
           "first_round": 1,
           "last_round": 1,
-          "resolved_round": null,
-          "resolution": "",
+          "resolved_round": 2,
+          "resolution": "Em web/src/app/authorization-detail/page.tsx:69-73, a seleção agora é `{ accountId: searchParams.get('account_id') ?? undefined, authorizationKey: searchParams.get('authorization_key') ?? undefined }`, sem exigir os dois parâmetros. O tipo Selection (page.tsx:32-35) aceita os dois campos opcionais. Em web/src/services/authorizationDetailService.ts:31-32, só os campos undefined ficam fora do corpo, e o parâmetro presente é enviado. Em api AuthorizationDetailService.java:121-131, o pedido só vai para a lista quando os dois estão em branco. Com só um deles, parseSelection devolve nulo e o resultado é SELECTION_INVALID, a mensagem de AC-6. Exemplo: /authorization-detail?account_id=12345678901 agora exibe a mensagem de AC-6 em vez de navegar para a lista.",
           "needs_person": false
         }
       ],
@@ -32,6 +32,18 @@
           ],
           "resolved": [],
           "incremental": false
+        },
+        {
+          "number": 2,
+          "at": "2026-12-05T17:34:34+00:00",
+          "commit": "8e8016cc3ced08ed33a1c87e768cb7822ffc9d40",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [
+            "R-1"
+          ],
+          "incremental": true
         }
       ]
     }
