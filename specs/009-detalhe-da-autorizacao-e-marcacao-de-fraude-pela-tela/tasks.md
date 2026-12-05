@@ -13,7 +13,7 @@ Não há pré-requisito P-n:
 
 A entrega depende da funcionalidade 008 (lista paginada), que deve ser entregue antes desta (DEC-0179; plano, Riscos).
 
-- [ ] **T-01** Escrever os testes de aceitação de AC-1 a AC-24, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
+- [x] **T-01** Escrever os testes de aceitação de AC-1 a AC-24, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
   - Estender o `StubJwtDecoder`, só de forma aditiva, com o token `ACCOUNT_SUMMARY_FRAUD_MARKING_TOKEN` e os escopos `account-authorization-summary fraud-marking`.
   - Criar os substitutos `ScriptedPendingAuthorizationDetailReader` e `ScriptedScreenFraudMarkingWriter` (D-12):
     - delegam pelo nome do bean (`jpaPendingAuthorizationDetailReader`, `jpaScreenFraudMarkingWriter`);

@@ -627,18 +627,6 @@ A person decided that this feature replaces these elements of other features. Th
 
 `contracts.yaml`, approved with the plan: build to it. Each operation's method, path, request, statuses and error codes, each shape's fields and types and each table's columns are what the delivery is checked against; a departure is a finding, and a change goes through the plan.
 
-It has problems (the plan cannot be approved until they are fixed):
-- The table pending_authorization_detail's column transaction_id carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column transaction_amount carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column match_status carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column auth_type carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column message_type carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column message_source carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column processing_code carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column merchant_category_code carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column acquirer_country_code carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
-- The table pending_authorization_detail's column pos_entry_mode carries ENT-1.demais dados da autorização (usados para criar o Registro de fraude), which is not an attribute of ENT-1.
-
 ### API-1 Detalhe da autorização pendente e marcação de fraude pela tela (CPVD) (we offer it)
 - `POST /api/authorization-detail/interactions` (interact-authorization-detail): Processa uma interação do detalhe: ENTER valida a autorização selecionada e a lê; PF8 lê a seguinte da mesma conta; PF5 alterna a marcação de fraude (Registro de fraude e Detalhe juntos ou nada); PF3 e a abertura sem seleção devolvem o endereço da lista de autorizações pendentes sem ler nada; qualquer outra tecla responde Tecla inválida. A resposta tem sempre a forma da tela. Sends AuthorizationDetailInteraction. Answers 200 AuthorizationDetailScreen, 401 AuthorizationDetailScreen, 403 AuthorizationDetailScreen, 404 AuthorizationDetailScreen, 422 AuthorizationDetailScreen, 503 AuthorizationDetailScreen. Errors: authorization_selection_invalid 422, invalid_key 422, authorization_not_found 404, authorization_unavailable 503, next_authorization_unavailable 503, fraud_marking_forbidden 403, fraud_marking_failed 503, unauthenticated 401, forbidden 403. Serves AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21, AC-22, AC-23, AC-24.
 

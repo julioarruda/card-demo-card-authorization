@@ -24,6 +24,8 @@ import org.springframework.util.ClassUtils;
  *   <li>{@link #ACCOUNT_SUMMARY_TOKEN} (feature 007-consulta-de-conta-e-resumo-de-autorizacoes, D-8): usuário
  *       autenticado com o escopo {@link #ACCOUNT_SUMMARY_SCOPE}, a permissão própria da consulta de conta e resumo de
  *       autorizações (BR-10);
+ *   <li>{@link #ACCOUNT_SUMMARY_FRAUD_MARKING_TOKEN} (feature 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela,
+ *       BR-10): usuário autenticado com os dois escopos, {@link #ACCOUNT_SUMMARY_SCOPE} e {@link #FRAUD_MARKING_SCOPE};
  *   <li>qualquer outro token é inválido ({@code BadJwtException}), o que a cadeia de segurança trata como não
  *       autenticado (AC-18).
  * </ul>
@@ -60,6 +62,19 @@ public final class StubJwtDecoder implements InvocationHandler {
     /** Token fictício de um usuário da consulta de autorizações, com o escopo {@link #ACCOUNT_SUMMARY_SCOPE}. */
     public static final String ACCOUNT_SUMMARY_TOKEN = "token-ficticio-consulta-de-conta-e-resumo";
 
+    /**
+     * Os dois escopos do usuário do detalhe da autorização que pode marcar fraude (feature
+     * 009-detalhe-da-autorizacao-e-marcacao-de-fraude-pela-tela, BR-10, DEC-0178): a permissão da consulta (007) e a da
+     * marcação de fraude (005), separados por espaço, como o provedor os envia no claim {@code scope}.
+     */
+    public static final String ACCOUNT_SUMMARY_FRAUD_MARKING_SCOPES = ACCOUNT_SUMMARY_SCOPE + " " + FRAUD_MARKING_SCOPE;
+
+    /**
+     * Token fictício de um usuário da consulta de autorizações que também tem a permissão de marcação de fraude
+     * (feature 009), com os escopos {@link #ACCOUNT_SUMMARY_FRAUD_MARKING_SCOPES}.
+     */
+    public static final String ACCOUNT_SUMMARY_FRAUD_MARKING_TOKEN = "token-ficticio-consulta-e-marcacao-de-fraude";
+
     /** Um token que este decodificador não reconhece (inválido). */
     public static final String INVALID_TOKEN = "token-ficticio-invalido";
 
@@ -72,6 +87,7 @@ public final class StubJwtDecoder implements InvocationHandler {
 
     private static final String SUBJECT = "gestao-de-fraude";
     private static final String ACCOUNT_SUMMARY_SUBJECT = "usuario-ficticio-consulta-de-autorizacoes";
+    private static final String ACCOUNT_SUMMARY_FRAUD_MARKING_SUBJECT = "usuario-ficticio-consulta-e-marcacao-de-fraude";
     private static final Instant ISSUED_AT = Instant.parse("2026-01-01T00:00:00Z");
     private static final Instant EXPIRES_AT = Instant.parse("2099-12-31T23:59:59Z");
 
@@ -119,6 +135,9 @@ public final class StubJwtDecoder implements InvocationHandler {
         }
         if (ACCOUNT_SUMMARY_TOKEN.equals(token)) {
             return jwt(token, ACCOUNT_SUMMARY_SCOPE, ACCOUNT_SUMMARY_SUBJECT);
+        }
+        if (ACCOUNT_SUMMARY_FRAUD_MARKING_TOKEN.equals(token)) {
+            return jwt(token, ACCOUNT_SUMMARY_FRAUD_MARKING_SCOPES, ACCOUNT_SUMMARY_FRAUD_MARKING_SUBJECT);
         }
         throw invalidToken();
     }
