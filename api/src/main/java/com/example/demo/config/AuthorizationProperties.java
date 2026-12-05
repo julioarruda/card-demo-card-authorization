@@ -49,4 +49,10 @@ public class AuthorizationProperties {
 
     /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
     private boolean receiverEnabled = false;
+
+    /**
+     * Endereço do menu principal da Security &amp; Navigation devolvido por PF3 e BACK_TO_MENU na consulta de conta e
+     * resumo de autorizações (feature 007, D-9); padrão {@code /menu}, a página substituta do componente web.
+     */
+    private String mainMenuUrl = "/menu";
 }

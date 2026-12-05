@@ -46,7 +46,11 @@ public class StandInMasterDataClient implements MasterDataClient {
     /** Registro do cartão (ENT-9): número do cartão para o indicador de ativo. */
     private final Map<String, Boolean> cards = new ConcurrentHashMap<>();
     private final Map<Long, AccountData> accounts = new ConcurrentHashMap<>();
-    private final Map<Long, Boolean> customers = new ConcurrentHashMap<>();
+    /** Cliente (ENT-3): nome, endereço e telefone fictícios, devolvidos por {@code get-customer} (007). */
+    private final Map<Long, CustomerData> customers = new ConcurrentHashMap<>();
+
+    private record CustomerData(String name, String addressLine1, String addressLine2, String phone) {
+    }
 
     public StandInMasterDataClient() {
         seedFictitiousData();
@@ -67,6 +71,29 @@ public class StandInMasterDataClient implements MasterDataClient {
             // Sem o número do cartão na mensagem nem no log.
             LOG.warn("Falha técnica em lookup-card-xref: {}", e.getClass().getSimpleName());
             throw new MasterDataAccessException("falha técnica em lookup-card-xref", e);
+        }
+    }
+
+    /**
+     * {@code lookup-card-xref-by-account} (007, API-2): referência cruzada procurada pelo ID da conta. Com mais de
+     * um cartão na conta, devolve o de menor número, de forma determinística (plano, D-6). Os números têm 16
+     * dígitos, então a ordem do texto é a ordem numérica.
+     */
+    @Override
+    public Optional<CardXrefDto> lookupCardXrefByAccount(Long accountId) {
+        try {
+            if (accountId == null) {
+                return Optional.empty();
+            }
+            return cardXrefs.entrySet().stream()
+                    .filter(entry -> entry.getValue().accountId() == accountId)
+                    .min(Map.Entry.comparingByKey())
+                    .map(entry -> new CardXrefDto(entry.getKey(), entry.getValue().customerId(),
+                            entry.getValue().accountId()));
+        } catch (RuntimeException e) {
+            // Sem o número do cartão na mensagem nem no log.
+            LOG.warn("Falha técnica em lookup-card-xref-by-account: {}", e.getClass().getSimpleName());
+            throw new MasterDataAccessException("falha técnica em lookup-card-xref-by-account", e);
         }
     }
 
@@ -108,10 +135,16 @@ public class StandInMasterDataClient implements MasterDataClient {
     @Override
     public Optional<CustomerDto> getCustomer(Long customerId) {
         try {
-            if (customerId == null || !customers.containsKey(customerId)) {
+            if (customerId == null) {
                 return Optional.empty();
             }
-            return Optional.of(new CustomerDto(customerId));
+            CustomerData data = customers.get(customerId);
+            if (data == null) {
+                return Optional.empty();
+            }
+            // Nome, endereço e telefone são dados pessoais: nunca vão ao log (NFR-3).
+            return Optional.of(new CustomerDto(customerId, data.name(), data.addressLine1(), data.addressLine2(),
+                    data.phone()));
         } catch (RuntimeException e) {
             LOG.warn("Falha técnica em get-customer: {}", e.getClass().getSimpleName());
             throw new MasterDataAccessException("falha técnica em get-customer", e);
@@ -124,6 +157,19 @@ public class StandInMasterDataClient implements MasterDataClient {
         cards.put("9990000000000001", Boolean.TRUE);
         accounts.put(80000000001L, new AccountData("Y", new BigDecimal("500.00"), new BigDecimal("2000.00"),
                 new BigDecimal("500.00")));
-        customers.put(900000001L, Boolean.TRUE);
+        customers.put(900000001L, new CustomerData("CLIENTE FICTICIO UM", "RUA DOS TESTES 1", "BAIRRO FICTICIO SP",
+                "(11) 90000-0001"));
+
+        // Conta-base da consulta de conta e resumo (007): conta 12345678901, cliente 123456789, limites 5.000,00 e
+        // 1.000,00. Com dois cartões, a referência cruzada por conta devolve o de menor número (9999000000007001).
+        // O Resumo de autorizações pendentes não é daqui: vem da tabela local; contas sem Resumo não têm linha.
+        cardXrefs.put("9999000000007001", new XrefData(123456789L, 12345678901L));
+        cardXrefs.put("9999000000007002", new XrefData(123456789L, 12345678901L));
+        cards.put("9999000000007001", Boolean.TRUE);
+        cards.put("9999000000007002", Boolean.TRUE);
+        accounts.put(12345678901L, new AccountData("Y", new BigDecimal("1800.00"), new BigDecimal("5000.00"),
+                new BigDecimal("1000.00")));
+        customers.put(123456789L, new CustomerData("MARIA EXEMPLO", "RUA DAS FLORES 100", "CENTRO SAO PAULO SP",
+                "(11) 90000-0000"));
     }
 }

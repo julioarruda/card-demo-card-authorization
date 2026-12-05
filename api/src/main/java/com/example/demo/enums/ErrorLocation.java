@@ -38,7 +38,13 @@ public enum ErrorLocation {
     M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
     M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
     M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
-    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ);
+    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ),
+
+    // Feature 007: consulta de conta e resumo de autorizacoes (D-7); mensagem de ate 50 caracteres.
+    V001("V001", "SUMMARY VIEW XREF READ FAILED", CRITICAL, CICS),
+    V002("V002", "SUMMARY VIEW ACCT READ FAILED", CRITICAL, CICS),
+    V003("V003", "SUMMARY VIEW CUST READ FAILED", CRITICAL, CICS),
+    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB);
 
     private final String code;
     private final String message;

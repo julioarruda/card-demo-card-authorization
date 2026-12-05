@@ -1,0 +1,177 @@
+# Contratos de 007-consulta-de-conta-e-resumo-de-autorizacoes
+# A funcionalidade expõe uma operação HTTP síncrona (API-1), chamada pela tela da consulta no componente web, que
+# processa cada interação do usuário com a consulta (confirmar o ID da conta, F3, "Voltar ao menu" ou outra tecla),
+# como o legado CPVS processava a tecla de atenção. A operação exige um usuário autenticado pelo provedor de identidade
+# corporativo (token JWT) com a permissão própria da consulta (escopo account-authorization-summary).
+# Consome a Account & Card Master Data (EXT-1) pelo contrato do consumidor entregue na 001 (API-1 da 001, mesmos
+# métodos e caminhos), com uma operação nova (lookup-card-xref-by-account) e o cliente com nome, endereço e telefone.
+# Não chama a Security & Navigation (EXT-2): F3 e "Voltar ao menu" devolvem à tela o endereço do menu principal (ou do
+# seu substituto), e nenhum dado de conta é enviado a ela. Não publica nem consome eventos.
+# Só lê a tabela existente pending_authorization_summary (ENT-4, migração V1, sem mudança de esquema) e só grava a
+# tabela existente error_log (ENT-5, migração V2, sem mudança de esquema), e só nas falhas técnicas.
+format: contracts-1
+database: postgresql
+
+apis:
+  - id: API-1
+    title: "Consulta de conta e resumo de autorizações pendentes (CPVS)"
+    direction: exposed
+    realizes: [UC-1, UC-2, US-1, US-2, US-3, US-4]
+    operations:
+      - id: interact-account-authorization-summary
+        method: POST
+        path: /api/account-authorization-summary/interactions
+        summary: "Processa uma interação da consulta: ENTER valida o ID da conta e consulta referência cruzada, conta, cliente e resumo, nessa ordem; PF3 e BACK_TO_MENU devolvem o endereço do menu principal sem consultar nada; qualquer outra tecla responde Tecla inválida. A resposta tem sempre a forma da tela."
+        realizes: [AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14]
+        request: AuthorizationSummaryInteraction
+        responses: {"200": AuthorizationSummaryScreen, "404": AuthorizationSummaryScreen, "422": AuthorizationSummaryScreen, "503": AuthorizationSummaryScreen, "401": AccessError, "403": AccessError}
+        errors:
+          - {code: account_id_required, status: 422, when: "ENTER com o ID da conta ausente, vazio ou só de espaços (BR-1, AC-4); nenhuma consulta; mensagem Informe o ID da conta."}
+          - {code: account_id_not_numeric, status: 422, when: "ENTER com o ID da conta com qualquer caractere que não seja dígito, inclusive espaço ou sinal (BR-1, AC-5); nenhuma consulta; mensagem O ID da conta deve ser numérico."}
+          - {code: account_id_invalid_length, status: 422, when: "ENTER com o ID da conta só de dígitos, mas com quantidade diferente de 11 (BR-1, AC-6); nenhuma consulta; mensagem O ID da conta deve ter 11 dígitos."}
+          - {code: invalid_key, status: 422, when: "Ação diferente de ENTER, PF3 e BACK_TO_MENU, inclusive PF5, PF7, PF8 e PF12, ausente ou desconhecida (BR-9, AC-13); nenhuma consulta; mensagem Tecla inválida.; a tela mantém o ID e os dados que já exibia."}
+          - {code: account_not_found_in_xref, status: 404, when: "O ID da conta não existe na referência cruzada (BR-5, AC-7); conta, cliente e resumo não são consultados; mensagem Conta <ID> não encontrada."}
+          - {code: account_not_found, status: 404, when: "A conta da referência cruzada não é encontrada no cadastro de contas (BR-5, AC-8); cliente e resumo não são consultados; mensagem Conta <ID> não encontrada no cadastro de contas."}
+          - {code: customer_not_found, status: 404, when: "O cliente da referência cruzada não é encontrado no cadastro de clientes (BR-5, AC-9); o resumo não é consultado; mensagem Cliente <ID do cliente> não encontrado."}
+          - {code: xref_unavailable, status: 503, when: "A consulta da referência cruzada falha por motivo técnico (BR-6, AC-10); um erro crítico V001 no Registro de erro; mensagem Erro de sistema ao consultar a referência cruzada da conta <ID>. Tente novamente."}
+          - {code: account_unavailable, status: 503, when: "A consulta da conta falha por motivo técnico (BR-6, AC-10); um erro crítico V002; mensagem Erro de sistema ao consultar a conta <ID>. Tente novamente."}
+          - {code: customer_unavailable, status: 503, when: "A consulta do cliente falha por motivo técnico (BR-6, AC-10); um erro crítico V003; mensagem Erro de sistema ao consultar o cliente <ID do cliente>. Tente novamente."}
+          - {code: summary_unavailable, status: 503, when: "A consulta do Resumo de autorizações pendentes falha por motivo técnico (BR-6, AC-10); um erro crítico V004; mensagem Erro de sistema ao consultar o resumo de autorizações da conta <ID>. Tente novamente."}
+          - {code: unauthenticated, status: 401, when: "O usuário não está autenticado pelo provedor de identidade corporativo: sem token, token inválido ou expirado (BR-10, AC-14); nada é consultado."}
+          - {code: forbidden, status: 403, when: "O usuário está autenticado mas não tem a permissão própria da consulta de conta e resumo de autorizações, inclusive quando só tem permissões de outras operações (BR-10, AC-14); nada é consultado."}
+
+  - id: API-2
+    title: "Consulta de dados mestres de conta e cartão (contrato do consumidor da 001, a reconciliar com a Account & Card Master Data)"
+    direction: consumed
+    counterparty: EXT-1
+    realizes: [UC-1]
+    operations:
+      - id: lookup-card-xref-by-account
+        method: GET
+        path: /accounts/{account_id}/card-xref
+        summary: "Procura a referência cruzada pelo ID da conta (índice alternativo da conta) e devolve o ID do cliente e o número do cartão; com mais de um cartão na conta, devolve o de menor número."
+        realizes: [AC-1, AC-6, AC-7, AC-10]
+        params: {account_id: integer}
+        responses: {"200": CardXref, "404": MasterDataError}
+        errors:
+          - {code: card_xref_not_found, status: 404, when: "O ID da conta não existe na referência cruzada."}
+      - id: get-account
+        method: GET
+        path: /accounts/{account_id}
+        summary: "Obtém a conta pelo ID da conta, com o limite de crédito e o limite de crédito de saque (mesma operação da 001)."
+        realizes: [AC-1, AC-8, AC-10]
+        params: {account_id: integer}
+        responses: {"200": Account, "404": MasterDataError}
+        errors:
+          - {code: account_not_found, status: 404, when: "A conta não é encontrada no cadastro de contas."}
+      - id: get-customer
+        method: GET
+        path: /customers/{customer_id}
+        summary: "Obtém o cliente pelo ID do cliente, agora com o nome, as duas linhas do endereço e o telefone (mesma operação da 001)."
+        realizes: [AC-1, AC-9, AC-10]
+        params: {customer_id: integer}
+        responses: {"200": Customer, "404": MasterDataError}
+        errors:
+          - {code: customer_not_found, status: 404, when: "O cliente não é encontrado no cadastro de clientes."}
+
+events: []
+
+shapes:
+  AuthorizationSummaryInteraction:
+    fields:
+      - {name: action, type: string, required: true, enum: ["ENTER", "PF3", "BACK_TO_MENU", "PF1", "PF2", "PF4", "PF5", "PF6", "PF7", "PF8", "PF9", "PF10", "PF11", "PF12"], description: "ENTER confirma o ID da conta; PF3 (tecla F3) e BACK_TO_MENU (ação visível Voltar ao menu) levam ao menu principal; as demais teclas não têm função. Um valor ausente ou fora da lista também é tecla inválida (invalid_key), nunca outro erro."}
+      - {name: account_id, type: string, description: "O ID da conta exatamente como digitado, sem ajuste (pode estar em branco ou inválido); só é lido em ENTER. Validado pela BR-1 antes de qualquer consulta."}
+  AuthorizationSummaryScreen:
+    fields:
+      - {name: account_id, type: string, description: "O ID da conta como recebido no pedido, para a tela manter o campo com o valor informado (AC-7 a AC-9)."}
+      - {name: message, type: string, description: "A mensagem da tela, em português e sem códigos técnicos (NFR-6); ausente quando a consulta trouxe todos os dados com resumo."}
+      - {name: error_code, type: string, enum: ["account_id_required", "account_id_not_numeric", "account_id_invalid_length", "invalid_key", "account_not_found_in_xref", "account_not_found", "customer_not_found", "xref_unavailable", "account_unavailable", "customer_unavailable", "summary_unavailable"], description: "Código técnico do resultado, para a tela decidir o comportamento; nunca é exibido ao usuário. Ausente no sucesso, inclusive sem resumo (BR-4)."}
+      - {name: focus_field, type: string, enum: ["account_id"], description: "Campo pronto para correção: presente nos erros de entrada e de dado não encontrado (AC-4 a AC-9, NFR-6)."}
+      - {name: navigation, type: object, shape: Navigation, description: "Só em PF3 e BACK_TO_MENU: o destino da navegação (AC-12)."}
+      - {name: customer, type: object, shape: SummaryCustomer, description: "Os dados do cliente; ausente em qualquer erro (BR-5, BR-6)."}
+      - {name: account, type: object, shape: SummaryAccount, description: "O ID e os limites da Conta; ausente em qualquer erro."}
+      - {name: summary, type: object, shape: SummaryTotals, description: "Os totais do Resumo de autorizações pendentes; ausente quando não há resumo (campos em branco na tela, nunca zero, BR-4) e em qualquer erro."}
+  Navigation:
+    fields:
+      - {name: target, type: string, required: true, enum: ["main_menu"], description: "O menu principal da Security & Navigation (EXT-2) ou o seu substituto."}
+      - {name: url, type: string, required: true, description: "Endereço do menu principal, da configuração authorization.main-menu-url (padrão /menu, a página substituta do componente web); nenhum dado de conta vai no endereço."}
+  SummaryCustomer:
+    fields:
+      - {name: customer_id, type: integer, required: true, minimum: 0, maximum: 999999999, entity: ENT-3.CUSTID, description: "Exibido com 9 dígitos (NFR-1)."}
+      - {name: name, type: string, required: true, entity: ENT-3.nome}
+      - {name: address_line_1, type: string, entity: "ENT-3.endereço linha 1"}
+      - {name: address_line_2, type: string, entity: "ENT-3.endereço linha 2"}
+      - {name: phone, type: string, entity: ENT-3.telefone, description: "Como recebido da Account & Card Master Data, por exemplo (11) 90000-0000."}
+  SummaryAccount:
+    fields:
+      - {name: account_id, type: integer, required: true, minimum: 0, maximum: 99999999999, entity: ENT-1.ACCTID, description: "Exibido com 11 dígitos, zeros à esquerda incluídos."}
+      - {name: credit_limit, type: number, required: true, entity: "ENT-1.limite de crédito", description: "Decimal exato com duas casas (DEC-0048); sempre da Conta (BR-3)."}
+      - {name: cash_credit_limit, type: number, required: true, entity: "ENT-1.limite de crédito de saque", description: "Decimal exato com duas casas; sempre da Conta (BR-3)."}
+  SummaryTotals:
+    fields:
+      - {name: approved_auth_count, type: integer, required: true, minimum: 0, entity: "ENT-4.contagem de aprovadas"}
+      - {name: approved_auth_amount, type: number, required: true, entity: "ENT-4.valor aprovado", description: "Decimal exato com duas casas; sempre do Resumo (BR-3)."}
+      - {name: declined_auth_count, type: integer, required: true, minimum: 0, entity: "ENT-4.contagem de recusadas"}
+      - {name: declined_auth_amount, type: number, required: true, entity: "ENT-4.valor recusado", description: "Decimal exato com duas casas; sempre do Resumo."}
+      - {name: credit_balance, type: number, required: true, entity: "ENT-4.saldo de crédito", description: "Decimal exato com duas casas; sempre do Resumo, nunca da Conta."}
+      - {name: cash_balance, type: number, required: true, entity: "ENT-4.saldo de saque", description: "Decimal exato com duas casas; sempre do Resumo, nunca da Conta."}
+  AccessError:
+    fields:
+      - {name: status, type: string, required: true, enum: ["F"], description: "Sempre F: o pedido foi recusado (mesma forma da 005)."}
+      - {name: code, type: string, required: true, enum: ["unauthenticated", "forbidden"]}
+      - {name: message, type: string, description: "Nesta rota: Usuário não autenticado. ou Usuário sem permissão para a consulta de conta e resumo de autorizações."}
+  CardXref:
+    fields:
+      - {name: card_number, type: string, required: true, pattern: "^[0-9]{16}$", entity: "ENT-2.número do cartão", description: "Dado pessoal: nunca exibido, nunca devolvido pela API-1 e nunca registrado em log; trafega só sob TLS (DEC-0051)."}
+      - {name: customer_id, type: integer, required: true, entity: "ENT-2.ID do cliente"}
+      - {name: account_id, type: integer, required: true, entity: "ENT-2.ID da conta"}
+  Account:
+    fields:
+      - {name: account_id, type: integer, required: true, entity: ENT-1.ACCTID}
+      - {name: account_status, type: string, description: "Não usado nesta funcionalidade (fora do escopo)."}
+      - {name: current_balance, type: number, required: true, description: "Não usado nesta funcionalidade: o saldo atual não é exibido (fora do escopo)."}
+      - {name: credit_limit, type: number, required: true, entity: "ENT-1.limite de crédito"}
+      - {name: cash_credit_limit, type: number, required: true, entity: "ENT-1.limite de crédito de saque"}
+  Customer:
+    fields:
+      - {name: customer_id, type: integer, required: true, entity: ENT-3.CUSTID}
+      - {name: name, type: string, required: true, entity: ENT-3.nome}
+      - {name: address_line_1, type: string, entity: "ENT-3.endereço linha 1"}
+      - {name: address_line_2, type: string, entity: "ENT-3.endereço linha 2"}
+      - {name: phone, type: string, entity: ENT-3.telefone}
+  MasterDataError:
+    fields:
+      - {name: code, type: string, required: true}
+      - {name: message, type: string}
+
+stores:
+  - entity: ENT-4
+    table: pending_authorization_summary
+    source: api/src/main/resources/db/migration/V1__Create_pending_authorization_tables.sql
+    columns:
+      - {name: account_id, type: bigint, primary_key: true, attribute: "ID da conta"}
+      - {name: customer_id, type: bigint, nullable: false}
+      - {name: credit_limit, type: "numeric(12,2)", nullable: false}
+      - {name: cash_limit, type: "numeric(12,2)", nullable: false}
+      - {name: credit_balance, type: "numeric(15,2)", nullable: false, attribute: "saldo de crédito"}
+      - {name: cash_balance, type: "numeric(15,2)", nullable: false, attribute: "saldo de saque"}
+      - {name: approved_auth_count, type: integer, nullable: false, attribute: "contagem de aprovadas"}
+      - {name: approved_auth_amount, type: "numeric(15,2)", nullable: false, attribute: "valor aprovado"}
+      - {name: declined_auth_count, type: integer, nullable: false, attribute: "contagem de recusadas"}
+      - {name: declined_auth_amount, type: "numeric(15,2)", nullable: false, attribute: "valor recusado"}
+  - entity: ENT-5
+    table: error_log
+    source: api/src/main/resources/db/migration/V2__Create_error_log_table.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: log_date, type: date, nullable: false, attribute: data}
+      - {name: log_time, type: "char(9)", nullable: false, attribute: hora}
+      - {name: program_id, type: "varchar(8)", nullable: false}
+      - {name: transaction_id, type: "varchar(4)", nullable: false}
+      - {name: location_code, type: "char(4)", nullable: false}
+      - {name: level, type: "varchar(8)", nullable: false, attribute: "nível"}
+      - {name: subsystem, type: "varchar(4)", nullable: false}
+      - {name: error_code_1, type: "varchar(100)", nullable: true}
+      - {name: error_code_2, type: "varchar(100)", nullable: true}
+      - {name: message, type: "varchar(50)", nullable: false, attribute: mensagem}
+      - {name: event_key, type: "varchar(500)", nullable: true, attribute: "chave do evento"}
