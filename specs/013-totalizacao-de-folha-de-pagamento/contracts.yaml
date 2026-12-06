@@ -1,0 +1,70 @@
+# Contratos de 013-totalizacao-de-folha-de-pagamento
+# A totalização de folha é uma execução em lote do componente api, sem interação com usuário (UC-1, DEC-0210): não
+# expõe nem consome API, não publica nem consome eventos e não troca dados com outro sistema (NFR-2). É disparada ao
+# iniciar a aplicação com o perfil Spring "payroll-totals", sem parâmetros. O código de retorno do processo é 0 no fim
+# normal (inclusive com registro recusado, BR-9, ou com falha na gravação de uma chave, BR-10) e 16 quando a leitura de
+# um registro de entrada falha (BR-10, DEC-0022).
+# Quatro tabelas novas, criadas pela migração V5 (tarefa T-02): payroll_input_record (ENT-1) e payroll_input_entry
+# (ENT-2), só lidas; payroll_summary (ENT-3) e payroll_detail (ENT-4), substituídas por chave numa única transação
+# (NFR-1, BR-8). error_log (ENT-5) já existe e recebe uma linha por recusa ou falha.
+format: contracts-1
+database: postgresql
+
+apis: []
+
+events: []
+
+shapes: {}
+
+stores:
+  - entity: ENT-1
+    table: payroll_input_record
+    columns:
+      - {name: id, type: bigint, primary_key: true, description: "Chave técnica (identidade gerada). A ordem crescente de id é a ordem da entrada (UC-1, passo 2). Dois registros podem ter a mesma chave (AC-19, BR-8)."}
+      - {name: payment_key, type: "varchar(50)", nullable: false, attribute: PAYMENTKEY, description: "Dado pessoal (NFR-3). Guardada como veio, sem completar nem cortar (BR-1). Cabe mais de 14 caracteres para a recusa da BR-1 acontecer na totalização (AC-9)."}
+      - {name: regular_hours, type: "numeric(12,2)", nullable: false, attribute: "horas regulares", description: "Sem restrição de sinal nem de faixa (Out of scope)."}
+      - {name: overtime_hours, type: "numeric(12,2)", nullable: false, attribute: "horas extras", description: "Sem restrição de sinal nem de faixa (Out of scope)."}
+  - entity: ENT-2
+    table: payroll_input_entry
+    columns:
+      - {name: input_record_id, type: bigint, primary_key: true, nullable: false, attribute: "registro de entrada", references: payroll_input_record.id}
+      - {name: position, type: integer, primary_key: true, nullable: false, attribute: "posição", description: "Ordem do lançamento na entrada; os detalhes seguem a ordem crescente de position (BR-7)."}
+      - {name: payment_type, type: "varchar(50)", nullable: false, attribute: "tipo de pagamento", description: "Qualquer texto; os nove tipos da tabela estática são comparados exatamente como escritos na spec (BR-7, DEC-0211)."}
+      - {name: amount, type: "numeric(12,2)", nullable: false, attribute: valor, description: "Pode ser zero ou negativo (BR-5, DEC-0213)."}
+  - entity: ENT-3
+    table: payroll_summary
+    columns:
+      - {name: payment_key, type: "varchar(14)", primary_key: true, description: "Identidade do Resumo: a PAYMENTKEY de até 14 caracteres, exatamente como veio; um resumo por chave (BR-8). Dado pessoal (NFR-3)."}
+      - {name: employee_id, type: "varchar(8)", nullable: false, attribute: "ID do funcionário", description: "Os 8 primeiros caracteres da chave, sem transformação (BR-2). Dado pessoal (NFR-3)."}
+      - {name: pay_period, type: "varchar(6)", nullable: false, attribute: "período de pagamento", description: "Os 6 últimos caracteres da chave, sem transformação (BR-2)."}
+      - {name: gross_pay, type: "numeric(31,2)", nullable: false, attribute: "pagamento bruto", description: "Soma de salário, bônus, hora extra e adicional (BR-3); sem restrição de sinal."}
+      - {name: taxes_withheld, type: "numeric(31,2)", nullable: false, attribute: "impostos retidos", description: "Soma dos quatro impostos (BR-4); sem restrição de sinal."}
+      - {name: deductions, type: "numeric(31,2)", nullable: false, attribute: "deduções", description: "Soma dos lançamentos do tipo dedução (BR-5); sem restrição de sinal."}
+      - {name: net_pay, type: "numeric(31,2)", nullable: false, attribute: "pagamento líquido", description: "Bruto menos impostos menos deduções; pode ser negativo (BR-5)."}
+      - {name: hours_worked, type: "numeric(13,2)", nullable: false, attribute: "horas trabalhadas", description: "Regulares mais extras, limitado a 999.99 e cortado em 2 casas sem arredondar (BR-6). Sem limite inferior: a spec só limita acima."}
+  - entity: ENT-4
+    table: payroll_detail
+    columns:
+      - {name: payment_key, type: "varchar(14)", primary_key: true, nullable: false, attribute: resumo, references: payroll_summary.payment_key, description: "O resumo ao qual o detalhe pertence. Dado pessoal (NFR-3)."}
+      - {name: line_number, type: "char(3)", primary_key: true, nullable: false, attribute: "número da linha", description: "De 001 a 999, somando 1 a cada detalhe na ordem da entrada (BR-7)."}
+      - {name: employee_id, type: "varchar(8)", nullable: false, attribute: "ID do funcionário", description: "O mesmo do resumo (BR-7). Dado pessoal (NFR-3)."}
+      - {name: pay_period, type: "varchar(6)", nullable: false, attribute: "período de pagamento", description: "O mesmo do resumo (BR-7)."}
+      - {name: payment_type, type: "varchar(50)", nullable: false, attribute: "tipo de pagamento", description: "Copiado do lançamento sem alteração (BR-7)."}
+      - {name: amount, type: "numeric(12,2)", nullable: false, attribute: valor, description: "Copiado do lançamento sem alteração, inclusive zero ou negativo (BR-7)."}
+      - {name: description, type: "varchar(50)", nullable: true, attribute: "descrição", description: "O nome do tipo na tabela estática; nulo (em branco) para tipo fora da tabela (BR-7, AC-18)."}
+  - entity: ENT-5
+    table: error_log
+    source: api/src/main/resources/db/migration/V2__Create_error_log_table.sql
+    columns:
+      - {name: id, type: bigint, primary_key: true}
+      - {name: log_date, type: date, nullable: false}
+      - {name: log_time, type: "char(9)", nullable: false}
+      - {name: program_id, type: "varchar(8)", nullable: false, description: "O de ErrorLogService, sem mudança."}
+      - {name: transaction_id, type: "varchar(4)", nullable: false, description: "O de ErrorLogService, sem mudança."}
+      - {name: location_code, type: "char(4)", nullable: false, description: "F001 falha de leitura; F002 falha de gravação de uma chave; F003 chave com mais de 14 caracteres; F004 registro com mais de 999 lançamentos."}
+      - {name: level, type: "varchar(8)", nullable: false, description: "CRITICAL em F001 a F004."}
+      - {name: subsystem, type: "varchar(4)", nullable: false, description: "DB em F001 e F002; APP em F003 e F004."}
+      - {name: error_code_1, type: "varchar(100)", nullable: true, attribute: "descrição técnica da falha", description: "Em F001 e F002: SQLState da primeira SQLException da cadeia e os nomes simples das classes; nunca a mensagem da exceção, a chave nem os valores (NFR-3). Vazio em F003 e F004."}
+      - {name: error_code_2, type: "varchar(100)", nullable: true, attribute: "total de registros lidos", description: "records_read=<n> em F001; vazio nos demais."}
+      - {name: message, type: "varchar(50)", nullable: false, attribute: mensagem}
+      - {name: event_key, type: "varchar(500)", nullable: true, description: "Sempre vazio em F001 a F004: a chave nunca é registrada (NFR-3)."}
