@@ -1420,125 +1420,115 @@ public class PayrollDetailId implements Serializable {
 ```
 
 ### api/src/main/java/com/example/demo/repository/PayrollInputRecordRepository.java
-(does not exist yet: it will be created)
-
-### api/src/main/java/com/example/demo/repository/PayrollInputEntryRepository.java
-(does not exist yet: it will be created)
-
-### api/src/main/java/com/example/demo/repository/PayrollSummaryRepository.java
-(does not exist yet: it will be created)
-
-### api/src/main/java/com/example/demo/repository/PayrollDetailRepository.java
-(does not exist yet: it will be created)
-
-### api/src/main/java/com/example/demo/repository/JpaPayrollTotalsStore.java
-(does not exist yet: it will be created)
-
-### api/src/main/java/com/example/demo/enums/ErrorLocation.java
 ```python
-package com.example.demo.enums;
+// Feature: 013-totalizacao-de-folha-de-pagamento
+package com.example.demo.repository;
 
-import static com.example.demo.enums.ErrorLevel.CRITICAL;
-import static com.example.demo.enums.ErrorLevel.INFO;
-import static com.example.demo.enums.ErrorLevel.WARNING;
-import static com.example.demo.enums.ErrorSubsystem.APP;
-import static com.example.demo.enums.ErrorSubsystem.CICS;
-import static com.example.demo.enums.ErrorSubsystem.DB;
-import static com.example.demo.enums.ErrorSubsystem.IMS;
-import static com.example.demo.enums.ErrorSubsystem.MQ;
+import com.example.demo.dto.PayrollInputRecordDto;
+import com.example.demo.entity.PayrollInputRecord;
+import java.util.List;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
 
 /**
- * Catalogo de codigos de localizacao do registro de erro (NFR-5): codigo, mensagem literal, nivel e
- * subsistema. Nao ha M002 (fora do escopo, DEC-0114 e DEC-0119).
+ * Leitura dos Registros de entrada de folha (ENT-1, tabela {@code payroll_input_record}) para a totalização (013, D-4).
+ * Só leitura: a totalização nunca grava nessa tabela.
  */
-public enum ErrorLocation {
+@Repository
+public interface PayrollInputRecordRepository extends JpaRepository<PayrollInputRecord, Long> {
 
-    A001("A001", "CARD NOT FOUND IN XREF", WARNING, APP),
-    A002("A002", "ACCT NOT FOUND IN XREF", WARNING, APP),
-    A003("A003", "CUST NOT FOUND IN XREF", WARNING, APP),
-    A004("A004", "INVALID AUTH REQUEST", WARNING, APP),
-    A005("A005", "CARD NOT FOUND IN MASTER", WARNING, APP),
-    A006("A006", "FRAUD EVENT REJECTED", WARNING, APP),
-
-    C001("C001", "FAILED TO READ XREF FILE", CRITICAL, CICS),
-    C002("C002", "FAILED TO READ ACCT FILE", CRITICAL, CICS),
-    C003("C003", "FAILED TO READ CUST FILE", CRITICAL, CICS),
-    C004("C004", "FAILED TO READ CARD FILE", CRITICAL, CICS),
-
-    D001("D001", "FRAUD RECORD WRITE FAILED", CRITICAL, DB),
-    D002("D002", "FRAUD MARK WRITE FAILED", CRITICAL, DB),
-
-    I001("I001", "IMS SCHD FAILED", CRITICAL, IMS),
-    I002("I002", "IMS GET SUMMARY FAILED", CRITICAL, IMS),
-    I003("I003", "IMS UPDATE SUMRY FAILED", CRITICAL, IMS),
-    I004("I004", "IMS INSERT DETL FAILED", CRITICAL, IMS),
-    I005("I005", "IMS TERM FAILED", WARNING, IMS),
-
-    M001("M001", "REQ MQ OPEN ERROR", CRITICAL, MQ),
-    M003("M003", "FAILED TO READ REQUEST MQ", CRITICAL, MQ),
-    M004("M004", "FAILED TO PUT ON REPLY MQ", CRITICAL, MQ),
-    M005("M005", "FAILED TO CLOSE REQUEST MQ", WARNING, MQ),
-
-    // Feature 007: consulta de conta e resumo de autorizacoes (D-7); mensagem de ate 50 caracteres.
-    V001("V001", "SUMMARY VIEW XREF READ FAILED", CRITICAL, CICS),
-    V002("V002", "SUMMARY VIEW ACCT READ FAILED", CRITICAL, CICS),
-    V003("V003", "SUMMARY VIEW CUST READ FAILED", CRITICAL, CICS),
-    V004("V004", "SUMMARY VIEW AUTH SUMMARY FAILED", CRITICAL, DB),
-
-    // Feature 009: detalhe da autorizacao e marcacao de fraude pela tela; mensagem de ate 50 caracteres.
-    W001("W001", "AUTH DETAIL VIEW READ FAILED", CRITICAL, DB),
-    W002("W002", "AUTH DETAIL NEXT READ FAILED", CRITICAL, DB),
-    W003("W003", "AUTH DETAIL FRAUD MARK FAILED", CRITICAL, DB),
-
-    // Feature 011: purge das autorizacoes expiradas (plano, "Data model"); mensagem de ate 50 caracteres.
-    P001("P001", "PURGE SUMMARY READ FAILED", CRITICAL, DB),
-    P002("P002", "PURGE DETAIL READ FAILED", CRITICAL, DB),
-    P003("P003", "PURGE DETAIL DELETE FAILED", CRITICAL, DB),
-    P004("P004", "PURGE SUMMARY UPDATE FAILED", CRITICAL, DB),
-    P005("P005", "PURGE SUMMARY DELETE FAILED", CRITICAL, DB),
-    P006("P006", "PURGE COMMIT FAILED", CRITICAL, DB),
-    P007("P007", "PURGE COMMIT PROGRESS", INFO, APP),
-    P008("P008", "CBPAUP0C ABENDING", INFO, APP),
-
-    // Feature 012: totalizacao de pagamentos por chave (plano, "Data model"); mensagem de ate 50 caracteres.
-    T001("T001", "PAYMENT RECORD READ FAILED", CRITICAL, DB),
-    T002("T002", "PAYMENT TOTALS WRITE FAILED", CRITICAL, DB),
-
-    // Feature 013: totalizacao de folha de pagamento (plano, "Data model"); mensagem de ate 50 caracteres.
-    F001("F001", "PAYROLL INPUT READ FAILED", CRITICAL, DB),
-    F002("F002", "PAYROLL SUMMARY WRITE FAILED", CRITICAL, DB),
-    F003("F003", "PAYROLL KEY LONGER THAN 14", CRITICAL, APP),
-    F004("F004", "PAYROLL RECORD OVER 999 ENTRIES", CRITICAL, APP);
-
-    private final String code;
-    private final String message;
-    private final ErrorLevel level;
-    private final ErrorSubsystem subsystem;
-
-    ErrorLocation(String code, String message, ErrorLevel level, ErrorSubsystem subsystem) {
-        this.code = code;
-        this.message = message;
-        this.level = level;
-        this.subsystem = subsystem;
-    }
-
-    public String getCode() {
-        return code;
-    }
-
-    public String getMessage() {
-        return message;
-    }
-
-    public ErrorLevel getLevel() {
-        return level;
-    }
-
-    public ErrorSubsystem getSubsystem() {
-        return subsystem;
-    }
+    /**
+     * Os registros com {@code id} maior que o dado, em {@code id} crescente, projetados em
+     * {@link PayrollInputRecordDto} (fora do contexto de persistência). Chamar com {@code Limit.of(1)} para obter o
+     * próximo registro; para o primeiro de todos, {@code afterId = Long.MIN_VALUE}.
+     */
+    @Query("select new com.example.demo.dto.PayrollInputRecordDto(r.id, r.paymentKey, r.regularHours,"
+            + " r.overtimeHours) from PayrollInputRecord r where r.id > :afterId order by r.id asc")
+    List<PayrollInputRecordDto> findNextAfter(@Param("afterId") Long afterId, Limit limit);
 }
 ```
+
+### api/src/main/java/com/example/demo/repository/PayrollInputEntryRepository.java
+```python
+// Feature: 013-totalizacao-de-folha-de-pagamento
+package com.example.demo.repository;
+
+import com.example.demo.dto.PayrollInputEntryDto;
+import com.example.demo.entity.PayrollInputEntry;
+import com.example.demo.entity.PayrollInputEntryId;
+import java.util.List;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Leitura dos Lançamentos de entrada (ENT-2, tabela {@code payroll_input_entry}) para a totalização (013, D-4). Só
+ * leitura: a totalização nunca grava nessa tabela.
+ */
+@Repository
+public interface PayrollInputEntryRepository extends JpaRepository<PayrollInputEntry, PayrollInputEntryId> {
+
+    /**
+     * Os lançamentos do registro de entrada, em {@code position} crescente, projetados em
+     * {@link PayrollInputEntryDto} (fora do contexto de persistência), em no máximo o número de linhas do
+     * {@code limit}.
+     */
+    @Query("select new com.example.demo.dto.PayrollInputEntryDto(e.position, e.paymentType, e.amount)"
+            + " from PayrollInputEntry e where e.inputRecordId = :inputRecordId order by e.position asc")
+    List<PayrollInputEntryDto> findByInputRecord(@Param("inputRecordId") Long inputRecordId, Limit limit);
+}
+```
+
+### api/src/main/java/com/example/demo/repository/PayrollSummaryRepository.java
+```python
+// Feature: 013-totalizacao-de-folha-de-pagamento
+package com.example.demo.repository;
+
+import com.example.demo.entity.PayrollSummary;
+import java.math.BigDecimal;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Escrita dos Resumos de folha (ENT-3, tabela {@code payroll_summary}) pela totalização (013, D-4). Os comandos não
+ * leem o resumo existente e não passam pelo contexto de persistência.
+ */
+@Repository
+public interface PayrollSummaryRepository extends JpaRepository<PayrollSummary, String> {
+
+    /** Apaga o resumo da chave, num {@code DELETE}. Devolve as linhas afetadas (0 ou 1). */
+    @Modifying
+    @Query("delete from PayrollSummary s where s.paymentKey = :paymentKey")
+    int deleteByPaymentKey(@Param("paymentKey") String paymentKey);
+
+    /** Cria o resumo da chave, num {@code INSERT} nativo. Devolve as linhas afetadas. */
+    @Modifying
+    @Query(value = "insert into payroll_summary (payment_key, employee_id, pay_period, gross_pay, taxes_withheld,"
+            + " deductions, net_pay, hours_worked) values (:paymentKey, :employeeId, :payPeriod, :grossPay,"
+            + " :taxesWithheld, :deductions, :netPay, :hoursWorked)", nativeQuery = true)
+    int insertSummary(@Param("paymentKey") String paymentKey, @Param("employeeId") String employeeId,
+            @Param("payPeriod") String payPeriod, @Param("grossPay") BigDecimal grossPay,
+            @Param("taxesWithheld") BigDecimal taxesWithheld, @Param("deductions") BigDecimal deductions,
+            @Param("netPay") BigDecimal netPay, @Param("hoursWorked") BigDecimal hoursWorked);
+}
+```
+
+### api/src/main/java/com/example/demo/repository/PayrollDetailRepository.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/java/com/example/demo/repository/JpaPayrollTotalsStore.java
+(omitted: exceeds the context cap; read the file if you need it)
+
+### api/src/main/java/com/example/demo/enums/ErrorLocation.java
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/enums/PayrollPaymentType.java
 (omitted: exceeds the context cap; read the file if you need it)

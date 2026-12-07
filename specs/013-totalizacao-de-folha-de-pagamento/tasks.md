@@ -66,7 +66,7 @@ Não há pré-requisito P-n:
     - categoria `GROSS_PAY`, `TAX` ou `DEDUCTION`.
   - Criar `fromName(String)` com comparação exata, que devolve `Optional.empty()` para tipo fora da tabela.
   - covers: AC-1, AC-2, AC-3, AC-10, AC-18 — component: api — files: api/src/main/java/com/example/demo/enums/PayrollPaymentType.java — depends on: T-01
-- [ ] **T-06** Implementar `PayrollTotalsService.run` (D-3, D-6).
+- [x] **T-06** Implementar `PayrollTotalsService.run` (D-3, D-6).
   - Para cada registro, em `id` crescente:
     1. Ler numa transação `readOnly` (`TransactionTemplate`) o registro e, se a chave tem até 14 code points, até 1.000 lançamentos.
     2. Contar o registro como lido.
