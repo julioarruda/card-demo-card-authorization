@@ -1,0 +1,60 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-07T09:15:39+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "44b251ae167f92e8",
+    "reason": "T-01 vai para o tester na classe deep, porque é o arquivo de testes de aceitação e porque define a porta e os DTOs de que as outras tarefas dependem. Os esquemas, as entidades e o acesso a dados (T-02, T-03) vão para o especialista em dados. As tarefas de serviço e de lote vão para o back-end: o enum de erros e a tabela de tipos (T-04, T-05) na classe fast, e T-06, que tem as regras sutis de code points, arredondamento e transações, na classe deep. As ondas seguem as dependências: T-01; depois T-02, T-04, T-05 e T-07 em paralelo; depois T-03; e por fim T-06. T-08 ficou de fora porque não tem arquivos.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Primeira linha do teste: `// Feature: 013-totalizacao-de-folha-de-pagamento`, e o slug no Javadoc da classe. Cubra de AC-1 a AC-19, cada teste citando o seu AC. A porta `PayrollTotalsStore` e os quatro DTOs são o contrato de T-03 e T-06: siga exatamente as assinaturas do plano (`readNextRecord`, `readEntries` com `limit`, `replaceSummary`). Nos DTOs, deixe a chave e o ID do funcionário fora do `toString`. `ScriptedPayrollTotalsStore` é `@Primary`, delega ao bean com o nome `jpaPayrollTotalsStore` e falha uma única vez quando roteirizado. Na falha de `readNextRecord`, ele não chega ao banco. Na de `replaceSummary`, ele lança depois de delegar. A exceção é uma `DataAccessResourceFailureException` com `SQLException` como causa, com uma chave e um valor fictícios no texto, para os ACs que verificam que eles não vazam. O substituto conta as chamadas, guarda o maior `limit` e guarda a ordem das chaves. Em `PayrollTotalsService`, só `run()` lançando `UnsupportedOperationException` e as constantes do plano, sem comportamento. Rode `python -m adlc tests api`: os testes novos devem falhar e os de 001 a 012 devem continuar passando.",
+        "class": "deep"
+      },
+      {
+        "task": "T-02",
+        "agent": "data",
+        "wave": 2,
+        "instruction": "V5 com SQL aceito pelo H2 e pelo PostgreSQL, sem `CHECK`. Todas as colunas são `NOT NULL`, menos `payroll_detail.description`. A chave é `VARCHAR(50)` em `payroll_input_record` e `VARCHAR(14)` em `payroll_summary` e `payroll_detail`. Crie as PKs e FKs do plano. As entidades devem passar no `ddl-auto=validate`, com `lineNumber` em `@JdbcTypeCode(Types.CHAR)`. A chave e o ID do funcionário ficam em `@ToString.Exclude`. Confira as IDs compostas (`PayrollInputEntryId`, `PayrollDetailId`): `equals`/`hashCode` e `Serializable`. Rode `python -m adlc tests api`, inclusive o `ApplicationDefaultContextTest`."
+      },
+      {
+        "task": "T-04",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Acrescente em `ErrorLocation` só F001 `PAYROLL INPUT READ FAILED` CRITICAL/DB, F002 `PAYROLL SUMMARY WRITE FAILED` CRITICAL/DB, F003 `PAYROLL KEY LONGER THAN 14` CRITICAL/APP e F004 `PAYROLL RECORD OVER 999 ENTRIES` CRITICAL/APP, com os textos exatos. Não mude nenhum outro código. O arquivo é compartilhado: rode `python -m adlc tests api` inteiro.",
+        "class": "fast"
+      },
+      {
+        "task": "T-05",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "O enum tem os nove tipos do plano, cada um com o nome igual à descrição, caractere a caractere como na spec, e a categoria `GROSS_PAY`, `TAX` ou `DEDUCTION`. `fromName` compara de forma exata, sem trim e sem ignorar maiúsculas, e devolve `Optional.empty()` para um tipo fora da tabela (AC-18). T-06 depende dessa API.",
+        "class": "fast"
+      },
+      {
+        "task": "T-07",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "`PayrollTotalsLauncher` é `@Component` e `@Profile(\"payroll-totals\")` e implementa `ApplicationRunner` e `ExitCodeGenerator`. Ele guarda o retorno de `run()` para `getExitCode()`. No properties: `web-application-type=none`, `show-sql=false` e os três loggers do Hibernate em `WARN` (NFR-3). Em `DemoApplication`, troque só a expressão por `Profiles.of(\"purge | payment-totals | payroll-totals\")`: sem os perfis de lote, o comportamento não muda. Rode `python -m adlc tests api` inteiro, inclusive o `ApplicationDefaultContextTest` e os testes da 011 e da 012."
+      },
+      {
+        "task": "T-03",
+        "agent": "data",
+        "wave": 3,
+        "instruction": "O bean deve se chamar exatamente `jpaPayrollTotalsStore`, porque o substituto do teste delega a ele. Todos os métodos ficam em `Propagation.MANDATORY`. Leitura: JPQL `select new ...Dto(...)`, `id` maior que o dado em ordem crescente com `Limit.of(1)`, e os lançamentos em `position` crescente com o `Limit` recebido. Em `replaceSummary`, nesta ordem: apaga os detalhes, apaga o resumo, insere o resumo exigindo 1 linha e insere cada detalhe na ordem exigindo 1 linha cada. Qualquer outro resultado lança uma exceção sem a chave nem os valores no texto. Não engula exceções e não escreva nas tabelas de entrada. Rode `python -m adlc tests api`."
+      },
+      {
+        "task": "T-06",
+        "agent": "backend",
+        "wave": 4,
+        "instruction": "Use code points, não `length()`, tanto no limite de 14 quanto nos 8 primeiros (ID) e nos 6 últimos (período). Em cada registro:\n1. Ler numa transação `readOnly` com `TransactionTemplate`, pedindo até 1.000 lançamentos, e só quando a chave tem até 14 code points.\n2. Contar o registro como lido antes das validações.\n3. Chave maior que 14 code points: registrar F003 e seguir.\n4. Mais de 999 lançamentos: registrar F004 e seguir.\n5. Montar o resumo a partir de zero. Os totais vêm por `PayrollPaymentType`, e um tipo fora da tabela é ignorado no total, mas ainda gera detalhe com descrição `null`. Líquido = bruto − impostos − deduções. Horas = regulares + extras, limitadas a 999.99 e com `setScale(2, DOWN)`. `lineNumber` em `%03d` a partir de 1.\n6. Gravar com `replaceSummary` numa transação própria por registro.\nNa falha de leitura: F001, com `error_code_1` vindo de `ScreenFraudMarkingException.detailOf` e `error_code_2`=`records_read=<n>`, e devolver 16. Na falha de gravação: F002, e seguir. `event_key` fica sempre vazio. Uma falha ao gravar no Registro de erro vai só ao log, sem a mensagem nem a chave. Sem mais registros, devolver 0. Rode `python -m adlc tests api`: os testes de AC-1 a AC-19 devem passar.",
+        "class": "deep"
+      }
+    ],
+    "cost_usd": 0.1098
+  }
+]
