@@ -1,0 +1,35 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-07T09:58:44+00:00",
+          "commit": "6261e7279004c8eacc1378180c7f3e4b4cfac9b8",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    },
+    "verify": {
+      "findings": [],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-07T10:02:02+00:00",
+          "commit": "021eda76ae18dfd9d1c72ee18a2744646aff98da",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}

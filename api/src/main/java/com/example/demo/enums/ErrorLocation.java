@@ -64,7 +64,13 @@ public enum ErrorLocation {
 
     // Feature 012: totalizacao de pagamentos por chave (plano, "Data model"); mensagem de ate 50 caracteres.
     T001("T001", "PAYMENT RECORD READ FAILED", CRITICAL, DB),
-    T002("T002", "PAYMENT TOTALS WRITE FAILED", CRITICAL, DB);
+    T002("T002", "PAYMENT TOTALS WRITE FAILED", CRITICAL, DB),
+
+    // Feature 013: totalizacao de folha de pagamento (plano, "Data model"); mensagem de ate 50 caracteres.
+    F001("F001", "PAYROLL INPUT READ FAILED", CRITICAL, DB),
+    F002("F002", "PAYROLL SUMMARY WRITE FAILED", CRITICAL, DB),
+    F003("F003", "PAYROLL KEY LONGER THAN 14", CRITICAL, APP),
+    F004("F004", "PAYROLL RECORD OVER 999 ENTRIES", CRITICAL, APP);
 
     private final String code;
     private final String message;

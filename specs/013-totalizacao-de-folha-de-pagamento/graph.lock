@@ -1,0 +1,28 @@
+{
+  "hash_profile": "adlc-hash-1",
+  "feature": "013-totalizacao-de-folha-de-pagamento",
+  "graph_commit": "2df1ad7b6b67b43d726571002a8860199a8fcc36f0034588d428925ad75ada1d",
+  "documents": {
+    "answers.md": "af7c1f5754780258489dba30f0227783d70f7ac64a3cf34acb7bb2cdb44103f2",
+    "conformance.md": "df1b8d2bf08cce172fc023934bd5b8003c0e4aeb71fb73252a7b328a863f6aae",
+    "contracts.yaml": "a286766e591df4da9684c1fc80953c790aeb64b61d1daff67c2fca513a9874fe",
+    "plan.md": "ad456dd329298f8641e6859506e1cd2458ed9e15f1a2caef3701b54d85466089",
+    "request.md": "74a0644f7d1afcbd40b5b900703a917287eef350e7e5621b4023334ca6817687",
+    "spec.md": "b476629adfe56a39ba72f9c995ef07b5bf80334f7dff169982df0968fb7665df",
+    "tasks.md": "7d3e7038573c3ca632678c776a146413c7e58cddb75e5d63b31423be403f3282"
+  },
+  "approvals": [
+    [
+      "delivery",
+      "0a4d57be95800ed5562a58900be1ec4d3a04671ba8f375df904555ee7a1bd8c6"
+    ],
+    [
+      "plan",
+      "9007a9e690849c9392796fadac49da525eaa00c4e0472bdb5426c4e3863bff8f"
+    ],
+    [
+      "spec",
+      "7f7cb1777f1df05329f8c11d37e3cf1e09c4451d459ede6ea937e9e572470dde"
+    ]
+  ]
+}

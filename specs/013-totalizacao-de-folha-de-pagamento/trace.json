@@ -1,0 +1,353 @@
+{
+  "verified": true,
+  "at": "2026-12-07T10:01:08+00:00",
+  "criteria": [
+    {
+      "id": "AC-1",
+      "text": "(US-1) Dado o registro de entrada R1, quando a totalização de folha é executada, então é gravado o resumo da chave \"FUNC0001202603\" com pagamento bruto 3.850,00 (salário 3.000,00 + bônus 500,00 + hora extra 250,00 + adicional 100,00).",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02",
+        "T-03",
+        "T-05",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac1_bruto_e_soma_de_salario_bonus_hora_extra_e_adicional",
+          "name": "PayrollTotalsAcceptanceTest.test_ac1_bruto_e_soma_de_salario_bonus_hora_extra_e_adicional",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-2",
+      "text": "(US-1) Dado o registro de entrada R1, quando a totalização de folha é executada, então o resumo da chave \"FUNC0001202603\" tem impostos retidos 900,00 (imposto federal 400,00 + estadual 150,00 + local 50,00 + seguridade social 300,00).",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-05",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac2_impostos_retidos_sao_a_soma_dos_quatro_impostos",
+          "name": "PayrollTotalsAcceptanceTest.test_ac2_impostos_retidos_sao_a_soma_dos_quatro_impostos",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-3",
+      "text": "(US-1) Dado o registro de entrada R1, quando a totalização de folha é executada, então o resumo da chave \"FUNC0001202603\" tem deduções 200,00 (o lançamento do tipo dedução) e pagamento líquido 2.750,00 (3.850,00 − 900,00 − 200,00).",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-05",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac3_deducoes_e_liquido_bruto_menos_impostos_e_deducoes",
+          "name": "PayrollTotalsAcceptanceTest.test_ac3_deducoes_e_liquido_bruto_menos_impostos_e_deducoes",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-4",
+      "text": "(US-1) Dado o registro de entrada R1, quando a totalização de folha é executada, então o cabeçalho do resumo tem o ID do funcionário \"FUNC0001\" (8 primeiros caracteres da chave) e o período \"202603\" (6 últimos), exatamente como estão na entrada, sem nenhuma transformação.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac4_cabecalho_com_id_do_funcionario_e_periodo_sem_transformacao",
+          "name": "PayrollTotalsAcceptanceTest.test_ac4_cabecalho_com_id_do_funcionario_e_periodo_sem_transformacao",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-5",
+      "text": "(US-1) Dado o registro de entrada R1, quando a totalização de folha é executada, então o resumo da chave \"FUNC0001202603\" tem horas trabalhadas 170,50 (160,00 regulares + 10,50 extras).",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac5_horas_trabalhadas_sao_regulares_mais_extras",
+          "name": "PayrollTotalsAcceptanceTest.test_ac5_horas_trabalhadas_sao_regulares_mais_extras",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-6",
+      "text": "(US-1) Dado o registro R1 com horas regulares 900,00 e horas extras 150,00, quando a totalização de folha é executada, então o resumo da chave tem horas trabalhadas 999,99, nenhum aviso é registrado, e o bruto, os impostos, as deduções e o líquido são os mesmos da AC-1 à AC-3.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac6_horas_acima_de_999_99_passam_a_999_99_sem_aviso",
+          "name": "PayrollTotalsAcceptanceTest.test_ac6_horas_acima_de_999_99_passam_a_999_99_sem_aviso",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-7",
+      "text": "(US-1) Dado um registro de entrada da chave \"FUNC0003202603\" com os lançamentos salário 1.000,00, bônus −100,00, imposto federal 200,00 e dedução 900,00, quando a totalização de folha é executada, então o resumo da chave tem bruto 900,00, impostos 200,00, deduções 900,00 e líquido −200,00, e nenhum registro é rejeitado, nenhum valor é corrigido e nenhum aviso é registrado.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac7_valores_negativos_sem_recusa_nem_correcao_e_liquido_negativo",
+          "name": "PayrollTotalsAcceptanceTest.test_ac7_valores_negativos_sem_recusa_nem_correcao_e_liquido_negativo",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-8",
+      "text": "(US-1) Dado o registro R1 com a chave \"ab-01  /2026XY\" (14 caracteres, com letras minúsculas, espaços e símbolos) no lugar de \"FUNC0001202603\", quando a totalização de folha é executada, então o registro é processado como os demais: o resumo da chave \"ab-01  /2026XY\" tem os valores da AC-1 à AC-5, com o ID do funcionário \"ab-01  /\" e o período \"2026XY\".",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac8_chave_de_14_caracteres_com_simbolos_e_processada_como_esta",
+          "name": "PayrollTotalsAcceptanceTest.test_ac8_chave_de_14_caracteres_com_simbolos_e_processada_como_esta",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-9",
+      "text": "(US-1) Dado, nesta ordem, um registro de entrada com a chave de 15 caracteres \"FUNC00012026031\" e o registro R2, quando a totalização de folha é executada, então nenhum resumo nem detalhe é gravado para o registro de chave de 15 caracteres, é registrado um erro de validação sem a chave, o resumo e os detalhes de R2 são gravados e a execução termina normalmente.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-04",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac9_chave_de_15_caracteres_e_recusada_com_erro_e_a_execucao_segue",
+          "name": "PayrollTotalsAcceptanceTest.test_ac9_chave_de_15_caracteres_e_recusada_com_erro_e_a_execucao_segue",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-10",
+      "text": "(US-2) Dado o registro de entrada R1, quando a totalização de folha é executada, então são gravados 9 detalhes do resumo da chave \"FUNC0001202603\", numerados de 001 a 009 na ordem dos lançamentos da entrada (001 salário 3.000,00 … 009 dedução 200,00), cada um com o ID do funcionário \"FUNC0001\", o período \"202603\", o tipo de pagamento e o valor do lançamento sem alteração, e a descrição do tipo dada pela tabela estática de tipos de pagamento, que é o nome do tipo (por exemplo, 001 com a descrição \"salário\").",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02",
+        "T-03",
+        "T-05",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac10_um_detalhe_por_lancamento_numerado_de_001_na_ordem_da_entrada",
+          "name": "PayrollTotalsAcceptanceTest.test_ac10_um_detalhe_por_lancamento_numerado_de_001_na_ordem_da_entrada",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-11",
+      "text": "(US-2) Dado um registro de entrada da chave \"FUNC0004202603\" com os lançamentos, nesta ordem, bônus 100,00; salário 2.000,00; bônus 0,00; imposto federal 300,00, quando a totalização de folha é executada, então são gravados 4 detalhes: 001 bônus 100,00; 002 salário 2.000,00; 003 bônus 0,00; 004 imposto federal 300,00, sem ordenar por tipo nem por valor, sem juntar os dois bônus e sem omitir o lançamento de valor zero.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-03",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac11_detalhes_sem_ordenar_juntar_nem_omitir_valor_zero",
+          "name": "PayrollTotalsAcceptanceTest.test_ac11_detalhes_sem_ordenar_juntar_nem_omitir_valor_zero",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-12",
+      "text": "(US-2) Dado, nesta ordem, um registro de entrada da chave \"FUNC0005202603\" com 1.000 lançamentos e o registro R2, quando a totalização de folha é executada, então nenhum resumo nem detalhe é gravado para a chave \"FUNC0005202603\", é registrado um erro sem a chave informando que o registro passa de 999 lançamentos, o resumo e os detalhes de R2 são gravados e a execução termina normalmente.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-04",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac12_registro_com_mais_de_999_lancamentos_e_recusado_e_a_execucao_segue",
+          "name": "PayrollTotalsAcceptanceTest.test_ac12_registro_com_mais_de_999_lancamentos_e_recusado_e_a_execucao_segue",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-13",
+      "text": "(US-3) Dado o resumo da chave \"FUNC0001202603\" já gravado com bruto 9.999,00, impostos 1.000,00, deduções 0,00, líquido 8.999,00, horas 50,00 e 12 detalhes numerados de 001 a 012, e o registro de entrada R1, quando a totalização de folha é executada, então o resumo da chave passa a ter exatamente os valores da AC-1 à AC-5 (nada é somado aos valores anteriores) e a chave passa a ter só os 9 detalhes da AC-10.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02",
+        "T-03",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac13_nova_execucao_substitui_resumo_e_detalhes_da_chave",
+          "name": "PayrollTotalsAcceptanceTest.test_ac13_nova_execucao_substitui_resumo_e_detalhes_da_chave",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-14",
+      "text": "(US-1) Dado os registros de entrada R1 e R2, nesta ordem, quando a totalização de folha é executada, então o resumo da chave \"FUNC0002202603\" tem bruto 1.500,00, impostos 100,00, deduções 0,00, líquido 1.400,00 e horas 100,00, sem nenhum valor de R1, e os seus 2 detalhes são numerados 001 e 002.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-03",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac14_resumo_de_cada_registro_comeca_zerado",
+          "name": "PayrollTotalsAcceptanceTest.test_ac14_resumo_de_cada_registro_comeca_zerado",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-15",
+      "text": "(US-1) Dado nenhum registro de entrada de folha e o resumo da chave \"FUNC0001202603\" gravado numa execução anterior, quando a totalização de folha é executada, então nenhum resumo nem detalhe é criado, alterado ou excluído e a execução termina normalmente.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-03",
+        "T-06",
+        "T-07"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac15_sem_registros_nada_muda_e_termina_normalmente",
+          "name": "PayrollTotalsAcceptanceTest.test_ac15_sem_registros_nada_muda_e_termina_normalmente",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-16",
+      "text": "(US-3) Dado os registros de entrada R1 e R2, nesta ordem, quando a leitura do segundo registro falha por motivo técnico, então a totalização registra um erro com a descrição técnica da falha e o total de registros lidos (1), sem chave nem valores, o resumo e os detalhes de R1 continuam gravados e a execução termina com erro, com código de retorno 16.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-04",
+        "T-06",
+        "T-07"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac16_falha_na_leitura_registra_erro_mantem_o_gravado_e_retorna_16",
+          "name": "PayrollTotalsAcceptanceTest.test_ac16_falha_na_leitura_registra_erro_mantem_o_gravado_e_retorna_16",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-17",
+      "text": "(US-3) Dado o resumo da chave \"FUNC0001202603\" da AC-13 e os registros de entrada R1 e R2, nesta ordem, quando a gravação do resumo de R1 falha por motivo técnico, então a totalização registra um erro com a descrição técnica da falha, sem chave nem valores, o resumo e os 12 detalhes da chave \"FUNC0001202603\" ficam como estavam antes da execução, o resumo e os detalhes de R2 são gravados e a execução termina normalmente.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02",
+        "T-04",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac17_falha_na_gravacao_mantem_a_chave_como_estava_e_segue",
+          "name": "PayrollTotalsAcceptanceTest.test_ac17_falha_na_gravacao_mantem_a_chave_como_estava_e_segue",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-18",
+      "text": "(US-2) Dado um registro de entrada da chave \"FUNC0006202603\" com os lançamentos, nesta ordem, salário 1.000,00; comissão 50,00 (tipo que não está na tabela estática de tipos de pagamento); imposto federal 100,00, quando a totalização de folha é executada, então são gravados 3 detalhes: 001 salário 1.000,00; 002 comissão 50,00 com descrição em branco; 003 imposto federal 100,00, e o resumo da chave tem bruto 1.000,00, impostos 100,00, deduções 0,00 e líquido 900,00, sem nenhum registro recusado nem erro registrado.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-05",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac18_tipo_fora_da_tabela_vira_detalhe_com_descricao_em_branco",
+          "name": "PayrollTotalsAcceptanceTest.test_ac18_tipo_fora_da_tabela_vira_detalhe_com_descricao_em_branco",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-19",
+      "text": "(US-3) Dado, nesta ordem, o registro de entrada R1 e um segundo registro com a mesma chave \"FUNC0001202603\", horas regulares 100,00, horas extras 0,00 e os lançamentos salário 1.500,00 e imposto federal 100,00, quando a totalização de folha é executada, então o resumo da chave tem bruto 1.500,00, impostos 100,00, deduções 0,00, líquido 1.400,00 e horas 100,00, a chave tem só 2 detalhes, numerados 001 e 002, nenhum valor de R1 é somado e nenhum registro é recusado.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-03",
+        "T-06"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java::PayrollTotalsAcceptanceTest.test_ac19_o_ultimo_registro_da_mesma_chave_vence",
+          "name": "PayrollTotalsAcceptanceTest.test_ac19_o_ultimo_registro_da_mesma_chave_vence",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    }
+  ],
+  "unknown": [],
+  "unlinked": []
+}

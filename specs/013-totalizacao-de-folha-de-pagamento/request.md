@@ -1,0 +1,1 @@
+O sistema lê os registros de folha por chave de funcionário e período e gera o resumo: pagamento bruto como soma dos componentes, impostos retidos e horas limitadas a 999,99. O líquido é bruto menos impostos e deduções. Os detalhes são gravados na ordem da entrada, numerados a partir de 001.
