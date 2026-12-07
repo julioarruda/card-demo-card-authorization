@@ -663,28 +663,423 @@ Files:
 ## Files the tasks touch
 
 ### api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/test/java/com/example/demo/authorization/support/ScriptedPayrollTotalsStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 013-totalizacao-de-folha-de-pagamento
+package com.example.demo.authorization.support;
+
+import com.example.demo.dto.PayrollDetailDto;
+import com.example.demo.dto.PayrollInputEntryDto;
+import com.example.demo.dto.PayrollInputRecordDto;
+import com.example.demo.dto.PayrollSummaryDto;
+import com.example.demo.service.PayrollTotalsStore;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.dao.DataAccessResourceFailureException;
+
+/**
+ * Substituto roteirizável da porta {@link PayrollTotalsStore} para os testes de aceitação da feature
+ * 013-totalizacao-de-folha-de-pagamento (plano, D-7).
+ *
+ * <p>Sem roteiro, delega ao adaptador real, o bean de nome {@link #DELEGATE_BEAN_NAME}, para a totalização ler e
+ * gravar o que foi semeado no banco. Com roteiro, a operação roteirizada falha uma única vez por motivo técnico:
+ * <ul>
+ *   <li>{@link #failReadAtCall(int)}: a n-ésima leitura de registro falha <b>sem chegar ao banco</b> (AC-16);
+ *   <li>{@link #failReplaceSummary(String)}: a substituição do resumo da chave dada falha <b>depois de delegar</b>: a
+ *       substituição real acontece e a exceção força o <i>rollback</i> da transação da chave (AC-17).
+ * </ul>
+ * A falha é uma {@link DataAccessResourceFailureException} com uma {@link SQLException} de estado
+ * {@link #SCRIPTED_SQL_STATE} como causa; o texto das duas é {@link #SCRIPTED_FAILURE_MESSAGE}, que traz uma chave e
+ * um valor fictícios e nunca pode chegar ao Registro de erro nem ao log (NFR-3).
+ *
+ * <p>Conta todas as chamadas à porta, inclusive as que falham, guarda o maior {@code limit} pedido a
+ * {@link #readEntries(long, int)} e a ordem das chaves passadas a {@link #replaceSummary(PayrollSummaryDto, List)}.
+ * {@link #reset()} limpa o roteiro, as contagens e a ordem.
+ */
+public class ScriptedPayrollTotalsStore implements PayrollTotalsStore {
+
+    /** Nome do bean do adaptador real ao qual este substituto delega. */
+    public static final String DELEGATE_BEAN_NAME = "jpaPayrollTotalsStore";
+
+    /** Chave fictícia (da spec) no texto das exceções roteirizadas. */
+    public static final String SCRIPTED_PAYMENT_KEY = "FUNC0001202603";
+
+    /** Valor fictício (da spec) no texto das exceções roteirizadas. */
+    public static final String SCRIPTED_AMOUNT = "3850.00";
+
+    /** Texto das exceções roteirizadas; não pode chegar ao Registro de erro nem ao log (NFR-3). */
+    public static final String SCRIPTED_FAILURE_MESSAGE = "falha técnica roteirizada na totalização de folha: chave "
+            + SCRIPTED_PAYMENT_KEY + ", valor " + SCRIPTED_AMOUNT;
+
+    /** SQLState da causa das exceções roteirizadas (conexão com o armazenamento indisponível). */
+    public static final String SCRIPTED_SQL_STATE = "08001";
+
+    /** Nome simples da classe das exceções roteirizadas. */
+    public static final String SCRIPTED_EXCEPTION_CLASS = DataAccessResourceFailureException.class.getSimpleName();
+
+    private final PayrollTotalsStore delegate;
+
+    // Contagens, maior limite e ordem
+    private final AtomicInteger readNextRecordCalls = new AtomicInteger();
+    private final AtomicInteger readEntriesCalls = new AtomicInteger();
+    private final AtomicInteger replaceSummaryCalls = new AtomicInteger();
+    private int maxReadEntriesLimit;
+    private final List<String> replaceSummaryKeys = new ArrayList<>();
+
+    // Roteiro (cada ponto falha uma única vez; zero ou nulo = sem roteiro)
+    private int failReadAtCall;
+    private String failReplaceSummaryKey;
+
+    /** @param delegate o adaptador real, o bean de nome {@link #DELEGATE_BEAN_NAME} */
+    public ScriptedPayrollTotalsStore(PayrollTotalsStore delegate) {
+        this.delegate = Objects.requireNonNull(delegate, "delegate");
+    }
+
+    // ---------------------------------------------------------------- porta
+
+    @Override
+    public Optional<PayrollInputRecordDto> readNextRecord(Long afterId) {
+        int call = readNextRecordCalls.incrementAndGet();
+        synchronized (this) {
+            if (failReadAtCall > 0 && call == failReadAtCall) {
+                failReadAtCall = 0;
+                throw scriptedFailure();
+            }
+        }
+        return delegate.readNextRecord(afterId);
+    }
+
+    @Override
+    public List<PayrollInputEntryDto> readEntries(long inputRecordId, int limit) {
+        readEntriesCalls.incrementAndGet();
+        synchronized (this) {
+            maxReadEntriesLimit = Math.max(maxReadEntriesLimit, limit);
+        }
+        return delegate.readEntries(inputRecordId, limit);
+    }
+
+    @Override
+    public void replaceSummary(PayrollSummaryDto summary, List<PayrollDetailDto> details) {
+        replaceSummaryCalls.incrementAndGet();
+        String paymentKey = summary == null ? null : summary.getPaymentKey();
+        boolean fail;
+        synchronized (this) {
+            replaceSummaryKeys.add(paymentKey);
+            fail = failReplaceSummaryKey != null && failReplaceSummaryKey.equals(paymentKey);
+            if (fail) {
+                failReplaceSummaryKey = null;
+            }
+        }
+        delegate.replaceSummary(summary, details);
+        if (fail) {
+            throw scriptedFailure();
+        }
+    }
+
+    // --------------------------------------------------------------- roteiro
+
+    /** A n-ésima leitura de registro (contada desde o último {@link #reset()}) falha uma vez, sem chegar ao banco. */
+    public synchronized void failReadAtCall(int call) {
+        this.failReadAtCall = call;
+    }
+
+    /** A substituição do resumo da chave dada falha uma vez, depois de delegada ao adaptador real. */
+    public synchronized void failReplaceSummary(String paymentKey) {
+        this.failReplaceSummaryKey = Objects.requireNonNull(paymentKey, "paymentKey");
+    }
+
+    // ------------------------------------------------------------ evidências
+
+    /** Quantas leituras de registro foram pedidas, inclusive as que falharam e as que não acharam nada. */
+    public int readNextRecordCalls() {
+        return readNextRecordCalls.get();
+    }
+
+    /** Quantas leituras de lançamentos foram pedidas. */
+    public int readEntriesCalls() {
+        return readEntriesCalls.get();
+    }
+
+    /** O maior {@code limit} pedido a {@link #readEntries(long, int)}; zero se nenhum foi pedido. */
+    public synchronized int maxReadEntriesLimit() {
+        return maxReadEntriesLimit;
+    }
+
+    /** Quantas substituições de resumo foram pedidas, inclusive as que falharam. */
+    public int replaceSummaryCalls() {
+        return replaceSummaryCalls.get();
+    }
+
+    /** As chaves cuja substituição foi pedida, na ordem das chamadas, inclusive as que falharam. */
+    public synchronized List<String> replaceSummaryKeys() {
+        return Collections.unmodifiableList(new ArrayList<>(replaceSummaryKeys));
+    }
+
+    /** Limpa o roteiro, as contagens, o maior limite e a ordem; chamado antes de cada teste. */
+    public synchronized void reset() {
+        failReadAtCall = 0;
+        failReplaceSummaryKey = null;
+        readNextRecordCalls.set(0);
+        readEntriesCalls.set(0);
+        replaceSummaryCalls.set(0);
+        maxReadEntriesLimit = 0;
+        replaceSummaryKeys.clear();
+    }
+
+    private static RuntimeException scriptedFailure() {
+        return new DataAccessResourceFailureException(SCRIPTED_FAILURE_MESSAGE,
+                new SQLException(SCRIPTED_FAILURE_MESSAGE, SCRIPTED_SQL_STATE));
+    }
+}
+```
 
 ### api/src/main/java/com/example/demo/service/PayrollTotalsStore.java
-(does not exist yet: it will be created)
+```python
+// Feature: 013-totalizacao-de-folha-de-pagamento
+package com.example.demo.service;
+
+import com.example.demo.dto.PayrollDetailDto;
+import com.example.demo.dto.PayrollInputEntryDto;
+import com.example.demo.dto.PayrollInputRecordDto;
+import com.example.demo.dto.PayrollSummaryDto;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Porta de leitura e gravação da totalização de folha de pagamento (plano, "Contracts" e D-4), sobre as tabelas
+ * {@code payroll_input_record} (ENT-1), {@code payroll_input_entry} (ENT-2), {@code payroll_summary} (ENT-3) e
+ * {@code payroll_detail} (ENT-4). O adaptador é o bean {@code jpaPayrollTotalsStore}; os testes o trocam por um
+ * substituto que pode falhar (D-7).
+ *
+ * <p>Todos os métodos exigem uma transação aberta pelo serviço. Toda falha técnica sobe como
+ * {@link RuntimeException}; "não há mais" é {@link Optional#empty()}.
+ */
+public interface PayrollTotalsStore {
+
+    /**
+     * O próximo Registro de entrada de folha: o de menor {@code id} maior que o dado.
+     *
+     * @param afterId o {@code id} do último registro lido; {@code null} para o primeiro de todos
+     * @return o próximo registro; vazio se não há mais registros
+     */
+    Optional<PayrollInputRecordDto> readNextRecord(Long afterId);
+
+    /**
+     * Até {@code limit} lançamentos do registro de entrada, em {@code position} crescente.
+     *
+     * @param inputRecordId o {@code id} do registro de entrada
+     * @param limit o número máximo de lançamentos devolvidos
+     */
+    List<PayrollInputEntryDto> readEntries(long inputRecordId, int limit);
+
+    /**
+     * Substitui o resumo e os detalhes da chave do resumo, na ordem: apaga os detalhes da chave, apaga o resumo da
+     * chave (0 ou 1 linha), insere o resumo (1 linha) e insere cada detalhe na ordem da lista (1 linha cada).
+     * Qualquer outro resultado lança exceção.
+     */
+    void replaceSummary(PayrollSummaryDto summary, List<PayrollDetailDto> details);
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PayrollInputRecordDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 013-totalizacao-de-folha-de-pagamento
+package com.example.demo.dto;
+
+import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.ToString;
+
+/**
+ * Projeção do Registro de entrada de folha (ENT-1, tabela {@code payroll_input_record}) lida pela totalização de folha
+ * (plano, D-4). O construtor de todos os campos é o usado pela consulta JPQL {@code select new}.
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PayrollInputRecordDto {
+
+    /** Chave técnica do registro ({@code id}); a leitura segue o {@code id} crescente (UC-1, passo 2). */
+    private Long id;
+
+    /** PAYMENTKEY como veio ({@code payment_key}); dado pessoal, fora do {@code toString} (NFR-3). */
+    @ToString.Exclude
+    private String paymentKey;
+
+    /** Horas regulares ({@code regular_hours}). */
+    private BigDecimal regularHours;
+
+    /** Horas extras ({@code overtime_hours}). */
+    private BigDecimal overtimeHours;
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PayrollInputEntryDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 013-totalizacao-de-folha-de-pagamento
+package com.example.demo.dto;
+
+import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+/**
+ * Projeção do Lançamento de folha (ENT-2, tabela {@code payroll_input_entry}) lida pela totalização de folha (plano,
+ * D-4). O construtor de todos os campos é o usado pela consulta JPQL {@code select new}.
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PayrollInputEntryDto {
+
+    /** Ordem do lançamento na entrada ({@code position}); os detalhes seguem a ordem crescente (BR-7). */
+    private Integer position;
+
+    /** Tipo de pagamento como veio ({@code payment_type}), sem validação (BR-7, DEC-0211). */
+    private String paymentType;
+
+    /** Valor do lançamento ({@code amount}); pode ser zero ou negativo (BR-5). */
+    private BigDecimal amount;
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PayrollSummaryDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 013-totalizacao-de-folha-de-pagamento
+package com.example.demo.dto;
+
+import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.ToString;
+
+/** Resumo de folha (ENT-3, tabela {@code payroll_summary}) montado pela totalização de folha (plano, D-3). */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PayrollSummaryDto {
+
+    /** PAYMENTKEY de até 14 caracteres, exatamente como veio; dado pessoal, fora do {@code toString} (NFR-3). */
+    @ToString.Exclude
+    private String paymentKey;
+
+    /** ID do funcionário: os 8 primeiros caracteres da chave; dado pessoal, fora do {@code toString} (NFR-3). */
+    @ToString.Exclude
+    private String employeeId;
+
+    /** Período de pagamento: os 6 últimos caracteres da chave (BR-2). */
+    private String payPeriod;
+
+    /** Pagamento bruto (BR-3). */
+    private BigDecimal grossPay;
+
+    /** Impostos retidos (BR-4). */
+    private BigDecimal taxesWithheld;
+
+    /** Deduções (BR-5). */
+    private BigDecimal deductions;
+
+    /** Pagamento líquido: bruto − impostos − deduções (BR-5). */
+    private BigDecimal netPay;
+
+    /** Horas trabalhadas, limitadas a 999.99 (BR-6). */
+    private BigDecimal hoursWorked;
+}
+```
 
 ### api/src/main/java/com/example/demo/dto/PayrollDetailDto.java
-(does not exist yet: it will be created)
+```python
+// Feature: 013-totalizacao-de-folha-de-pagamento
+package com.example.demo.dto;
+
+import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.ToString;
+
+/**
+ * Detalhe de folha (ENT-4, tabela {@code payroll_detail}) montado pela totalização de folha (plano, D-3). A chave é a
+ * do resumo com o qual o detalhe é gravado.
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class PayrollDetailDto {
+
+    /** Número da linha, de "001" a "999" (BR-7). */
+    private String lineNumber;
+
+    /** ID do funcionário, o mesmo do resumo; dado pessoal, fora do {@code toString} (NFR-3). */
+    @ToString.Exclude
+    private String employeeId;
+
+    /** Período de pagamento, o mesmo do resumo (BR-7). */
+    private String payPeriod;
+
+    /** Tipo de pagamento copiado do lançamento (BR-7). */
+    private String paymentType;
+
+    /** Valor copiado do lançamento sem alteração (BR-7). */
+    private BigDecimal amount;
+
+    /** Descrição da tabela estática de tipos; nula para tipo fora da tabela (BR-7). */
+    private String description;
+}
+```
 
 ### api/src/main/java/com/example/demo/service/PayrollTotalsService.java
-(does not exist yet: it will be created)
+```python
+// Feature: 013-totalizacao-de-folha-de-pagamento
+package com.example.demo.service;
+
+import java.math.BigDecimal;
+import org.springframework.stereotype.Service;
+
+/**
+ * Totalização de folha de pagamento (spec 013, UC-1; plano, D-3, D-4 e D-6).
+ *
+ * <p>Superfície criada pela tarefa T-01 para os testes de aceitação compilarem; o comportamento é da tarefa T-06.
+ */
+@Service
+public class PayrollTotalsService {
+
+    /** Código de retorno do fim normal. */
+    public static final int RETURN_CODE_NORMAL = 0;
+
+    /** Código de retorno do término anormal, na falha de leitura (BR-10, DEC-0022). */
+    public static final int RETURN_CODE_ABEND = 16;
+
+    /** Tamanho máximo da chave; acima disso o registro é recusado (BR-1). */
+    public static final int MAX_KEY_LENGTH = 14;
+
+    /** Número máximo de lançamentos por registro; acima disso o registro é recusado (BR-7). */
+    public static final int MAX_ENTRIES = 999;
+
+    /** Limite das horas trabalhadas (BR-6). */
+    public static final BigDecimal MAX_HOURS = new BigDecimal("999.99");
+
+    /**
+     * Executa a totalização uma vez.
+     *
+     * @return {@link #RETURN_CODE_NORMAL} ou {@link #RETURN_CODE_ABEND}
+     */
+    public int run() {
+        throw new UnsupportedOperationException("Totalização de folha ainda não implementada (T-06)");
+    }
+}
+```
 
 ### api/src/main/resources/db/migration/V5__Create_payroll_tables.sql
 (does not exist yet: it will be created)
