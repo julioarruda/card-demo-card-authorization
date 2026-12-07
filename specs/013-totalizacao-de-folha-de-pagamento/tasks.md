@@ -94,4 +94,4 @@ Não há pré-requisito P-n:
   - Em `DemoApplication.main`, terminar o processo também com o perfil `payroll-totals`: `Profiles.of("purge | payment-totals | payroll-totals")`. Sem os perfis de lote, o comportamento não muda.
   - Rodar a suíte inteira, inclusive o `ApplicationDefaultContextTest` e os testes da 011 e da 012, porque `DemoApplication` é compartilhado.
   - covers: AC-15, AC-16 — component: api — files: api/src/main/java/com/example/demo/service/PayrollTotalsLauncher.java, api/src/main/resources/application-payroll-totals.properties, api/src/main/java/com/example/demo/DemoApplication.java — depends on: T-01
-- [ ] **T-08** Rodar a suíte inteira (`mvn -q test` no `api`) e confirmar que tudo passa: os testes de 001 a 012 e os de AC-1 a AC-19 desta funcionalidade — depends on: T-01, T-02, T-03, T-04, T-05, T-06, T-07
+- [x] **T-08** Rodar a suíte inteira (`mvn -q test` no `api`) e confirmar que tudo passa: os testes de 001 a 012 e os de AC-1 a AC-19 desta funcionalidade — depends on: T-01, T-02, T-03, T-04, T-05, T-06, T-07
