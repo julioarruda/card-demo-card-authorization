@@ -27,7 +27,7 @@ Não há pré-requisito P-n:
     - os testes novos falham, porque o contexto não sobe sem as tabelas e sem `jpaPayrollTotalsStore`, e o serviço não faz nada;
     - os de 001 a 012 continuam passando.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19 — component: api — files: api/src/test/java/com/example/demo/authorization/PayrollTotalsAcceptanceTest.java, api/src/test/java/com/example/demo/authorization/support/ScriptedPayrollTotalsStore.java, api/src/main/java/com/example/demo/service/PayrollTotalsStore.java, api/src/main/java/com/example/demo/dto/PayrollInputRecordDto.java, api/src/main/java/com/example/demo/dto/PayrollInputEntryDto.java, api/src/main/java/com/example/demo/dto/PayrollSummaryDto.java, api/src/main/java/com/example/demo/dto/PayrollDetailDto.java, api/src/main/java/com/example/demo/service/PayrollTotalsService.java
-- [ ] **T-02** Tabelas e entidades (plano, "Data model"; `contracts.yaml`, tabelas `payroll_input_record` ENT-1, `payroll_input_entry` ENT-2, `payroll_summary` ENT-3 e `payroll_detail` ENT-4).
+- [x] **T-02** Tabelas e entidades (plano, "Data model"; `contracts.yaml`, tabelas `payroll_input_record` ENT-1, `payroll_input_entry` ENT-2, `payroll_summary` ENT-3 e `payroll_detail` ENT-4).
   - Criar a migração `V5__Create_payroll_tables.sql`, com sintaxe aceita pelo H2 e pelo PostgreSQL:
     - as quatro tabelas com as colunas, os tipos, as chaves primárias e as estrangeiras do plano;
     - todas as colunas `NOT NULL`, menos `payroll_detail.description`;
@@ -51,7 +51,7 @@ Não há pré-requisito P-n:
     - nenhuma exceção é engolida, e nenhum método escreve nas tabelas de entrada.
   - Rodar a suíte inteira: o bean novo sobe em todos os contextos.
   - covers: AC-1, AC-10, AC-11, AC-13, AC-14, AC-15, AC-19 — component: api — files: api/src/main/java/com/example/demo/repository/PayrollInputRecordRepository.java, api/src/main/java/com/example/demo/repository/PayrollInputEntryRepository.java, api/src/main/java/com/example/demo/repository/PayrollSummaryRepository.java, api/src/main/java/com/example/demo/repository/PayrollDetailRepository.java, api/src/main/java/com/example/demo/repository/JpaPayrollTotalsStore.java — depends on: T-02
-- [ ] **T-04** [P] Códigos do Registro de erro (tabela `error_log`, ENT-5, sem migração).
+- [x] **T-04** [P] Códigos do Registro de erro (tabela `error_log`, ENT-5, sem migração).
   - Acrescentar a `ErrorLocation`:
     - F001 `PAYROLL INPUT READ FAILED` (`CRITICAL`/`DB`);
     - F002 `PAYROLL SUMMARY WRITE FAILED` (`CRITICAL`/`DB`);
@@ -60,7 +60,7 @@ Não há pré-requisito P-n:
   - Nenhum outro código muda.
   - Rodar a suíte inteira, porque o arquivo é compartilhado.
   - covers: AC-9, AC-12, AC-16, AC-17 — component: api — files: api/src/main/java/com/example/demo/enums/ErrorLocation.java — depends on: T-01
-- [ ] **T-05** [P] Tabela estática de tipos de pagamento (D-5).
+- [x] **T-05** [P] Tabela estática de tipos de pagamento (D-5).
   - Criar o enum `PayrollPaymentType` com os nove tipos do plano. Cada tipo tem:
     - nome igual à descrição, exatamente como na spec;
     - categoria `GROSS_PAY`, `TAX` ou `DEDUCTION`.
@@ -86,7 +86,7 @@ Não há pré-requisito P-n:
 
   Os testes de AC-1 a AC-19 que chamam o serviço passam.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19 — component: api — files: api/src/main/java/com/example/demo/service/PayrollTotalsService.java — depends on: T-03, T-04, T-05
-- [ ] **T-07** [P] Ponto de entrada em lote (D-2).
+- [x] **T-07** [P] Ponto de entrada em lote (D-2).
   - `PayrollTotalsLauncher` (`@Component`, `@Profile("payroll-totals")`, `ApplicationRunner` e `ExitCodeGenerator`): chama `PayrollTotalsService.run()` e guarda o código de retorno para `getExitCode()`.
   - `application-payroll-totals.properties`:
     - `spring.main.web-application-type=none` e `spring.jpa.show-sql=false`;
