@@ -11,7 +11,7 @@ Não há pré-requisito P-n:
 - A DEC-0208 substitui a DEC-0009 só para esta totalização, e a DEC-0213 substitui a DEC-0042 só para a folha. Nenhuma spec de 001 a 012 cita a folha em critério ou regra, e nenhum teste depende disso (plano, "Impacto em funcionalidades entregues").
 - As mudanças em arquivos compartilhados (`ErrorLocation`, `DemoApplication`) são aditivas. As tarefas que mexem nesses arquivos, ou que acrescentam migração, entidades e beans que sobem em todos os contextos, rodam a suíte inteira.
 
-- [ ] **T-01** Escrever os testes de aceitação de AC-1 a AC-19, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 013-totalizacao-de-folha-de-pagamento` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
+- [x] **T-01** Escrever os testes de aceitação de AC-1 a AC-19, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 013-totalizacao-de-folha-de-pagamento` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy").
   - Criar o substituto `ScriptedPayrollTotalsStore` (`@Primary`, D-7):
     - delega ao bean `jpaPayrollTotalsStore`;
     - falha uma única vez quando roteirizado:
