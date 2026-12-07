@@ -38,7 +38,7 @@ Não há pré-requisito P-n:
     - a chave e o ID do funcionário ficam em `@ToString.Exclude`.
   - Rodar a suíte inteira: a V5 e as entidades entram em todos os contextos, inclusive no `ApplicationDefaultContextTest`.
   - covers: AC-1, AC-10, AC-13, AC-17 — component: api — files: api/src/main/resources/db/migration/V5__Create_payroll_tables.sql, api/src/main/java/com/example/demo/entity/PayrollInputRecord.java, api/src/main/java/com/example/demo/entity/PayrollInputEntry.java, api/src/main/java/com/example/demo/entity/PayrollInputEntryId.java, api/src/main/java/com/example/demo/entity/PayrollSummary.java, api/src/main/java/com/example/demo/entity/PayrollDetail.java, api/src/main/java/com/example/demo/entity/PayrollDetailId.java — depends on: T-01
-- [ ] **T-03** Acesso a dados (tabelas `payroll_input_record`, `payroll_input_entry`, `payroll_summary` e `payroll_detail`), conforme D-4.
+- [x] **T-03** Acesso a dados (tabelas `payroll_input_record`, `payroll_input_entry`, `payroll_summary` e `payroll_detail`), conforme D-4.
   - `PayrollInputRecordRepository`: o próximo registro com `id` maior que o dado, em `id` crescente, com JPQL `select new PayrollInputRecordDto(...)` e `Limit.of(1)`.
   - `PayrollInputEntryRepository`: os lançamentos de um registro, em `position` crescente, com JPQL `select new PayrollInputEntryDto(...)` e `Limit`.
   - `PayrollSummaryRepository` e `PayrollDetailRepository`:
