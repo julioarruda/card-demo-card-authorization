@@ -1,0 +1,16 @@
+{
+  "hash_profile": "adlc-hash-1",
+  "feature": "014-autorizacao-de-cartao",
+  "graph_commit": "39fd36d46228b66ffce149aaabba56dc6c7e535b7bae8883c2bd40d910236bfb",
+  "documents": {
+    "answers.md": "a728c6ec961c003ee6346cd12c872b13e0a146937a5a1299a63d0bb9bda71eef",
+    "request.md": "9de26f94df371e61adcd77cd42fe86295aa1d2ea500a63ceb3ade52388722845",
+    "spec.md": "a0c203fca28a82eaeb31a2a13500733dd5bf1de9b0c1a64381c85eae309aa0bc"
+  },
+  "approvals": [
+    [
+      "spec",
+      "ca4aeb073446b9eafbbf2f15d2b393acae23a6e3fa3caa976da598e12254a463"
+    ]
+  ]
+}
