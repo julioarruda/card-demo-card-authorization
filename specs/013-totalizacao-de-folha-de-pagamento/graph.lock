@@ -1,9 +1,10 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "013-totalizacao-de-folha-de-pagamento",
-  "graph_commit": "f61d7e0a56dd718a80336ed286fb6d8753edff842968c4bb9d76a5029f64c57b",
+  "graph_commit": "4278fc8a0d855971de0396c4cdcf6b0331f58bf8ac622eac0c132d8321d84f3e",
   "documents": {
     "answers.md": "af7c1f5754780258489dba30f0227783d70f7ac64a3cf34acb7bb2cdb44103f2",
+    "conformance.md": "df1b8d2bf08cce172fc023934bd5b8003c0e4aeb71fb73252a7b328a863f6aae",
     "contracts.yaml": "a286766e591df4da9684c1fc80953c790aeb64b61d1daff67c2fca513a9874fe",
     "plan.md": "ad456dd329298f8641e6859506e1cd2458ed9e15f1a2caef3701b54d85466089",
     "request.md": "74a0644f7d1afcbd40b5b900703a917287eef350e7e5621b4023334ca6817687",
