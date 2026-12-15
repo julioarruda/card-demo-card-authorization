@@ -1,0 +1,162 @@
+{
+  "verified": true,
+  "at": "2026-12-15T18:45:53+00:00",
+  "criteria": [
+    {
+      "id": "AC-1",
+      "text": "(US-1) Dado a conta-base e o indicador de depuração informado como \"Y\", quando o purge é executado, então é emitida uma mensagem de depuração de exclusão de detalhe com o ID da conta 12345678901 antes da exclusão de \"aprovada-antiga\" e outra antes da exclusão de \"recusada-antiga\", nenhuma mensagem de depuração de exclusão de resumo é emitida, e os detalhes e o resumo da conta-base ficam como na AC-1 e na AC-6 da 011.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java::PurgeExecutionParametersAcceptanceTest.test_ac1_indicador_y_emite_depuracao_de_exclusao_de_detalhe_com_a_conta",
+          "name": "PurgeExecutionParametersAcceptanceTest.test_ac1_indicador_y_emite_depuracao_de_exclusao_de_detalhe_com_a_conta",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-2",
+      "text": "(US-1) Dado a conta-base como único resumo e o indicador de depuração \"Y\", quando o purge é executado, então são emitidas exatamente 2 mensagens de depuração de leitura de resumo (antes da leitura do resumo da conta-base e antes da leitura que encontra o fim dos resumos) e exatamente 4 de leitura de detalhe (antes da leitura de cada um dos três detalhes e antes da leitura que encontra o fim dos detalhes da conta-base), cada uma antes da leitura a que se refere e trazendo só a etapa (leitura de resumo ou leitura de detalhe), sem o ID da conta nem outro dado.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java::PurgeExecutionParametersAcceptanceTest.test_ac2_depuracao_de_leitura_so_com_a_etapa_antes_de_cada_leitura",
+          "name": "PurgeExecutionParametersAcceptanceTest.test_ac2_depuracao_de_leitura_so_com_a_etapa_antes_de_cada_leitura",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-3",
+      "text": "(US-1) Dado só o resumo da conta 10987654321 com contagem de aprovadas 1, valor aprovado 60,00, contagem de recusadas 1 e valor recusado 40,00, e dois detalhes expirados, um aprovado de 2026-03-01 e um recusado de 2026-03-02 (a AC-7 da 011), e o indicador \"Y\", quando o purge é executado, então são emitidas duas mensagens de depuração de exclusão de detalhe e, depois delas, uma de exclusão de resumo, as três com o ID da conta 10987654321, e os dois detalhes e o resumo são excluídos.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java::PurgeExecutionParametersAcceptanceTest.test_ac3_depuracao_de_exclusao_de_resumo_depois_das_de_detalhe",
+          "name": "PurgeExecutionParametersAcceptanceTest.test_ac3_depuracao_de_exclusao_de_resumo_depois_das_de_detalhe",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-4",
+      "text": "(US-1) Dado a conta-base, quando o purge é executado com o indicador de depuração não informado, em branco, \"N\", \"y\", \"S\" ou \"YES\", então nenhuma mensagem de depuração é emitida, nenhum erro nem aviso é registrado por causa do indicador, e o resultado é o da AC-1 e da AC-6 da 011.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java::PurgeExecutionParametersAcceptanceTest.test_ac4_indicador_diferente_de_y_nao_emite_depuracao",
+          "name": "PurgeExecutionParametersAcceptanceTest.test_ac4_indicador_diferente_de_y_nao_emite_depuracao",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-5",
+      "text": "(US-1) Dado a frequência de confirmação \"1\", a frequência da mensagem de acompanhamento \"2\" e cinco resumos, cada um com um detalhe expirado, quando o purge é executado uma vez com o indicador \"Y\" e, sobre os mesmos dados de partida, uma vez com o indicador \"N\", então as duas execuções terminam com código de retorno 0, deixam os mesmos detalhes e resumos, e registram as mesmas duas mensagens de acompanhamento da AC-22 da 011 (totais de resumos lidos 2 e 4); só a execução com \"Y\" emite mensagens de depuração.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java::PurgeExecutionParametersAcceptanceTest.test_ac5_depuracao_nao_muda_resultado_nem_mensagens_de_acompanhamento",
+          "name": "PurgeExecutionParametersAcceptanceTest.test_ac5_depuracao_nao_muda_resultado_nem_mensagens_de_acompanhamento",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-6",
+      "text": "(US-1) Dado a conta-base, o indicador \"Y\" e uma falha técnica na exclusão do detalhe \"recusada-antiga\" (a AC-16 da 011), quando o purge é executado, então a mensagem de depuração de exclusão de detalhe com o ID da conta 12345678901 é emitida antes da tentativa de exclusão e continua emitida depois da falha; o purge registra o erro e a mensagem de término anormal como na AC-16 da 011, desfaz o trabalho não confirmado (os detalhes e os totais do resumo da conta-base ficam como antes da execução), não emite mais nenhuma mensagem de depuração e termina com código de retorno 16.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java::PurgeExecutionParametersAcceptanceTest.test_ac6_falha_na_exclusao_mantem_a_depuracao_emitida_e_retorna_16",
+          "name": "PurgeExecutionParametersAcceptanceTest.test_ac6_falha_na_exclusao_mantem_a_depuracao_emitida_e_retorna_16",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-7",
+      "text": "(US-2) Dado a conta-base como único resumo, quando o purge é executado com o prazo de expiração \"09\", a frequência de confirmação \"00001\", a frequência da mensagem de acompanhamento \"00001\" e o indicador \"Y\", então só \"aprovada-antiga\" (10 dias) é excluída, o resumo da conta-base fica com contagem de aprovadas 1, valor aprovado 100,00, contagem de recusadas 1 e valor recusado 80,00, é registrada exatamente uma mensagem de acompanhamento, com o total de 1 resumo lido e o ID da conta 12345678901, e é emitida a mensagem de depuração de exclusão de detalhe com o ID da conta 12345678901.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02",
+        "T-03"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java::PurgeExecutionParametersAcceptanceTest.test_ac7_quatro_parametros_na_mesma_execucao",
+          "name": "PurgeExecutionParametersAcceptanceTest.test_ac7_quatro_parametros_na_mesma_execucao",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-8",
+      "text": "(US-2) Dado a conta-base, quando o purge é executado com o prazo de expiração \"AB\", as duas frequências em branco e o indicador \"Y\", então o prazo usado é 5 dias, o resultado é o da AC-1 da 011 e as mensagens de depuração são emitidas; e, quando é executado com o prazo \"9\" e o indicador \"X\", então só \"aprovada-antiga\" é excluída e nenhuma mensagem de depuração é emitida: um parâmetro inválido não muda o valor dos outros.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java::PurgeExecutionParametersAcceptanceTest.test_ac8_parametro_invalido_nao_muda_os_outros",
+          "name": "PurgeExecutionParametersAcceptanceTest.test_ac8_parametro_invalido_nao_muda_os_outros",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    },
+    {
+      "id": "AC-9",
+      "text": "(US-2) Dado a frequência de confirmação \"00002\", a frequência da mensagem de acompanhamento \"00001\" e cinco resumos com detalhes expirados, quando o purge processa os quatro primeiros e a exclusão de um detalhe do quinto falha, então o trabalho dos quatro primeiros resumos continua feito (confirmado depois do segundo e do quarto), só o do quinto é desfeito, e foram registradas duas mensagens de acompanhamento, com os totais de 2 e de 4 resumos lidos: os valores de 5 posições com zeros à esquerda valem pelo número que representam.",
+      "status": "covered",
+      "tasks": [
+        "T-01",
+        "T-02"
+      ],
+      "tests": [
+        {
+          "id": "api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java::PurgeExecutionParametersAcceptanceTest.test_ac9_frequencias_de_5_posicoes_valem_pelo_numero",
+          "name": "PurgeExecutionParametersAcceptanceTest.test_ac9_frequencias_de_5_posicoes_valem_pelo_numero",
+          "result": "passed"
+        }
+      ],
+      "superseded_by": null
+    }
+  ],
+  "unknown": [],
+  "unlinked": []
+}
