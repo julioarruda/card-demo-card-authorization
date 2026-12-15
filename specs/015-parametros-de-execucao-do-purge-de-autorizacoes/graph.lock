@@ -1,11 +1,16 @@
 {
   "hash_profile": "adlc-hash-1",
   "feature": "015-parametros-de-execucao-do-purge-de-autorizacoes",
-  "graph_commit": "06978e5f21314c9c440c65364f6c0c793edb2f2a5ff45f7d463c624725d0b9d5",
+  "graph_commit": "435a55288d0871683949e7f0cebd030971441f3b6424f09a83297df6534b2efd",
   "documents": {
     "answers.md": "b80c12477d6caa9704a66e7c259be67b810ac82201647fab9165cec4d541b4e4",
     "request.md": "580c7c3a99d57db0d3c2b61dec6b38a5f7553a9c1d83ba30859d851c7327fdaa",
     "spec.md": "3e4490ae9911a037688dc4373557a7a4bcf5f6b078e044f42e13cb7ca16b19a7"
   },
-  "approvals": []
+  "approvals": [
+    [
+      "spec",
+      "b13b64902b134a3401f3982ebddd1b4810fd4cffc7f63bffbafa205801ab666b"
+    ]
+  ]
 }
