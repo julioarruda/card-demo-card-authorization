@@ -750,7 +750,7 @@ Files:
 ## Files the tasks touch
 
 ### api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java
-(does not exist yet: it will be created)
+(omitted: exceeds the context cap; read the file if you need it)
 
 ### api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeService.java
 ```python
@@ -816,6 +816,17 @@ public class ExpiredAuthorizationPurgeService {
         PurgeParameters parameters = PurgeParameters.resolve(expiryDays, commitFrequency, progressMessageFrequency);
         LocalDate today = LocalDate.now(clock);
         return new Execution(parameters, today).run();
+    }
+
+    /**
+     * Executa o purge uma vez com os quatro parâmetros de entrada (feature 015, D-6). Só a superfície: o
+     * comportamento vem na tarefa T-02.
+     *
+     * @param debugFlag indicador de depuração, como informado ({@code null} = não informado); só "Y" liga
+     * @return {@link #RETURN_CODE_NORMAL} ou {@link #RETURN_CODE_ABEND}
+     */
+    public int run(String expiryDays, String commitFrequency, String progressMessageFrequency, String debugFlag) {
+        throw new UnsupportedOperationException("feature 015: indicador de depuração ainda não implementado");
     }
 
     /** O estado de uma execução: contadores da execução inteira, conta corrente e a transação do grupo. */
@@ -1070,6 +1081,9 @@ public class AuthorizationProperties {
 
         /** Frequência da mensagem de acompanhamento, em confirmações (BR-10); vazio vale 10. */
         private String progressMessageFrequency = "";
+
+        /** Indicador de depuração (feature 015, D-2): só o texto "Y" liga; vazio é não informado (desligado). */
+        private String debugFlag = "";
     }
 }
 ```

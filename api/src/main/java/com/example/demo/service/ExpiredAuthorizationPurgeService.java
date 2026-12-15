@@ -57,20 +57,20 @@ public class ExpiredAuthorizationPurgeService {
      * @return {@link #RETURN_CODE_NORMAL} ou {@link #RETURN_CODE_ABEND}
      */
     public int run(String expiryDays, String commitFrequency, String progressMessageFrequency) {
-        PurgeParameters parameters = PurgeParameters.resolve(expiryDays, commitFrequency, progressMessageFrequency);
-        LocalDate today = LocalDate.now(clock);
-        return new Execution(parameters, today).run();
+        return run(expiryDays, commitFrequency, progressMessageFrequency, null);
     }
 
     /**
-     * Executa o purge uma vez com os quatro parâmetros de entrada (feature 015, D-6). Só a superfície: o
-     * comportamento vem na tarefa T-02.
+     * Executa o purge uma vez com os quatro parâmetros de entrada (feature 015, D-6).
      *
      * @param debugFlag indicador de depuração, como informado ({@code null} = não informado); só "Y" liga
      * @return {@link #RETURN_CODE_NORMAL} ou {@link #RETURN_CODE_ABEND}
      */
     public int run(String expiryDays, String commitFrequency, String progressMessageFrequency, String debugFlag) {
-        throw new UnsupportedOperationException("feature 015: indicador de depuração ainda não implementado");
+        PurgeParameters parameters =
+                PurgeParameters.resolve(expiryDays, commitFrequency, progressMessageFrequency, debugFlag);
+        LocalDate today = LocalDate.now(clock);
+        return new Execution(parameters, today).run();
     }
 
     /** O estado de uma execução: contadores da execução inteira, conta corrente e a transação do grupo. */
@@ -103,6 +103,7 @@ public class ExpiredAuthorizationPurgeService {
                 int summariesInGroup = 0;
                 while (true) {
                     step = ErrorLocation.P001;
+                    debug("purge_debug step=summary_read");
                     Optional<Long> next = store.readNextSummary(lastAccountId);
                     if (next.isEmpty()) {
                         break;
@@ -144,6 +145,7 @@ public class ExpiredAuthorizationPurgeService {
             PurgeDetailDto previous = null;
             while (true) {
                 step = ErrorLocation.P002;
+                debug("purge_debug step=detail_read");
                 Optional<PurgeDetailDto> next = store.readNextDetail(accountId, previous);
                 if (next.isEmpty()) {
                     break;
@@ -154,6 +156,7 @@ public class ExpiredAuthorizationPurgeService {
 
                 if (isExpired(detail)) {
                     step = ErrorLocation.P003;
+                    debug("purge_debug step=detail_delete account_id={}", accountId);
                     store.deleteDetail(detail.getId());
                     deleted++;
                     if (ResponseCode.APPROVED.getCode().equals(detail.getAuthResponseCode())) {
@@ -170,6 +173,7 @@ public class ExpiredAuthorizationPurgeService {
             if (deleted == read) {
                 // Nenhum detalhe restante, inclusive sem nenhum detalhe lido (BR-6, AC-9): exclui, sem aviso.
                 step = ErrorLocation.P005;
+                debug("purge_debug step=summary_delete account_id={}", accountId);
                 store.deleteSummary(accountId);
             } else if (deleted > 0) {
                 step = ErrorLocation.P004;
@@ -180,6 +184,16 @@ public class ExpiredAuthorizationPurgeService {
         /** Idade em dias corridos, sem a hora (BR-2), estritamente maior que o prazo (BR-3). */
         private boolean isExpired(PurgeDetailDto detail) {
             return ChronoUnit.DAYS.between(detail.getAuthorizationDate(), today) > parameters.expiryDays();
+        }
+
+        /**
+         * Feature 015 (BR-4, D-3 a D-5): com o indicador ligado, uma linha de depuração no nível INFO, só com a etapa
+         * e, nas exclusões, o ID da conta. Nada vai para o Registro de erro.
+         */
+        private void debug(String message, Object... arguments) {
+            if (parameters.debugEnabled()) {
+                log.info(message, arguments);
+            }
         }
 
         private void commit() {
