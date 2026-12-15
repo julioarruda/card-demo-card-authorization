@@ -43,4 +43,4 @@ Não há pré-requisito P-n:
   - em `application.properties`, na seção da 011, `authorization.purge.debug-flag=` vazio, com o comentário: só "Y" liga as linhas de depuração, que vão para o log da aplicação no nível INFO.
   - Rodar a suíte inteira (o lançador e o arquivo de propriedades são da 011). A variante de AC-7 pelo lançador passa depois de T-02.
   - covers: AC-7 — component: api — files: api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeLauncher.java, api/src/main/resources/application.properties — depends on: T-01
-- [ ] **T-04** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api`, com os testes de 001 a 012 e os de AC-1 a AC-9 desta funcionalidade — depends on: T-01, T-02, T-03
+- [x] **T-04** Rodar a suíte inteira e confirmar que tudo passa: `mvn -q test` no `api`, com os testes de 001 a 012 e os de AC-1 a AC-9 desta funcionalidade — depends on: T-01, T-02, T-03
