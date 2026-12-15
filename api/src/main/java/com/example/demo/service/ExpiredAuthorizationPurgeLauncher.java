@@ -31,7 +31,7 @@ public class ExpiredAuthorizationPurgeLauncher implements ApplicationRunner, Exi
     public void run(ApplicationArguments args) {
         AuthorizationProperties.Purge purge = properties.getPurge();
         exitCode = purgeService.run(purge.getExpiryDays(), purge.getCommitFrequency(),
-                purge.getProgressMessageFrequency());
+                purge.getProgressMessageFrequency(), purge.getDebugFlag());
     }
 
     @Override
