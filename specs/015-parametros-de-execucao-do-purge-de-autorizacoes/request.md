@@ -1,0 +1,1 @@
+Completa o purge de autorizações expiradas de 011 e os parâmetros de 010: a execução lê parâmetros de entrada com o período de expiração em dias (2 dígitos), a frequência de checkpoint e de exibição de checkpoint e um indicador que habilita o log de depuração.

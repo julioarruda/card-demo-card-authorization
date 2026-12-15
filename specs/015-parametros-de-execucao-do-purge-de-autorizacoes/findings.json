@@ -1,0 +1,55 @@
+{
+  "steps": {
+    "implement": {
+      "findings": [],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-15T18:21:31+00:00",
+          "commit": "242a095c2218432d1ea84b46b650c54ba52b1b0a",
+          "verdict": "pass",
+          "agent": "code-reviewer",
+          "new": [],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    },
+    "verify": {
+      "findings": [
+        {
+          "id": "J-1",
+          "source": "judge",
+          "severity": "low",
+          "title": "Parâmetros numéricos aceitos além do tamanho de BR-1",
+          "problem": "A NFR-3 limita os parâmetros ao tamanho da BR-1: prazo com 2 dígitos, frequências com até 5 posições; fora do permitido vale o padrão. O resolveOne não confere o tamanho e ainda apara espaços nas pontas. Por isso \"009\" vale 9 dias e \"000002\" vale 2, em vez do padrão. Nenhum critério cobre esse caso, e a regra veio da 011 sem mudança.",
+          "evidence": "api/src/main/java/com/example/demo/service/PurgeParameters.java:36-57 (strip() e laço sem limite de comprimento); o código é da 011 e esta feature não o alterou.",
+          "fix": "Uma pessoa decide se o tamanho da BR-1 deve ser imposto. Se sim: em resolveOne, usar o padrão quando o texto tiver mais de 2 posições (prazo) ou de 5 posições (frequências). Isso pede um parâmetro de tamanho máximo por campo.",
+          "origin": "pre_existing",
+          "pattern": false,
+          "status": "open",
+          "first_round": 1,
+          "last_round": 1,
+          "resolved_round": null,
+          "resolution": "",
+          "needs_person": false
+        }
+      ],
+      "rounds": [
+        {
+          "number": 1,
+          "at": "2026-12-15T18:46:33+00:00",
+          "commit": "0cfb9bb9a664e9891c3974c835db5ff6d37424ed",
+          "verdict": "pass",
+          "agent": "judge",
+          "new": [
+            "J-1"
+          ],
+          "resolved": [],
+          "incremental": false
+        }
+      ]
+    }
+  },
+  "version": 1
+}

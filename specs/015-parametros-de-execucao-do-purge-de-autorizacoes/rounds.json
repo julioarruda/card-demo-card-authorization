@@ -1,0 +1,34 @@
+[
+  {
+    "round": 0,
+    "at": "2026-12-15T18:02:53+00:00",
+    "step": "implement",
+    "kind": "compose",
+    "plan": "8922c04132b06c6a",
+    "reason": "Os testes de aceitação de T-01 ficam com o tester, porque a mudança de produção nessa tarefa se limita aos stubs que fazem o teste compilar. T-02 fica com o backend na classe `deep`: o formato das linhas de log é exato, os pontos onde registrar são sutis e o contrato do `run` de quatro argumentos é compartilhado. T-03 é uma mudança pequena e mecânica no lançador e nas propriedades: vai para o backend na classe `fast`. T-02 e T-03 dependem só de T-01 e mexem em arquivos diferentes, então rodam juntas na onda 2. T-04 não tem arquivos e fica de fora.",
+    "fallback": null,
+    "assignments": [
+      {
+        "task": "T-01",
+        "agent": "tester",
+        "wave": 1,
+        "instruction": "Primeira linha do arquivo: `// Feature: 015-parametros-de-execucao-do-purge-de-autorizacoes`, e o slug no Javadoc da classe. Use `@SpringBootTest`, `@ActiveProfiles({\"test\", \"purge\"})`, `@ExtendWith(OutputCaptureExtension.class)` e `@Import` de `AuthorizationAcceptanceTest.FakePortsConfiguration` e `ExpiredAuthorizationPurgeAcceptanceTest.PurgeSupportConfiguration`, sem alterar esses arquivos. Faça a limpeza e a semeadura por JDBC como na 011. O `@AfterEach` devolve os quatro campos de `getPurge()` a vazio. Confira cada linha `purge_debug` contra o formato exato da seção \"Contracts\" do plano: `step=summary_read`, `step=detail_read`, `step=detail_delete account_id=<id>` e `step=summary_delete account_id=<id>`. Confira também que nenhuma linha aparece antes de subtractTotals, do commit ou no caminho de falha. Leia só o trecho do log capturado pela execução. Nas classes de produção, crie apenas a superfície que o teste precisa para compilar: em `ExpiredAuthorizationPurgeService`, o `public int run(String, String, String, String)` lança `UnsupportedOperationException`, e o `run` de três argumentos fica intocado. Em `AuthorizationProperties.Purge`, crie `debugFlag` (String, padrão `\"\"`, com getter e setter, para que `authorization.purge.debug-flag` faça o binding). Rode `python -m adlc tests api`: os testes novos devem falhar, e os de 001 a 012 devem continuar passando."
+      },
+      {
+        "task": "T-02",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Em `PurgeParameters`, use `debugEnabled = \"Y\".equals(debugFlag)`, sem trim e sem ignorar maiúsculas. Assim `null`, `\"y\"` e `\" Y\"` ficam desligados. Não mude a regra dos três parâmetros numéricos. O `run` de quatro argumentos substitui o stub de T-01 e executa o laço da 011. O `run` de três argumentos delega a ele com o indicador `null`. Faça `log.info` exatamente no formato do plano, imediatamente antes de `readNextSummary`, `readNextDetail`, `deleteDetail` e `deleteSummary`, com `account_id=<id>` nas duas exclusões. Não registre nada antes de subtractTotals, do commit ou no caminho de falha. O Registro de erro, as confirmações e os códigos de retorno ficam inalterados. Rode `python -m adlc tests api`: os testes de AC-1 a AC-9 que chamam o serviço devem passar, e os da 011 devem continuar passando.",
+        "class": "deep"
+      },
+      {
+        "task": "T-03",
+        "agent": "backend",
+        "wave": 2,
+        "instruction": "Em `ExpiredAuthorizationPurgeLauncher`, chame o `run` de quatro argumentos passando também `purge.getDebugFlag()`. Em `application.properties`, dentro da seção da 011, acrescente `authorization.purge.debug-flag=` vazio, com um comentário dizendo que só \"Y\" liga as linhas de depuração e que elas vão para o log da aplicação no nível INFO. Não altere outras propriedades. Rode `python -m adlc tests api`. A variante de AC-7 pelo lançador só passa depois de T-02, que roda nesta mesma onda; os testes da 011 não podem quebrar.",
+        "class": "fast"
+      }
+    ],
+    "cost_usd": 0.0009
+  }
+]
