@@ -25,7 +25,7 @@ Não há pré-requisito P-n:
     - os testes novos falham;
     - os de 001 a 012, inclusive os da 011, continuam passando.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9 — component: api — files: api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java, api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeService.java, api/src/main/java/com/example/demo/config/AuthorizationProperties.java
-- [ ] **T-02** O indicador e as linhas de depuração no purge (D-2 a D-6, D-8):
+- [x] **T-02** O indicador e as linhas de depuração no purge (D-2 a D-6, D-8):
   - `PurgeParameters`:
     - o componente novo `boolean debugEnabled`;
     - `resolve(String, String, String, String)`, com `debugEnabled = "Y".equals(debugFlag)`, sem aparar e sem ignorar maiúsculas;
@@ -38,7 +38,7 @@ Não há pré-requisito P-n:
     - nada muda no Registro de erro, nas confirmações nem nos códigos de retorno.
   - Rodar a suíte inteira: os testes de AC-1 a AC-9 que chamam o serviço passam, e os da 011 continuam passando.
   - covers: AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9 — component: api — files: api/src/main/java/com/example/demo/service/PurgeParameters.java, api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeService.java — depends on: T-01
-- [ ] **T-03** [P] O quarto parâmetro no disparo da execução (D-2):
+- [x] **T-03** [P] O quarto parâmetro no disparo da execução (D-2):
   - `ExpiredAuthorizationPurgeLauncher` passa também `purge.getDebugFlag()` ao `run` de quatro argumentos;
   - em `application.properties`, na seção da 011, `authorization.purge.debug-flag=` vazio, com o comentário: só "Y" liga as linhas de depuração, que vão para o log da aplicação no nível INFO.
   - Rodar a suíte inteira (o lançador e o arquivo de propriedades são da 011). A variante de AC-7 pelo lançador passa depois de T-02.
