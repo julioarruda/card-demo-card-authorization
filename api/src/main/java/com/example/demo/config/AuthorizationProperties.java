@@ -82,5 +82,8 @@ public class AuthorizationProperties {
 
         /** Frequência da mensagem de acompanhamento, em confirmações (BR-10); vazio vale 10. */
         private String progressMessageFrequency = "";
+
+        /** Indicador de depuração (feature 015, D-2): só o texto "Y" liga; vazio é não informado (desligado). */
+        private String debugFlag = "";
     }
 }

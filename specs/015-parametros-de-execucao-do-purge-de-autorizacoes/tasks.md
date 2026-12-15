@@ -11,7 +11,7 @@ Não há pré-requisito P-n:
 - Nenhum critério ou regra entregue é contrariado: a 011 só deixou a depuração fora do escopo (plano, "Impacto em funcionalidades entregues").
 - Os testes da 011 continuam válidos sem mudança: o `run` de três argumentos continua (D-6). As tarefas que mexem nos arquivos da 011 rodam a suíte inteira.
 
-- [ ] **T-01** Escrever os testes de aceitação de AC-1 a AC-9, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 015-parametros-de-execucao-do-purge-de-autorizacoes` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy" e D-7).
+- [x] **T-01** Escrever os testes de aceitação de AC-1 a AC-9, que devem falhar, no arquivo próprio da funcionalidade. O arquivo tem `// Feature: 015-parametros-de-execucao-do-purge-de-autorizacoes` na primeira linha e o slug no Javadoc da classe (plano, "Test strategy" e D-7).
   - Montagem:
     - `@SpringBootTest`, `@ActiveProfiles({"test", "purge"})` e `@ExtendWith(OutputCaptureExtension.class)`;
     - `@Import` de `AuthorizationAcceptanceTest.FakePortsConfiguration` e `ExpiredAuthorizationPurgeAcceptanceTest.PurgeSupportConfiguration`, sem mudar esses arquivos;

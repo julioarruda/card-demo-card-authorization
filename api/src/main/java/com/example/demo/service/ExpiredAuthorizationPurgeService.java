@@ -62,6 +62,17 @@ public class ExpiredAuthorizationPurgeService {
         return new Execution(parameters, today).run();
     }
 
+    /**
+     * Executa o purge uma vez com os quatro parâmetros de entrada (feature 015, D-6). Só a superfície: o
+     * comportamento vem na tarefa T-02.
+     *
+     * @param debugFlag indicador de depuração, como informado ({@code null} = não informado); só "Y" liga
+     * @return {@link #RETURN_CODE_NORMAL} ou {@link #RETURN_CODE_ABEND}
+     */
+    public int run(String expiryDays, String commitFrequency, String progressMessageFrequency, String debugFlag) {
+        throw new UnsupportedOperationException("feature 015: indicador de depuração ainda não implementado");
+    }
+
     /** O estado de uma execução: contadores da execução inteira, conta corrente e a transação do grupo. */
     private final class Execution {
 

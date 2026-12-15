@@ -746,3 +746,584 @@ Criterion IDs (AC-n; CA-n in older specs) are per feature: each acceptance test 
 Fixtures:
 
 Files:
+
+## Files the tasks touch
+
+### api/src/test/java/com/example/demo/authorization/PurgeExecutionParametersAcceptanceTest.java
+(does not exist yet: it will be created)
+
+### api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeService.java
+```python
+// Feature: 011-purge-de-autorizacoes-expiradas
+package com.example.demo.service;
+
+import com.example.demo.dto.PurgeDetailDto;
+import com.example.demo.enums.ErrorLocation;
+import com.example.demo.enums.ResponseCode;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.DefaultTransactionDefinition;
+
+/**
+ * Purge das autorizações pendentes expiradas (spec 011, UC-1; plano, D-3, D-6, D-7 e D-8).
+ *
+ * <p>Percorre os Resumos de autorizações pendentes em ordem de conta e, para cada um, os seus Detalhes do mais antigo
+ * para o mais novo, pela porta {@link PurgeStore}. Exclui cada detalhe com idade em dias corridos maior que o prazo
+ * (BR-2, BR-3) e acumula o que deve ser subtraído do resumo (BR-5). No fim do resumo, exclui o resumo sem detalhes
+ * restantes ou grava os totais ajustados (BR-6).
+ *
+ * <p>O trabalho fica numa transação programática por grupo de resumos, confirmada a cada grupo do tamanho da
+ * frequência de confirmação e no fim dos dados (BR-7, BR-9). A cada número de confirmações de grupo igual à
+ * frequência da mensagem de acompanhamento, grava um P007 (BR-10). Numa falha, desfaz a transação corrente, grava um
+ * único erro crítico (P001 a P006) e a mensagem de término anormal (P008) e devolve 16 (BR-8).
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class ExpiredAuthorizationPurgeService {
+
+    /** Código de retorno do fim normal (BR-7). */
+    public static final int RETURN_CODE_NORMAL = 0;
+
+    /** Código de retorno do término anormal (BR-8). */
+    public static final int RETURN_CODE_ABEND = 16;
+
+    private static final String SUMMARIES_READ = "summaries_read=";
+    private static final String DETAILS_READ = "details_read=";
+
+    private final PurgeStore store;
+    private final PlatformTransactionManager transactionManager;
+    private final ErrorLogService errorLogService;
+    private final Clock clock;
+
+    /**
+     * Executa o purge uma vez.
+     *
+     * @param expiryDays               prazo de expiração em dias, como informado ({@code null} = não informado)
+     * @param commitFrequency          frequência de confirmação em resumos, como informada
+     * @param progressMessageFrequency frequência da mensagem de acompanhamento em confirmações, como informada
+     * @return {@link #RETURN_CODE_NORMAL} ou {@link #RETURN_CODE_ABEND}
+     */
+    public int run(String expiryDays, String commitFrequency, String progressMessageFrequency) {
+        PurgeParameters parameters = PurgeParameters.resolve(expiryDays, commitFrequency, progressMessageFrequency);
+        LocalDate today = LocalDate.now(clock);
+        return new Execution(parameters, today).run();
+    }
+
+    /** O estado de uma execução: contadores da execução inteira, conta corrente e a transação do grupo. */
+    private final class Execution {
+
+        private final PurgeParameters parameters;
+        private final LocalDate today;
+
+        /** Resumos lidos com sucesso desde o início (CLM-0319). */
+        private int summariesRead;
+        /** Detalhes lidos com sucesso desde o início (CLM-0323, DEC-0034). */
+        private int detailsRead;
+        /** Conta do último resumo lido com sucesso; {@code null} antes do primeiro. */
+        private Long lastAccountId;
+        /** Confirmações de grupo desde a última mensagem de acompanhamento (D-7). */
+        private int commitsSinceProgressMessage;
+        /** A operação em curso: o código do erro se ela falhar (D-8). */
+        private ErrorLocation step;
+        /** A transação do grupo corrente. */
+        private TransactionStatus transaction;
+
+        Execution(PurgeParameters parameters, LocalDate today) {
+            this.parameters = parameters;
+            this.today = today;
+        }
+
+        int run() {
+            transaction = transactionManager.getTransaction(new DefaultTransactionDefinition());
+            try {
+                int summariesInGroup = 0;
+                while (true) {
+                    step = ErrorLocation.P001;
+                    Optional<Long> next = store.readNextSummary(lastAccountId);
+                    if (next.isEmpty()) {
+                        break;
+                    }
+                    long accountId = next.get();
+                    summariesRead++;
+                    lastAccountId = accountId;
+
+                    purgeSummary(accountId);
+
+                    summariesInGroup++;
+                    if (summariesInGroup >= parameters.commitFrequency()) {
+                        commit();
+                        summariesInGroup = 0;
+                        countCommitForProgressMessage();
+                        transaction = transactionManager.getTransaction(new DefaultTransactionDefinition());
+                    }
+                }
+                // Fim dos dados (BR-7): confirma o que falta; não conta para a mensagem de acompanhamento (D-6).
+                commit();
+                return RETURN_CODE_NORMAL;
+            } catch (RuntimeException failure) {
+                rollback();
+                recordFailure(failure);
+                record(ErrorLocation.P008, null, null, null);
+                return RETURN_CODE_ABEND;
+            }
+        }
+
+        /** Avalia todos os detalhes da conta, exclui os expirados e, no fim, exclui ou ajusta o resumo (D-3). */
+        private void purgeSummary(long accountId) {
+            int read = 0;
+            int deleted = 0;
+            int approvedCount = 0;
+            BigDecimal approvedAmount = BigDecimal.ZERO;
+            int declinedCount = 0;
+            BigDecimal declinedAmount = BigDecimal.ZERO;
+
+            PurgeDetailDto previous = null;
+            while (true) {
+                step = ErrorLocation.P002;
+                Optional<PurgeDetailDto> next = store.readNextDetail(accountId, previous);
+                if (next.isEmpty()) {
+                    break;
+                }
+                PurgeDetailDto detail = next.get();
+                detailsRead++;
+                read++;
+
+                if (isExpired(detail)) {
+                    step = ErrorLocation.P003;
+                    store.deleteDetail(detail.getId());
+                    deleted++;
+                    if (ResponseCode.APPROVED.getCode().equals(detail.getAuthResponseCode())) {
+                        approvedCount++;
+                        approvedAmount = approvedAmount.add(detail.getApprovedAmount());
+                    } else {
+                        declinedCount++;
+                        declinedAmount = declinedAmount.add(detail.getTransactionAmount());
+                    }
+                }
+                previous = detail;
+            }
+
+            if (deleted == read) {
+                // Nenhum detalhe restante, inclusive sem nenhum detalhe lido (BR-6, AC-9): exclui, sem aviso.
+                step = ErrorLocation.P005;
+                store.deleteSummary(accountId);
+            } else if (deleted > 0) {
+                step = ErrorLocation.P004;
+                store.subtractTotals(accountId, approvedCount, approvedAmount, declinedCount, declinedAmount);
+            }
+        }
+
+        /** Idade em dias corridos, sem a hora (BR-2), estritamente maior que o prazo (BR-3). */
+        private boolean isExpired(PurgeDetailDto detail) {
+            return ChronoUnit.DAYS.between(detail.getAuthorizationDate(), today) > parameters.expiryDays();
+        }
+
+        private void commit() {
+            step = ErrorLocation.P006;
+            transactionManager.commit(transaction);
+        }
+
+        /** D-7: cada confirmação de grupo soma 1; na frequência, um P007 e a contagem volta a zero. */
+        private void countCommitForProgressMessage() {
+            commitsSinceProgressMessage++;
+            if (commitsSinceProgressMessage >= parameters.progressMessageFrequency()) {
+                commitsSinceProgressMessage = 0;
+                record(ErrorLocation.P007, accountKey(lastAccountId), null, SUMMARIES_READ + summariesRead);
+            }
+        }
+
+        /** Desfaz a transação corrente, se o {@code commit} que falhou já não a desfez. */
+        private void rollback() {
+            if (transaction == null || transaction.isCompleted()) {
+                return;
+            }
+            try {
+                transactionManager.rollback(transaction);
+            } catch (RuntimeException e) {
+                log.error("purge_rollback_failed account_id={} detail={}", accountKey(lastAccountId),
+                        ScreenFraudMarkingException.detailOf(e));
+            }
+        }
+
+        /** Um único P001 a P006 com a conta e o total da tabela "Data model" do plano (D-8). */
+        private void recordFailure(RuntimeException failure) {
+            String technicalDescription = ScreenFraudMarkingException.detailOf(failure);
+            switch (step) {
+                case P001, P006 -> record(step, accountKey(lastAccountId), technicalDescription,
+                        SUMMARIES_READ + summariesRead);
+                case P002 -> record(step, accountKey(lastAccountId), technicalDescription,
+                        DETAILS_READ + detailsRead);
+                default -> record(step, accountKey(lastAccountId), technicalDescription, null);
+            }
+        }
+
+        /** Grava no Registro de erro; se a própria gravação falha, só o log fica, sem a mensagem da exceção. */
+        private void record(ErrorLocation location, String eventKey, String errorCode1, String errorCode2) {
+            try {
+                errorLogService.record(location, eventKey, errorCode1, errorCode2);
+            } catch (RuntimeException e) {
+                log.error("error_log_write_failed location_code={} error_code_1={} error_code_2={} event_key={} "
+                        + "write_exception={}", location.getCode(), errorCode1, errorCode2, eventKey,
+                        e.getClass().getSimpleName());
+            }
+        }
+
+        private static String accountKey(Long accountId) {
+            return accountId == null ? "" : String.valueOf(accountId);
+        }
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/config/AuthorizationProperties.java
+```python
+// Feature: 001-autorizar-ou-recusar-cartao-em-tempo-real
+package com.example.demo.config;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/**
+ * Propriedades {@code authorization.*} da autorização de cartão em tempo real.
+ *
+ * <p>Os valores padrão ficam em {@code application.properties}; os padrões abaixo só valem se a propriedade
+ * faltar por completo.
+ */
+@Data
+@Component
+@ConfigurationProperties(prefix = "authorization")
+public class AuthorizationProperties {
+
+    /** Espera, em ms, pelo resumo pendente bloqueado por outro processamento (D-7); padrão 10 000. */
+    private long lockWaitMs = 10_000L;
+
+    /** Validade, em ms, da mensagem de resposta na fila do reply-to (AC-6); padrão 50 000. */
+    private long replyValidityMs = 50_000L;
+
+    /** Tamanho aceito da solicitação, em caracteres (AC-35); padrão 500. */
+    private int acceptedSize = 500;
+
+    /**
+     * Nome da fila de requisição monitorada pelo gatilho (EXT-1, D-4): o lançador verifica, sem consumir, se há
+     * solicitações nela e, havendo, inicia um ciclo com essa fila no gatilho. O ciclo só usa a fila do gatilho,
+     * nunca esta propriedade (AC-8).
+     */
+    private String requestQueue = "AUTH.REQUEST";
+
+    /** Máximo de ciclos simultâneos na fila monitorada (BR-9, D-5); padrão 1. */
+    private int maxConcurrentCycles = 1;
+
+    /** Intervalo, em ms, entre as verificações do gatilho (D-4); padrão 1 000. */
+    private long triggerCheckIntervalMs = 1_000L;
+
+    /** Dados de gatilho (ENT-1) levados ao ciclo, sem outro uso; padrão vazio. */
+    private String triggerData = "";
+
+    /**
+     * Nome da fila de eventos de autorização com indicadores de fraude (EVT-1, feature 004, D-2), lida pelo
+     * {@code JmsFraudEventListener}; padrão AUTH.FRAUD.EVENT.
+     */
+    private String fraudEventQueue = "AUTH.FRAUD.EVENT";
+
+    /** Se o lançador de ciclos e os adaptadores JMS iniciam sozinhos; desligado por padrão. */
+    private boolean receiverEnabled = false;
+
+    /**
+     * Endereço do menu principal da Security &amp; Navigation devolvido por PF3 e BACK_TO_MENU na consulta de conta e
+     * resumo de autorizações (feature 007, D-9); padrão {@code /menu}, a página substituta do componente web.
+     */
+    private String mainMenuUrl = "/menu";
+
+    /**
+     * Endereço da lista de autorizações pendentes devolvido por PF3 e pela abertura sem seleção no detalhe da
+     * autorização (feature 009, D-10); padrão {@code /pending-authorizations}.
+     */
+    private String pendingAuthorizationListUrl = "/pending-authorizations";
+
+    /**
+     * Parâmetros do purge de autorizações pendentes expiradas (feature 011, D-4): {@code authorization.purge.*}.
+     */
+    private Purge purge = new Purge();
+
+    /**
+     * Parâmetros de uma execução do purge, como texto: o valor ausente, em branco ou fora de 1 a 99 vale o padrão
+     * ({@code PurgeParameters.resolve}). Padrão vazio.
+     */
+    @Data
+    public static class Purge {
+
+        /** Prazo de expiração, em dias (BR-4); vazio vale 5. */
+        private String expiryDays = "";
+
+        /** Frequência de confirmação, em resumos (BR-9); vazio vale 5. */
+        private String commitFrequency = "";
+
+        /** Frequência da mensagem de acompanhamento, em confirmações (BR-10); vazio vale 10. */
+        private String progressMessageFrequency = "";
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/PurgeParameters.java
+```python
+// Feature: 011-purge-de-autorizacoes-expiradas
+package com.example.demo.service;
+
+/**
+ * Parâmetros resolvidos de uma execução do purge de autorizações pendentes expiradas (D-4).
+ *
+ * @param expiryDays               prazo de expiração, em dias (BR-4); padrão 5
+ * @param commitFrequency          frequência de confirmação, em resumos (BR-9); padrão 5
+ * @param progressMessageFrequency frequência da mensagem de acompanhamento, em confirmações (BR-10); padrão 10
+ */
+public record PurgeParameters(int expiryDays, int commitFrequency, int progressMessageFrequency) {
+
+    private static final int DEFAULT_EXPIRY_DAYS = 5;
+    private static final int DEFAULT_COMMIT_FREQUENCY = 5;
+    private static final int DEFAULT_PROGRESS_MESSAGE_FREQUENCY = 10;
+    private static final int MAX_VALUE = 99;
+
+    /**
+     * Resolve os três parâmetros, que chegam como texto. Cada um é aparado nas pontas e só vale se tiver apenas
+     * dígitos ASCII e ficar de 1 a 99; senão vale o padrão (5, 5 e 10). Nunca lança exceção.
+     */
+    public static PurgeParameters resolve(String expiryDays, String commitFrequency, String progressMessageFrequency) {
+        return new PurgeParameters(
+                resolveOne(expiryDays, DEFAULT_EXPIRY_DAYS),
+                resolveOne(commitFrequency, DEFAULT_COMMIT_FREQUENCY),
+                resolveOne(progressMessageFrequency, DEFAULT_PROGRESS_MESSAGE_FREQUENCY));
+    }
+
+    private static int resolveOne(String text, int defaultValue) {
+        if (text == null) {
+            return defaultValue;
+        }
+        String trimmed = text.strip();
+        if (trimmed.isEmpty()) {
+            return defaultValue;
+        }
+        int value = 0;
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c < '0' || c > '9') {
+                return defaultValue;
+            }
+            value = value * 10 + (c - '0');
+            if (value > MAX_VALUE) {
+                // acima de 99 (inclusive um texto longo demais para int): o padrão, sem erro e sem estouro
+                return defaultValue;
+            }
+        }
+        return value >= 1 ? value : defaultValue;
+    }
+}
+```
+
+### api/src/main/java/com/example/demo/service/ExpiredAuthorizationPurgeLauncher.java
+```python
+// Feature: 011-purge-de-autorizacoes-expiradas
+package com.example.demo.service;
+
+import com.example.demo.config.AuthorizationProperties;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.ExitCodeGenerator;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+/**
+ * Ponto de entrada em lote do purge das autorizações expiradas (plano, D-2): com o perfil {@code purge}, roda o purge
+ * uma vez ao subir e expõe o código de retorno do serviço (0 ou 16) como código de saída do processo.
+ */
+@Component
+@Profile("purge")
+public class ExpiredAuthorizationPurgeLauncher implements ApplicationRunner, ExitCodeGenerator {
+
+    private final ExpiredAuthorizationPurgeService purgeService;
+    private final AuthorizationProperties properties;
+
+    private volatile int exitCode = ExpiredAuthorizationPurgeService.RETURN_CODE_NORMAL;
+
+    public ExpiredAuthorizationPurgeLauncher(ExpiredAuthorizationPurgeService purgeService,
+            AuthorizationProperties properties) {
+        this.purgeService = purgeService;
+        this.properties = properties;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        AuthorizationProperties.Purge purge = properties.getPurge();
+        exitCode = purgeService.run(purge.getExpiryDays(), purge.getCommitFrequency(),
+                purge.getProgressMessageFrequency());
+    }
+
+    @Override
+    public int getExitCode() {
+        return exitCode;
+    }
+}
+```
+
+### api/src/main/resources/application.properties
+```python
+spring.application.name=demo
+
+# =================================================================
+# DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your PostgreSQL database
+# spring.datasource.url=jdbc:postgresql://localhost:5432/postgres
+# spring.datasource.username=postgres
+# spring.datasource.password=adminadmin
+# spring.datasource.driver-class-name=org.postgresql.Driver
+
+# =================================================================
+# H2 DATABASE CONFIGURATION
+# =================================================================
+# Update these values for your H2 database
+spring.datasource.url=jdbc:h2:mem:testdb
+spring.datasource.driver-class-name=org.h2.Driver
+spring.h2.console.enabled=true
+
+# =================================================================
+# JPA/HIBERNATE CONFIGURATION
+# =================================================================
+# Hibernate ddl auto (validate in production, create-drop for dev/test)
+spring.jpa.hibernate.ddl-auto=validate
+# Show SQL statements in logs (set to false in production)
+spring.jpa.show-sql=true
+# Format SQL statements for better readability
+spring.jpa.properties.hibernate.format_sql=true
+# PostgreSQL dialect
+# spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect
+# Database platform
+# spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect
+spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
+
+# =================================================================
+# FLYWAY CONFIGURATION
+# =================================================================
+# Flyway migration locations
+spring.flyway.locations=classpath:db/migration
+# Create flyway_schema_history table if it doesn't exist
+spring.flyway.baseline-on-migrate=true
+# Enable flyway
+spring.flyway.enabled=true
+
+# =================================================================
+# LOGGING CONFIGURATION
+# =================================================================
+# Root logging level
+logging.level.root=INFO
+# Application specific logging
+logging.level.com.example.demo=DEBUG
+# Hibernate SQL logging
+logging.level.org.hibernate.SQL=DEBUG
+logging.level.org.hibernate.type.descriptor.sql.BasicBinder=TRACE
+
+# =================================================================
+# SERVER CONFIGURATION
+# =================================================================
+# Server port (default is 8080)
+server.port=8080
+# Context path (optional, adds prefix to all endpoints)
+# server.servlet.context-path=/api
+
+# =================================================================
+# ACTUATOR CONFIGURATION
+# =================================================================
+# Enable all actuator endpoints
+management.endpoints.web.exposure.include=*
+# Actuator base path
+management.endpoints.web.base-path=/actuator
+# Show detailed health information
+management.endpoint.health.show-details=always
+
+# =================================================================
+# DEVELOPMENT CONFIGURATION (remove in production)
+# =================================================================
+# Enable DevTools
+spring.devtools.restart.enabled=true
+# Live reload
+spring.devtools.livereload.enabled=true
+
+# =================================================================
+# SWAGGER CONFIGURATION
+# =================================================================
+springdoc.api-docs.path=/api-docs
+springdoc.swagger-ui.path=/swagger-ui.html
+springdoc.swagger-ui.enabled=true
+springdoc.show-actuator=false
+
+# =================================================================
+# AUTHORIZATION CONFIGURATION (feature 001)
+# =================================================================
+# Time to wait for the pending authorization summary when another processing holds the lock (ms)
+authorization.lock-wait-ms=10000
+# Validity of the reply message on the reply queue; replies are non-persistent (ms)
+authorization.reply-validity-ms=50000
+# Accepted size of an inbound request, in characters
+authorization.accepted-size=500
+# Name of the request queue monitored by the trigger (feature 002): when it has requests, a cycle is started
+authorization.request-queue=AUTH.REQUEST
+# The cycle launcher and the JMS adapters do not start on their own unless enabled
+authorization.receiver-enabled=false
+
+# =================================================================
+# AUTHORIZATION CYCLE CONFIGURATION (feature 002)
+# =================================================================
+# Maximum number of cycles running at the same time on the monitored queue
+authorization.max-concurrent-cycles=1
+# Interval between the trigger checks of the monitored queue (ms)
+authorization.trigger-check-interval-ms=1000
+# Trigger data carried to the cycle (no other use); empty by default
+authorization.trigger-data=
+
+# =================================================================
+# FRAUD EVENT CONFIGURATION (feature 004)
+# =================================================================
+# Name of the queue that receives the authorization events with fraud indicators (read only when the receiver is enabled)
+authorization.fraud-event-queue=AUTH.FRAUD.EVENT
+
+# =================================================================
+# FRAUD MARKING SECURITY CONFIGURATION (feature 005)
+# =================================================================
+# JWKS of the corporate identity provider that signs the tokens of POST /api/fraud-markings (scope fraud-marking).
+# The default does not resolve (".invalid" TLD): the decoder is lazy, so the context starts without network;
+# set FRAUD_MARKING_JWK_SET_URI in the deployment.
+spring.security.oauth2.resourceserver.jwt.jwk-set-uri=${FRAUD_MARKING_JWK_SET_URI:https://identity-provider.invalid/.well-known/jwks.json}
+
+# =================================================================
+# ACCOUNT AND AUTHORIZATION SUMMARY VIEW CONFIGURATION (feature 007)
+# =================================================================
+# Address of the main menu returned by PF3 / BACK_TO_MENU; the default is the substitute page of the web component
+authorization.main-menu-url=${MAIN_MENU_URL:/menu}
+
+# =================================================================
+# AUTHORIZATION DETAIL AND FRAUD MARKING FROM THE SCREEN CONFIGURATION (feature 009)
+# =================================================================
+# Address of the pending authorization list returned by PF3 and by the opening without a selection
+authorization.pending-authorization-list-url=${PENDING_AUTHORIZATION_LIST_URL:/pending-authorizations}
+
+# =================================================================
+# EXPIRED PENDING AUTHORIZATION PURGE CONFIGURATION (feature 011)
+# =================================================================
+# Parameters of an execution, as text; empty, non-numeric or outside 1 to 99 uses the default
+# Expiry in days (default 5)
+authorization.purge.expiry-days=
+# Commit frequency, in summaries (default 5)
+authorization.purge.commit-frequency=
+# Progress message frequency, in commits (default 10)
+authorization.purge.progress-message-frequency=
+```
